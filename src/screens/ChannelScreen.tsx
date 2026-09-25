@@ -1,0 +1,443 @@
+import { useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
+import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { useNav } from '../navigation';
+import { colors, radius, spacing } from '../theme';
+
+interface ChannelScreenProps {
+  channel: Channel;
+  server: ServerSummary;
+}
+
+function MessageRow({
+  message,
+  currentUserId,
+  authorName,
+  avatarLetter,
+  isPending,
+  onRetry,
+}: {
+  message: Message | PendingMessage;
+  currentUserId: string | null;
+  authorName: string;
+  avatarLetter: string;
+  isPending: boolean;
+  onRetry: () => void;
+}) {
+  if ('deleted' in message && message.deleted) {
+    return (
+      <View style={styles.row}>
+        <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
+      </View>
+    );
+  }
+
+  const isOwn = 'authorId' in message && message.authorId === currentUserId;
+  const content = message.content ?? '';
+
+  return (
+    <View style={styles.row}>
+      <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
+        <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
+      </View>
+      <View style={styles.messageBody}>
+        <View style={styles.messageHeader}>
+          {'authorId' in message && (
+            <Text style={[styles.author, isOwn && styles.authorOwn]}>{authorName}</Text>
+          )}
+          {'createdAt' in message && message.createdAt && (
+            <Text style={styles.timestamp}>
+              {new Date(message.createdAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </Text>
+          )}
+        </View>
+        <Text
+          style={[
+            styles.content,
+            'status' in message && message.status === 'failed' && styles.contentFailed,
+          ]}
+        >
+          {content}
+        </Text>
+        {'status' in message && message.status === 'failed' && (
+          <Pressable onPress={onRetry}>
+            <Text style={styles.retry}>Reintentar envio</Text>
+          </Pressable>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function fullAuthorName(
+  authorId: string,
+  currentUserId: string | null,
+  profileName: string | undefined,
+): string {
+  if (profileName) return profileName;
+  if (currentUserId && authorId === currentUserId) return 'Vos';
+  return `ID ${authorId.slice(0, 8)}`;
+}
+
+function initialsFor(name: string | undefined, fallback: string): string {
+  if (!name) return fallback.slice(0, 1).toUpperCase();
+  const trimmed = name.trim();
+  if (!trimmed) return fallback.slice(0, 1).toUpperCase();
+  return trimmed.slice(0, 1).toUpperCase();
+}
+
+export function ChannelScreen({ channel, server }: ChannelScreenProps) {
+  const { user } = useAuth();
+  const { go } = useNav();
+  const insets = useSafeAreaInsets();
+  const {
+    messages,
+    pending,
+    isLoading,
+    error,
+    isLoadingOlder,
+    olderError,
+    hasMore,
+    isConnected,
+    connectionError,
+    send,
+    retry,
+    reload,
+    loadOlder,
+  } = useChannelRealtime(channel.id);
+
+  const [draft, setDraft] = useState('');
+  const canSend = draft.trim().length > 0;
+
+  const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
+  const newestFirst = [...rows].reverse();
+
+  const authorIds = rows
+    .map((row) => ('authorId' in row ? row.authorId : null))
+    .filter((id): id is string => Boolean(id));
+  const profiles = useUserProfiles(authorIds);
+
+  async function handleSend() {
+    const content = draft.trim();
+    if (!content) return;
+    setDraft('');
+    try {
+      await send(content);
+    } catch {
+      // El error queda en el recuadro del mensaje pendiente con su boton de retry.
+    }
+  }
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      style={styles.container}
+    >
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+        <Pressable onPress={() => go({ name: 'server', server, key: Date.now() })} style={styles.backButton}>
+          <Text style={styles.backText}>‹</Text>
+        </Pressable>
+        <Text numberOfLines={1} style={styles.headerTitle}>
+          <Text style={styles.hashSymbol}>#</Text> {channel.name}
+        </Text>
+        <View style={styles.status}>
+          {connectionError ? (
+            <Text style={styles.statusTextError}>{connectionError}</Text>
+          ) : (
+            <>
+              <View style={[styles.statusDot, isConnected ? styles.statusReady : styles.statusOff]} />
+              <Text style={styles.statusText}>{isConnected ? 'Conectado' : 'Reconectando'}</Text>
+            </>
+          )}
+        </View>
+      </View>
+
+      {error && (
+        <View style={styles.errorBar}>
+          <Text style={styles.errorText}>{getUserErrorMessage(error, 'No pudimos cargar los mensajes.')}</Text>
+          <Pressable onPress={reload}>
+            <Text style={styles.retry}>Reintentar</Text>
+          </Pressable>
+        </View>
+      )}
+      {olderError && (
+        <View style={styles.errorBar}>
+          <Text style={styles.errorText}>{olderError}</Text>
+        </View>
+      )}
+
+      <FlatList
+        contentContainerStyle={styles.list}
+        data={newestFirst}
+        inverted
+        keyExtractor={(row, index) => row.messageId ?? `pending-${index}`}
+        onEndReached={() => {
+          if (hasMore && !isLoadingOlder) void loadOlder();
+        }}
+        onEndReachedThreshold={0.4}
+        ListEmptyComponent={
+          isLoading ? (
+            <Text style={styles.empty}>Cargando mensajes...</Text>
+          ) : (
+            <Text style={styles.empty}>Sin mensajes todavia. Escribi uno:</Text>
+          )
+        }
+        renderItem={({ item, index }) => {
+          const pendingItem = pending.find(
+            (candidate) => candidate.clientMsgId === item.clientMsgId,
+          );
+          const resolved =
+            pendingItem ?? messages.find((m) => m.messageId === item.messageId) ?? item;
+          const authorId = pendingItem
+            ? (user?.id ?? null)
+            : ('authorId' in resolved ? resolved.authorId : null);
+          const profile = authorId ? profiles[authorId] : undefined;
+          const isOwn = authorId === user?.id;
+
+          return (
+            <MessageRow
+              authorName={fullAuthorName(authorId ?? '?', user?.id ?? null, profile?.name)}
+              avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
+              currentUserId={user?.id ?? null}
+              isPending={Boolean(pendingItem)}
+              message={resolved}
+              onRetry={() => {
+                if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
+              }}
+            />
+          );
+        }}
+      />
+
+      <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
+        <TextInput
+          maxLength={2000}
+          multiline
+          onChangeText={setDraft}
+          placeholder={`Mandale un mensaje a #${channel.name}`}
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={draft}
+        />
+        <Pressable
+          disabled={!canSend}
+          onPress={handleSend}
+          style={({ pressed }) => [
+            styles.sendButton,
+            !canSend && styles.sendButtonDisabled,
+            pressed && canSend && styles.pressed,
+          ]}
+        >
+          <Text style={styles.sendButtonText}>➤</Text>
+        </Pressable>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  backButton: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.panelElevated,
+  },
+  backText: {
+    color: colors.text,
+    fontSize: 20,
+    lineHeight: 22,
+  },
+  headerTitle: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  hashSymbol: {
+    color: colors.textMuted,
+  },
+  status: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  statusReady: {
+    backgroundColor: colors.green,
+  },
+  statusOff: {
+    backgroundColor: '#f2b14b',
+  },
+  statusText: {
+    color: colors.textMuted,
+    fontSize: 11,
+  },
+  statusTextError: {
+    color: '#f08d91',
+    fontSize: 11,
+    maxWidth: 140,
+  },
+  errorBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: '#58383d',
+    backgroundColor: '#24191d',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  errorText: {
+    flex: 1,
+    color: '#f08d91',
+    fontSize: 12,
+  },
+  retry: {
+    color: colors.accent,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  list: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.avatar,
+  },
+  avatarOwn: {
+    backgroundColor: '#8b8fd6',
+  },
+  avatarText: {
+    color: colors.background,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  messageBody: {
+    flex: 1,
+  },
+  messageHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: spacing.sm,
+  },
+  author: {
+    color: colors.text,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  authorOwn: {
+    color: colors.accent,
+  },
+  timestamp: {
+    color: colors.textMuted,
+    fontSize: 11,
+  },
+  content: {
+    color: colors.text,
+    fontSize: 14,
+    marginTop: 1,
+  },
+  contentFailed: {
+    color: '#f08d91',
+  },
+  deletedText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+  empty: {
+    color: colors.textMuted,
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: spacing.xl,
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  input: {
+    flex: 1,
+    minHeight: 40,
+    maxHeight: 120,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    color: colors.text,
+    backgroundColor: colors.input,
+  },
+  sendButton: {
+    width: 44,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
+  },
+  sendButtonDisabled: {
+    backgroundColor: colors.borderStrong,
+  },
+  sendButtonText: {
+    color: '#fff',
+    fontSize: 16,
+  },
+  pressed: {
+    backgroundColor: colors.accentHover,
+  },
+});
