@@ -38,7 +38,6 @@ docker compose up -d --build
 ```bash
 cd /home/user/Desktop/discordia
 EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 \
-EXPO_PUBLIC_SERVERS_URL=http://10.0.2.2:4020 \
 EXPO_PUBLIC_MESSAGING_URL=http://10.0.2.2:4030 \
 npm run dev:mobile
 ```
