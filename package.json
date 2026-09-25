@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.ts",
   "dependencies": {
-    "@discordia/core": "0.1.0",
+    "@discordia/core": "file:./packages/discordia-core",
     "@react-native-async-storage/async-storage": "~2.2.0",
     "expo": "~57.0.25",
     "expo-status-bar": "~57.0.1",
