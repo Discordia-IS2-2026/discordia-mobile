@@ -12,6 +12,7 @@ import {
 
 import { authApi, ApiError, useAuth } from '@discordia/core';
 import type { AuthSession } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -19,6 +20,7 @@ import { colors, radius, spacing } from '../theme';
 export function LoginScreen() {
   const { login } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,7 +51,10 @@ export function LoginScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[
+        styles.container,
+        { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg },
+      ]}
     >
       <View style={styles.card}>
         <Text style={styles.eyebrow}>DISCORDIA</Text>
@@ -103,13 +108,18 @@ export function LoginScreen() {
       </View>
 
       <View style={styles.spacer}>
-        <View style={styles.footerBox}>
-          <Text style={styles.footerText}>Mensajeria en vivo con Socket.IO, mismo core que la web.</Text>
-          <Text style={styles.footerHint}>
-            Si estas en un celular fisico, fijate en src/config.ts las variables EXPO_PUBLIC_* con
-            la IP de tu maquina.
+        <Text style={styles.help}>
+          No tenes cuenta?{' '}
+          <Text style={styles.link} onPress={() => go({ name: 'register' })}>
+            Registrate
           </Text>
-        </View>
+        </Text>
+        <Text style={styles.help}>
+          Olvidaste tu contrasena?{' '}
+          <Text style={styles.link} onPress={() => go({ name: 'forgot' })}>
+            Recuperala
+          </Text>
+        </Text>
       </View>
     </KeyboardAvoidingView>
   );
@@ -185,21 +195,16 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     paddingHorizontal: spacing.lg,
     maxWidth: 440,
+    alignItems: 'center',
+    gap: spacing.sm,
   },
-  footerBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.panel,
-  },
-  footerText: {
+  help: {
     color: colors.textMuted,
     fontSize: 13,
   },
-  footerHint: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: spacing.xs,
+  link: {
+    color: colors.accent,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

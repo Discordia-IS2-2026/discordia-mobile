@@ -3,7 +3,7 @@
 App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 `@discordia/core` (mismo código de `discordia-web/packages/discordia-core`).
 
-**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage
+**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage · `react-native-safe-area-context` (insets de status bar / navbar)
 
 ---
 
@@ -38,7 +38,6 @@ docker compose up -d --build
 ```bash
 cd /home/user/Desktop/discordia
 EXPO_PUBLIC_API_URL=http://10.0.2.2:3000 \
-EXPO_PUBLIC_SERVERS_URL=http://10.0.2.2:4020 \
 EXPO_PUBLIC_MESSAGING_URL=http://10.0.2.2:4030 \
 npm run dev:mobile
 ```

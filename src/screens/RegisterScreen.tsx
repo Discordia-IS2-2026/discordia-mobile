@@ -1,0 +1,175 @@
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { ApiError, authApi, useAuth } from '@discordia/core';
+
+import { AuthShell, authFormStyles as form } from '../components/AuthShell';
+import { useNav } from '../navigation';
+import { colors, spacing } from '../theme';
+
+function passwordErrors(password: string): string[] {
+  const errors: string[] = [];
+  if (password.length < 8) errors.push('Al menos 8 caracteres');
+  if (!/[A-Z]/.test(password)) errors.push('Una mayuscula');
+  if (!/[a-z]/.test(password)) errors.push('Una minuscula');
+  if (!/[0-9]/.test(password)) errors.push('Un numero');
+  return errors;
+}
+
+export function RegisterScreen() {
+  const { login } = useAuth();
+  const { go } = useNav();
+
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+
+  const requirements = passwordErrors(password);
+  const isValid = requirements.length === 0;
+
+  async function handleSubmit() {
+    if (!name.trim() || !email.trim() || !isValid || isSubmitting) return;
+
+    setError(null);
+    setIsSubmitting(true);
+
+    try {
+      const session = await authApi.register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
+      login(session);
+      go({ name: 'home' });
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : 'No pudimos crear la cuenta.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <AuthShell
+      footer={
+        <Text style={form.help}>
+          Ya tenes una cuenta?{' '}
+          <Text style={form.link} onPress={() => go({ name: 'login' })}>
+            Iniciar sesion
+          </Text>
+        </Text>
+      }
+      title="Crear una cuenta"
+      description="Unite a servidores, canales y conversaciones."
+    >
+      <Text style={form.label}>Nombre</Text>
+      <TextInput
+        autoCapitalize="words"
+        autoComplete="name"
+        onChangeText={setName}
+        onSubmitEditing={() => emailRef.current?.focus()}
+        placeholder="Como te van a ver los demas"
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="next"
+        style={form.input}
+        value={name}
+      />
+
+      <Text style={form.label}>Email</Text>
+      <TextInput
+        autoCapitalize="none"
+        autoComplete="email"
+        autoCorrect={false}
+        keyboardType="email-address"
+        onChangeText={setEmail}
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        placeholder="ejemplo@correo.com"
+        placeholderTextColor={colors.textMuted}
+        ref={emailRef}
+        returnKeyType="next"
+        style={form.input}
+        value={email}
+      />
+
+      <Text style={form.label}>Contrasena</Text>
+      <View>
+        <TextInput
+          autoCapitalize="none"
+          autoComplete="new-password"
+          onChangeText={setPassword}
+          onSubmitEditing={handleSubmit}
+          placeholder="Crea una contrasena segura"
+          placeholderTextColor={colors.textMuted}
+          ref={passwordRef}
+          secureTextEntry={!showPassword}
+          style={form.input}
+          value={password}
+        />
+        <Pressable onPress={() => setShowPassword((current) => !current)} style={styles.toggle}>
+          <Text style={styles.toggleText}>{showPassword ? 'Ocultar' : 'Mostrar'}</Text>
+        </Pressable>
+      </View>
+
+      {password.length > 0 && (
+        <View style={styles.rules}>
+          {requirements.map((rule) => (
+            <Text key={rule} style={styles.rule}>
+              {rule}
+            </Text>
+          ))}
+          {requirements.length === 0 && (
+            <Text style={[styles.rule, styles.ruleOk]}>Contrasena valida</Text>
+          )}
+        </View>
+      )}
+
+      {error && (
+        <Text accessibilityRole="alert" style={form.error}>
+          {error}
+        </Text>
+      )}
+
+      <Pressable
+        disabled={isSubmitting}
+        onPress={handleSubmit}
+        style={({ pressed }) => [form.primaryButton, pressed && form.pressed]}
+      >
+        {isSubmitting ? (
+          <ActivityIndicator color="#fff" size="small" />
+        ) : (
+          <Text style={form.primaryButtonText}>Continuar</Text>
+        )}
+      </Pressable>
+    </AuthShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  toggle: {
+    position: 'absolute',
+    right: spacing.md,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+  },
+  toggleText: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rules: {
+    marginTop: spacing.sm,
+    gap: spacing.xs,
+  },
+  rule: {
+    color: '#f2b14b',
+    fontSize: 12,
+  },
+  ruleOk: {
+    color: colors.green,
+  },
+});

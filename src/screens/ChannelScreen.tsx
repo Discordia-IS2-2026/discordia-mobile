@@ -10,8 +10,9 @@ import {
   View,
 } from 'react-native';
 
-import { useAuth, useChannelRealtime, getUserErrorMessage } from '@discordia/core';
+import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
 import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -21,19 +22,18 @@ interface ChannelScreenProps {
   server: ServerSummary;
 }
 
-function messageAuthorLabel(authorId: string, currentUserId: string | null): string {
-  if (currentUserId && authorId === currentUserId) return 'Vos';
-  return authorId.slice(0, 8);
-}
-
 function MessageRow({
   message,
   currentUserId,
+  authorName,
+  avatarLetter,
   isPending,
   onRetry,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
+  authorName: string;
+  avatarLetter: string;
   isPending: boolean;
   onRetry: () => void;
 }) {
@@ -46,18 +46,17 @@ function MessageRow({
   }
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
+  const content = message.content ?? '';
 
   return (
     <View style={styles.row}>
-      <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{(message.content || '?').charAt(0).toUpperCase()}</Text>
+      <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
+        <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
       </View>
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
-            <Text style={[styles.author, isOwn && styles.authorOwn]}>
-              {messageAuthorLabel(message.authorId, currentUserId)}
-            </Text>
+            <Text style={[styles.author, isOwn && styles.authorOwn]}>{authorName}</Text>
           )}
           {'createdAt' in message && message.createdAt && (
             <Text style={styles.timestamp}>
@@ -74,7 +73,7 @@ function MessageRow({
             'status' in message && message.status === 'failed' && styles.contentFailed,
           ]}
         >
-          {message.content}
+          {content}
         </Text>
         {'status' in message && message.status === 'failed' && (
           <Pressable onPress={onRetry}>
@@ -86,9 +85,27 @@ function MessageRow({
   );
 }
 
+function fullAuthorName(
+  authorId: string,
+  currentUserId: string | null,
+  profileName: string | undefined,
+): string {
+  if (profileName) return profileName;
+  if (currentUserId && authorId === currentUserId) return 'Vos';
+  return `ID ${authorId.slice(0, 8)}`;
+}
+
+function initialsFor(name: string | undefined, fallback: string): string {
+  if (!name) return fallback.slice(0, 1).toUpperCase();
+  const trimmed = name.trim();
+  if (!trimmed) return fallback.slice(0, 1).toUpperCase();
+  return trimmed.slice(0, 1).toUpperCase();
+}
+
 export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
   const {
     messages,
     pending,
@@ -111,6 +128,11 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
   const newestFirst = [...rows].reverse();
 
+  const authorIds = rows
+    .map((row) => ('authorId' in row ? row.authorId : null))
+    .filter((id): id is string => Boolean(id));
+  const profiles = useUserProfiles(authorIds);
+
   async function handleSend() {
     const content = draft.trim();
     if (!content) return;
@@ -128,8 +150,8 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       style={styles.container}
     >
-      <View style={styles.header}>
-        <Pressable onPress={() => go({ name: 'server', server })} style={styles.backButton}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+        <Pressable onPress={() => go({ name: 'server', server, key: Date.now() })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text numberOfLines={1} style={styles.headerTitle}>
@@ -181,11 +203,21 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           const pendingItem = pending.find(
             (candidate) => candidate.clientMsgId === item.clientMsgId,
           );
+          const resolved =
+            pendingItem ?? messages.find((m) => m.messageId === item.messageId) ?? item;
+          const authorId = pendingItem
+            ? (user?.id ?? null)
+            : ('authorId' in resolved ? resolved.authorId : null);
+          const profile = authorId ? profiles[authorId] : undefined;
+          const isOwn = authorId === user?.id;
+
           return (
             <MessageRow
+              authorName={fullAuthorName(authorId ?? '?', user?.id ?? null, profile?.name)}
+              avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
-              message={pendingItem ?? messages.find((m) => m.messageId === item.messageId) ?? item}
+              message={resolved}
               onRetry={() => {
                 if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
               }}
@@ -194,7 +226,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         }}
       />
 
-      <View style={styles.composer}>
+      <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
           maxLength={2000}
           multiline
@@ -319,6 +351,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.avatar,
+  },
+  avatarOwn: {
+    backgroundColor: '#8b8fd6',
   },
   avatarText: {
     color: colors.background,
