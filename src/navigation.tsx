@@ -5,9 +5,14 @@ import type { PropsWithChildren } from 'react';
 
 export type Route =
   | { name: 'login' }
+  | { name: 'register' }
+  | { name: 'forgot' }
   | { name: 'home' }
-  | { name: 'server'; server: ServerSummary }
-  | { name: 'channel'; channel: Channel; server: ServerSummary };
+  | { name: 'server'; server: ServerSummary; key?: number }
+  | { name: 'channel'; channel: Channel; server: ServerSummary }
+  | { name: 'profile' }
+  | { name: 'members'; server: ServerSummary }
+  | { name: 'transfers'; serverId?: string; server?: ServerSummary };
 
 interface NavigationValue {
   route: Route;
