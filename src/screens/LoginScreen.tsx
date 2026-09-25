@@ -103,13 +103,18 @@ export function LoginScreen() {
       </View>
 
       <View style={styles.spacer}>
-        <View style={styles.footerBox}>
-          <Text style={styles.footerText}>Mensajeria en vivo con Socket.IO, mismo core que la web.</Text>
-          <Text style={styles.footerHint}>
-            Si estas en un celular fisico, fijate en src/config.ts las variables EXPO_PUBLIC_* con
-            la IP de tu maquina.
+        <Text style={styles.help}>
+          No tenes cuenta?{' '}
+          <Text style={styles.link} onPress={() => go({ name: 'register' })}>
+            Registrate
           </Text>
-        </View>
+        </Text>
+        <Text style={styles.help}>
+          Olvidaste tu contrasena?{' '}
+          <Text style={styles.link} onPress={() => go({ name: 'forgot' })}>
+            Recuperala
+          </Text>
+        </Text>
       </View>
     </KeyboardAvoidingView>
   );
@@ -185,21 +190,16 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
     paddingHorizontal: spacing.lg,
     maxWidth: 440,
+    alignItems: 'center',
+    gap: spacing.sm,
   },
-  footerBox: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.panel,
-  },
-  footerText: {
+  help: {
     color: colors.textMuted,
     fontSize: 13,
   },
-  footerHint: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: spacing.xs,
+  link: {
+    color: colors.accent,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
