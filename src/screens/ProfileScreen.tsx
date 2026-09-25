@@ -14,6 +14,7 @@ import {
 
 import { ApiError, profileApi, useAuth } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -28,6 +29,7 @@ function formatJoinDate(isoDate: string): string {
 export function ProfileScreen() {
   const { user, updateUser } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [name, setName] = useState('');
@@ -90,14 +92,14 @@ export function ProfileScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.container}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable onPress={() => go({ name: 'home' })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text style={styles.headerTitle}>Tu perfil</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.list}>
+      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}>
         {isLoading ? (
           <Text style={styles.empty}>Cargando perfil...</Text>
         ) : (

@@ -1,6 +1,7 @@
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 
 import type { PropsWithChildren, ReactNode } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, radius, spacing } from '../theme';
 
@@ -12,10 +13,15 @@ interface AuthShellProps {
 }
 
 export function AuthShell({ eyebrow = 'DISCORDIA', title, description, footer, children }: PropsWithChildren<AuthShellProps>) {
+  const insets = useSafeAreaInsets();
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[
+        styles.container,
+        { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg },
+      ]}
     >
       <View style={styles.card}>
         <Text style={styles.eyebrow}>{eyebrow}</Text>

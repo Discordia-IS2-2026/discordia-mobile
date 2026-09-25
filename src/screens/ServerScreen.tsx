@@ -19,6 +19,7 @@ import {
   useAuth,
 } from '@discordia/core';
 import type { Category, Channel, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -394,6 +395,7 @@ function CreateCategoryModal({
 export function ServerScreen({ server }: ServerScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -464,7 +466,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable onPress={() => go({ name: 'home' })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
@@ -506,7 +508,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
       )}
 
       <FlatList
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
         data={[...rows, ...uncategorized.map((channel) => ({ type: 'channel' as const, channel }))]}
         keyExtractor={(row) => (row.type === 'category' ? `cat-${row.category.id}` : `ch-${row.channel.id}`)}
         ListEmptyComponent={

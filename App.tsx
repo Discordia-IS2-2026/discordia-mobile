@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 
 import { AuthProvider, configureDiscordia, getUserErrorMessage, useAuth } from '@discordia/core';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
@@ -68,6 +70,15 @@ function Content() {
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <AppRoot />
+    </SafeAreaProvider>
+  );
+}
+
+function AppRoot() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

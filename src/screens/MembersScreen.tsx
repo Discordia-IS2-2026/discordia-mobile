@@ -11,6 +11,7 @@ import {
 
 import { getUserErrorMessage, ownershipTransfersApi, serversApi, useAuth, useUserProfiles } from '@discordia/core';
 import type { ServerMember, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -33,6 +34,7 @@ function friendInitial(profileName: string | undefined, fallback: string): strin
 export function MembersScreen({ server }: MembersScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
 
   const [members, setMembers] = useState<ServerMember[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable onPress={() => go({ name: 'server', server, key: Date.now() })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
@@ -116,7 +118,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
       )}
 
       <FlatList
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
         data={members}
         keyExtractor={(member) => member.membershipId}
         ListEmptyComponent={

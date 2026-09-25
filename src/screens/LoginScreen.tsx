@@ -12,6 +12,7 @@ import {
 
 import { authApi, ApiError, useAuth } from '@discordia/core';
 import type { AuthSession } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -19,6 +20,7 @@ import { colors, radius, spacing } from '../theme';
 export function LoginScreen() {
   const { login } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,7 +51,10 @@ export function LoginScreen() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.container}
+      style={[
+        styles.container,
+        { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg },
+      ]}
     >
       <View style={styles.card}>
         <Text style={styles.eyebrow}>DISCORDIA</Text>

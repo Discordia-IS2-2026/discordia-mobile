@@ -8,6 +8,7 @@ import {
   useUserProfiles,
 } from '@discordia/core';
 import type { ServerSummary, UserOwnershipTransfer } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -27,6 +28,7 @@ const STATUS_LABEL: Record<string, string> = {
 export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfersScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
 
   const [transfers, setTransfers] = useState<UserOwnershipTransfer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -94,7 +96,7 @@ export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfer
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable
           onPress={() => go(server ? { name: 'server', server, key: Date.now() } : { name: 'home' })}
           style={styles.backButton}
@@ -116,7 +118,7 @@ export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfer
       )}
 
       <FlatList
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
         data={transfers}
         keyExtractor={(transfer) => transfer.id}
         ListEmptyComponent={

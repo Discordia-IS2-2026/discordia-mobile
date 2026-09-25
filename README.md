@@ -3,7 +3,7 @@
 App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 `@discordia/core` (mismo código de `discordia-web/packages/discordia-core`).
 
-**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage
+**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage · `react-native-safe-area-context` (insets de status bar / navbar)
 
 ---
 

@@ -12,6 +12,7 @@ import {
 
 import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
 import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -104,6 +105,7 @@ function initialsFor(name: string | undefined, fallback: string): string {
 export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
   const {
     messages,
     pending,
@@ -148,7 +150,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       style={styles.container}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable onPress={() => go({ name: 'server', server, key: Date.now() })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
@@ -224,7 +226,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         }}
       />
 
-      <View style={styles.composer}>
+      <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
           maxLength={2000}
           multiline

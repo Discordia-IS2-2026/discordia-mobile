@@ -20,6 +20,7 @@ import {
   useAuth,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -208,6 +209,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
 export function HomeScreen() {
   const { user, logout } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -239,7 +241,7 @@ export function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Text style={styles.headerTitle}>Discordia</Text>
         <Pressable onPress={() => go({ name: 'profile' })} style={styles.userChip}>
           <Text style={styles.userChipBadge}>{(user?.name ?? '?').slice(0, 1).toUpperCase()}</Text>
@@ -271,7 +273,7 @@ export function HomeScreen() {
       )}
 
       <FlatList
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
         data={servers}
         keyExtractor={(server) => server.id}
         ListEmptyComponent={
