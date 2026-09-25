@@ -5,10 +5,15 @@ import { AuthProvider, configureDiscordia, getUserErrorMessage, useAuth } from '
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
 import { createMobileStorage } from './src/storage';
-import { colors, radius, spacing } from './src/theme';
+import { colors, spacing } from './src/theme';
 import { ChannelScreen } from './src/screens/ChannelScreen';
+import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { MembersScreen } from './src/screens/MembersScreen';
+import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
+import { ProfileScreen } from './src/screens/ProfileScreen';
+import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -32,14 +37,30 @@ function Content() {
   }, [user, go]);
 
   if (!user) {
-    return <LoginScreen />;
+    switch (route.name) {
+      case 'register':
+        return <RegisterScreen />;
+      case 'forgot':
+        return <ForgotPasswordScreen />;
+      default:
+        return <LoginScreen />;
+    }
   }
 
   switch (route.name) {
-    case 'server':
-      return <ServerScreen server={route.server} />;
+    case 'register':
+    case 'forgot':
+      return <LoginScreen />;
+    case 'profile':
+      return <ProfileScreen />;
+    case 'members':
+      return <MembersScreen server={route.server} />;
+    case 'transfers':
+      return <OwnershipTransfersScreen serverId={route.serverId} server={route.server} />;
     case 'channel':
       return <ChannelScreen channel={route.channel} server={route.server} />;
+    case 'server':
+      return <ServerScreen key={route.key ?? 0} server={route.server} />;
     case 'home':
     default:
       return <HomeScreen />;
