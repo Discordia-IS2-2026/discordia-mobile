@@ -3,28 +3,205 @@ import {
   Alert,
   FlatList,
   Image,
+  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
-import { getUserErrorMessage, serversApi, useAuth } from '@discordia/core';
-import type { ServerSummary } from '@discordia/core';
+import {
+  ApiError,
+  invitesApi,
+  getUserErrorMessage,
+  serversApi,
+  useAuth,
+} from '@discordia/core';
+import type { InvitePreview, ServerSummary } from '@discordia/core';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
-function ServerAvatar({ server }: { server: ServerSummary }) {
+function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: number }) {
   const initial = server.name.charAt(0).toUpperCase();
   if (server.iconUrl) {
-    return <Image source={{ uri: server.iconUrl }} style={styles.avatarImage} />;
+    return <Image source={{ uri: server.iconUrl }} style={[styles.avatarImage, { width: size, height: size }]} />;
   }
   return (
-    <View style={styles.avatar}>
+    <View style={[styles.avatar, { width: size, height: size }]}>
       <Text style={styles.avatarText}>{initial}</Text>
     </View>
+  );
+}
+
+function CreateServerModal({ onClose }: { onClose: () => void }) {
+  const { go } = useNav();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleCreate() {
+    if (!name.trim() || isSubmitting) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      const server = await serversApi.create({ name: name.trim() });
+      onClose();
+      go({ name: 'server', server, key: Date.now() });
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No pudimos crear el servidor.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Crear servidor</Text>
+          <Text style={styles.modalHint}>Elegi un nombre para tu servidor. Despues vas a poder crear canales y categorias.</Text>
+          <Text style={styles.label}>Nombre del servidor</Text>
+          <TextInput
+            autoFocus
+            maxLength={50}
+            onChangeText={setName}
+            onSubmitEditing={handleCreate}
+            placeholder="Ej: La comunidad"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={name}
+          />
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </Pressable>
+            <Pressable
+              disabled={isSubmitting || !name.trim()}
+              onPress={handleCreate}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function JoinServerModal({ onClose }: { onClose: () => void }) {
+  const { go } = useNav();
+  const [code, setCode] = useState('');
+  const [preview, setPreview] = useState<InvitePreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isJoining, setIsJoining] = useState(false);
+
+  async function handlePreview() {
+    if (!code.trim() || isLoading) return;
+    setError(null);
+    setIsLoading(true);
+    setPreview(null);
+    try {
+      setPreview(await invitesApi.preview(code.trim()));
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'Ese codigo de invitacion no es valido.'));
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleJoin() {
+    if (!code.trim() || isJoining) return;
+    setError(null);
+    setIsJoining(true);
+    try {
+      const result = await invitesApi.join(code.trim());
+      onClose();
+      go({
+        name: 'server',
+        server: { id: result.serverId, name: preview?.serverName ?? 'Servidor', iconUrl: preview?.serverIconUrl ?? null, ownerId: '' },
+        key: Date.now(),
+      });
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No pudimos unirte al servidor.'));
+    } finally {
+      setIsJoining(false);
+    }
+  }
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Unirse a un servidor</Text>
+          <Text style={styles.modalHint}>
+            Ingresa el codigo de invitacion que te compartio el dueno del servidor.
+          </Text>
+          <Text style={styles.label}>Codigo de invitacion</Text>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={(value) => {
+              setCode(value);
+              setPreview(null);
+            }}
+            onSubmitEditing={handlePreview}
+            placeholder="abcd-efgh"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={code}
+          />
+
+          {preview && (
+            <View style={styles.preview}>
+              <ServerAvatar server={{ id: preview.serverId, name: preview.serverName, iconUrl: preview.serverIconUrl, ownerId: '' }} size={40} />
+              <View style={styles.previewInfo}>
+                <Text style={styles.previewName}>{preview.serverName}</Text>
+                <Text style={styles.previewMeta}>Vas a ver sus canales y unirte a la conversacion.</Text>
+              </View>
+            </View>
+          )}
+
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </Pressable>
+            {preview ? (
+              <Pressable
+                disabled={isJoining}
+                onPress={handleJoin}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryButtonText}>{isJoining ? 'Uniendo...' : 'Unirme'}</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                disabled={isLoading || !code.trim()}
+                onPress={handlePreview}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.primaryButtonText}>{isLoading ? 'Buscando...' : 'Ver codigo'}</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -34,6 +211,8 @@ export function HomeScreen() {
   const [servers, setServers] = useState<ServerSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isJoinOpen, setIsJoinOpen] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -62,9 +241,23 @@ export function HomeScreen() {
     <View style={styles.container}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Discordia</Text>
-        <Text style={styles.headerUser}>{user?.name}</Text>
+        <Pressable onPress={() => go({ name: 'profile' })} style={styles.userChip}>
+          <Text style={styles.userChipBadge}>{(user?.name ?? '?').slice(0, 1).toUpperCase()}</Text>
+          <Text numberOfLines={1} style={styles.userChipName}>
+            {user?.name}
+          </Text>
+        </Pressable>
         <Pressable onPress={handleLogout} style={styles.logout}>
           <Text style={styles.logoutText}>Salir</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.actions}>
+        <Pressable onPress={() => setIsCreateOpen(true)} style={styles.actionButton}>
+          <Text style={styles.actionText}>+ Crear servidor</Text>
+        </Pressable>
+        <Pressable onPress={() => setIsJoinOpen(true)} style={styles.actionButton}>
+          <Text style={styles.actionText}>Unirse con codigo</Text>
         </Pressable>
       </View>
 
@@ -86,24 +279,29 @@ export function HomeScreen() {
             <Text style={styles.empty}>Cargando servidores...</Text>
           ) : error ? null : (
             <Text style={styles.empty}>
-              Todavia no estas en ningun servidor. Crea o junate a uno desde la web.
+              Todavia no estas en ningun servidor. Crea uno o unite con un codigo de invitacion.
             </Text>
           )
         }
         refreshControl={<RefreshControl onRefresh={load} refreshing={isLoading} />}
         renderItem={({ item }) => (
           <Pressable
-            onPress={() => go({ name: 'server', server: item })}
+            onPress={() => go({ name: 'server', server: item, key: Date.now() })}
             style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
           >
             <ServerAvatar server={item} />
             <View style={styles.serverInfo}>
               <Text style={styles.serverName}>{item.name}</Text>
-              <Text style={styles.serverMeta}>Servidor</Text>
+              <Text style={styles.serverMeta}>
+                {item.ownerId === user?.id ? 'Servidor propio' : 'Servidor'}
+              </Text>
             </View>
           </Pressable>
         )}
       />
+
+      {isCreateOpen && <CreateServerModal onClose={() => setIsCreateOpen(false)} />}
+      {isJoinOpen && <JoinServerModal onClose={() => setIsJoinOpen(false)} />}
     </View>
   );
 }
@@ -128,11 +326,29 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
   },
-  headerUser: {
+  userChip: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+  },
+  userChipBadge: {
+    color: colors.background,
+    fontSize: 12,
+    fontWeight: '800',
+    width: 26,
+    height: 26,
+    borderRadius: radius.lg,
+    textAlign: 'center',
+    lineHeight: 26,
+    backgroundColor: colors.avatar,
+    overflow: 'hidden',
+  },
+  userChipName: {
     color: colors.textMuted,
     fontSize: 13,
-    textAlign: 'right',
+    maxWidth: 160,
   },
   logout: {
     borderWidth: 1,
@@ -145,6 +361,27 @@ const styles = StyleSheet.create({
   logoutText: {
     color: colors.textMuted,
     fontSize: 13,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  actionButton: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.panel,
+  },
+  actionText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
   },
   errorBox: {
     margin: spacing.lg,
@@ -217,5 +454,110 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: spacing.xl,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.panel,
+  },
+  modalTitle: {
+    color: colors.textStrong,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  modalHint: {
+    color: colors.textMuted,
+    fontSize: 13,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  label: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    color: colors.text,
+    backgroundColor: colors.input,
+  },
+  error: {
+    color: '#f08d91',
+    fontSize: 13,
+    marginTop: spacing.sm,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  primaryButton: {
+    minWidth: 96,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
+    paddingHorizontal: spacing.md,
+  },
+  primaryButtonText: {
+    color: '#fff',
+    fontWeight: '800',
+  },
+  secondaryButton: {
+    minWidth: 96,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: spacing.md,
+  },
+  secondaryButtonText: {
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
+  preview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.md,
+    backgroundColor: colors.panelElevated,
+  },
+  previewInfo: {
+    flex: 1,
+  },
+  previewName: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  previewMeta: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
   },
 });
