@@ -24,5 +24,7 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     ],
     // React Native no tiene XHR de browser: forzamos WebSocket para el socket.
     socketOptions: { transports: ['websocket'] },
+    // Socket directo al servicio de messaging (sin pasar por el gateway).
+    messagingSocketUrl: settings.messagingUrl,
   };
 }
