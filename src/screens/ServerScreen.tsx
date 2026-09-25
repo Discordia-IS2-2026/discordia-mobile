@@ -1,32 +1,410 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
+  Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
-import { getUserErrorMessage, serversApi } from '@discordia/core';
+import {
+  getUserErrorMessage,
+  invitesApi,
+  serversApi,
+  useAuth,
+} from '@discordia/core';
 import type { Category, Channel, ServerSummary } from '@discordia/core';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
-import { useAuth } from '@discordia/core';
 
 interface ServerScreenProps {
   server: ServerSummary;
 }
 
+function SettingsModal({
+  server,
+  isOwner,
+  onClose,
+  onDelete,
+  onLeave,
+  onOpenTransfers,
+}: {
+  server: ServerSummary;
+  isOwner: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+  onLeave: () => void;
+  onOpenTransfers: () => void;
+}) {
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Ajustes del servidor</Text>
+          <Text style={styles.modalHint}>{server.name}</Text>
+
+          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+          <Text style={styles.sectionHint}>Revisa las solicitudes pendientes enviadas o recibidas.</Text>
+          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>Ver transferencias pendientes</Text>
+          </Pressable>
+
+          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>Zona de riesgo</Text>
+          {isOwner ? (
+            <Pressable onPress={onDelete} style={styles.dangerButton}>
+              <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={onLeave} style={styles.dangerButton}>
+              <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+            </Pressable>
+          )}
+
+          <Pressable onPress={onClose} style={styles.primaryButton}>
+            <Text style={styles.primaryButtonText}>Cerrar</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function DeleteServerModal({
+  server,
+  onClose,
+  onDeleted,
+}: {
+  server: ServerSummary;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleDelete() {
+    if (name.trim() !== server.name) {
+      setError('El nombre no coincide.');
+      return;
+    }
+    if (isSubmitting) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await serversApi.delete(server.id, server.name);
+      onDeleted();
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No se pudo eliminar el servidor.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Eliminar servidor</Text>
+          <Text style={styles.modalHint}>
+            Esto lo borra definitivamente, con todos sus canales. Escribi{' '}
+            <Text style={styles.inlineStrong}>{server.name}</Text> para confirmar.
+          </Text>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setName}
+            placeholder={server.name}
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={name}
+          />
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </Pressable>
+            <Pressable
+              disabled={isSubmitting}
+              onPress={handleDelete}
+              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.deleteButtonText}>{isSubmitting ? 'Eliminando...' : 'Eliminar'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () => void }) {
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const loadCode = useCallback(async () => {
+    setError(null);
+    setIsLoading(true);
+    try {
+      const invite = await invitesApi.create(server.id);
+      setCode(invite.code);
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No pudimos generar el codigo.'));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [server.id]);
+
+  useEffect(() => {
+    void loadCode();
+  }, [loadCode]);
+
+  const shareCode = async () => {
+    if (!code) return;
+    await Share.share({ message: `Unite a "${server.name}" en Discordia con el codigo: ${code}` });
+  };
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Invitacion para {server.name}</Text>
+          {isLoading ? (
+            <Text style={styles.modalHint}>Generando codigo...</Text>
+          ) : error ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {error}
+              </Text>
+              <Pressable onPress={loadCode} style={styles.secondaryButton}>
+                <Text style={styles.secondaryButtonText}>Reintentar</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={styles.modalHint}>
+                Comparti este codigo; quien lo ingrese en "Unirse con codigo" entra al servidor.
+              </Text>
+              <View style={styles.codeBox}>
+                <Text selectable style={styles.codeText}>
+                  {code}
+                </Text>
+              </View>
+            </>
+          )}
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cerrar</Text>
+            </Pressable>
+            {code && (
+              <Pressable onPress={shareCode} style={styles.primaryButton}>
+                <Text style={styles.primaryButtonText}>Compartir</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function CreateChannelModal({
+  server,
+  categories,
+  type,
+  onClose,
+  onCreated,
+}: {
+  server: ServerSummary;
+  categories: Category[];
+  type: 'TEXT' | 'VOICE';
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleCreate() {
+    if (!name.trim() || isSubmitting) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await serversApi.createChannel(server.id, {
+        name: name.trim(),
+        type,
+        categoryId,
+      });
+      onCreated();
+      onClose();
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No pudimos crear el canal.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>
+            Crear canal de {type === 'VOICE' ? 'voz' : 'texto'}
+          </Text>
+          <Text style={styles.label}>Nombre del canal</Text>
+          <TextInput
+            autoFocus
+            maxLength={40}
+            onChangeText={setName}
+            onSubmitEditing={handleCreate}
+            placeholder={type === 'VOICE' ? 'Sala de charla' : 'general'}
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={name}
+          />
+          {categories.length > 0 && (
+            <>
+              <Text style={styles.label}>Categoria</Text>
+              <View style={styles.chips}>
+                <Pressable
+                  onPress={() => setCategoryId(null)}
+                  style={[styles.chip, categoryId === null && styles.chipSelected]}
+                >
+                  <Text style={[styles.chipText, categoryId === null && styles.chipTextSelected]}>
+                    Sin categoria
+                  </Text>
+                </Pressable>
+                {categories.map((category) => (
+                  <Pressable
+                    key={category.id}
+                    onPress={() => setCategoryId(category.id)}
+                    style={[styles.chip, categoryId === category.id && styles.chipSelected]}
+                  >
+                    <Text
+                      style={[styles.chipText, categoryId === category.id && styles.chipTextSelected]}
+                    >
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          )}
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </Pressable>
+            <Pressable
+              disabled={isSubmitting || !name.trim()}
+              onPress={handleCreate}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function CreateCategoryModal({
+  server,
+  onClose,
+  onCreated,
+}: {
+  server: ServerSummary;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleCreate() {
+    if (!name.trim() || isSubmitting) return;
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await serversApi.createCategory(server.id, { name: name.trim() });
+      onCreated();
+      onClose();
+    } catch (caught) {
+      setError(getUserErrorMessage(caught, 'No pudimos crear la categoria.'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <Text style={styles.modalTitle}>Crear categoria</Text>
+          <Text style={styles.label}>Nombre de la categoria</Text>
+          <TextInput
+            autoFocus
+            maxLength={50}
+            onChangeText={setName}
+            onSubmitEditing={handleCreate}
+            placeholder="Textos"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={name}
+          />
+          {error && (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
+          <View style={styles.modalActions}>
+            <Pressable onPress={onClose} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Cancelar</Text>
+            </Pressable>
+            <Pressable
+              disabled={isSubmitting || !name.trim()}
+              onPress={handleCreate}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function ServerScreen({ server }: ServerScreenProps) {
+  const { user } = useAuth();
   const { go } = useNav();
   const [channels, setChannels] = useState<Channel[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [channelType, setChannelType] = useState<'TEXT' | 'VOICE' | null>(null);
+  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
 
-  const load = useCallback(async () => {
+  const reloadChannels = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
@@ -44,8 +422,28 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void reloadChannels();
+  }, [reloadChannels]);
+
+  const isOwner = user?.id === server.ownerId;
+
+  const confirmLeave = () => {
+    Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Abandonar',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await serversApi.leave(server.id);
+            go({ name: 'home' });
+          } catch (caught) {
+            Alert.alert('Error', getUserErrorMessage(caught, 'No se pudo abandonar el servidor.'));
+          }
+        },
+      },
+    ]);
+  };
 
   const rows: Array<{ type: 'category'; category: Category } | { type: 'channel'; channel: Channel }> = [];
 
@@ -53,9 +451,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
     const categoryChannels = channels
       .filter((channel) => channel.categoryId === category.id)
       .sort((first, second) => first.position - second.position);
-    if (categoryChannels.length === 0) {
-      continue;
-    }
+    if (categoryChannels.length === 0) continue;
     rows.push({ type: 'category', category });
     for (const channel of categoryChannels) {
       rows.push({ type: 'channel', channel });
@@ -65,7 +461,6 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const uncategorized = channels
     .filter((channel) => channel.categoryId === null)
     .sort((first, second) => first.position - second.position);
-  const hasRows = rows.length > 0 || uncategorized.length > 0;
 
   return (
     <View style={styles.container}>
@@ -76,12 +471,35 @@ export function ServerScreen({ server }: ServerScreenProps) {
         <Text numberOfLines={1} style={styles.headerTitle}>
           {server.name}
         </Text>
+        <Pressable onPress={() => go({ name: 'members', server })} style={styles.headerAction}>
+          <Text style={styles.headerActionText}>Miembros</Text>
+        </Pressable>
+        <Pressable onPress={() => setIsInviteOpen(true)} style={styles.headerAction}>
+          <Text style={styles.headerActionText}>Invitar</Text>
+        </Pressable>
+        <Pressable onPress={() => setIsSettingsOpen(true)} style={styles.headerAction}>
+          <Text style={styles.headerActionText}>Ajustes</Text>
+        </Pressable>
       </View>
+
+      {isOwner && (
+        <View style={styles.actions}>
+          <Pressable onPress={() => setChannelType('TEXT')} style={styles.actionButton}>
+            <Text style={styles.actionText}>+ Canal texto</Text>
+          </Pressable>
+          <Pressable onPress={() => setChannelType('VOICE')} style={styles.actionButton}>
+            <Text style={styles.actionText}>+ Canal voz</Text>
+          </Pressable>
+          <Pressable onPress={() => setIsCategoryOpen(true)} style={styles.actionButton}>
+            <Text style={styles.actionText}>+ Categoria</Text>
+          </Pressable>
+        </View>
+      )}
 
       {error && (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={load}>
+          <Pressable onPress={reloadChannels}>
             <Text style={styles.retry}>Reintentar</Text>
           </Pressable>
         </View>
@@ -98,7 +516,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <Text style={styles.empty}>Este servidor no tiene canales todavia.</Text>
           )
         }
-        refreshControl={<RefreshControl onRefresh={load} refreshing={isLoading} />}
+        refreshControl={<RefreshControl onRefresh={reloadChannels} refreshing={isLoading} />}
         renderItem={({ item }) =>
           item.type === 'category' ? (
             <Text style={styles.category}>{item.category.name}</Text>
@@ -107,9 +525,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
               onPress={() => go({ name: 'channel', channel: item.channel, server })}
               style={({ pressed }) => [styles.channel, pressed && styles.pressed]}
             >
-              <Text style={styles.channelSymbol}>
-                {item.channel.type === 'VOICE' ? '🔊' : '#'}
-              </Text>
+              <Text style={styles.channelSymbol}>{item.channel.type === 'VOICE' ? '🔊' : '#'}</Text>
               <Text numberOfLines={1} style={styles.channelName}>
                 {item.channel.name}
               </Text>
@@ -117,6 +533,54 @@ export function ServerScreen({ server }: ServerScreenProps) {
           )
         }
       />
+
+      {isSettingsOpen && (
+        <SettingsModal
+          isOwner={isOwner}
+          onClose={() => setIsSettingsOpen(false)}
+          onDelete={() => {
+            setIsSettingsOpen(false);
+            setIsDeleting(true);
+          }}
+          onLeave={() => {
+            setIsSettingsOpen(false);
+            confirmLeave();
+          }}
+          onOpenTransfers={() => {
+            setIsSettingsOpen(false);
+            go({ name: 'transfers', serverId: server.id, server });
+          }}
+          server={server}
+        />
+      )}
+
+      {isDeleting && (
+        <DeleteServerModal
+          onClose={() => setIsDeleting(false)}
+          onDeleted={() => go({ name: 'home' })}
+          server={server}
+        />
+      )}
+
+      {isInviteOpen && <InviteModal onClose={() => setIsInviteOpen(false)} server={server} />}
+
+      {channelType && (
+        <CreateChannelModal
+          categories={categories}
+          onClose={() => setChannelType(null)}
+          onCreated={reloadChannels}
+          server={server}
+          type={channelType}
+        />
+      )}
+
+      {isCategoryOpen && (
+        <CreateCategoryModal
+          onClose={() => setIsCategoryOpen(false)}
+          onCreated={reloadChannels}
+          server={server}
+        />
+      )}
     </View>
   );
 }
@@ -129,7 +593,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     backgroundColor: colors.panel,
@@ -154,6 +618,40 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 16,
     fontWeight: '800',
+  },
+  headerAction: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.panelElevated,
+  },
+  headerActionText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  actionButton: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.panel,
+  },
+  actionText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
   },
   errorBox: {
     margin: spacing.lg,
@@ -213,5 +711,173 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: spacing.xl,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xl,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    backgroundColor: colors.panel,
+  },
+  modalTitle: {
+    color: colors.textStrong,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  modalHint: {
+    color: colors.textMuted,
+    fontSize: 13,
+    marginTop: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: spacing.lg,
+  },
+  sectionHint: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  dangerZoneTitle: {
+    color: '#f08d91',
+  },
+  inlineStrong: {
+    color: colors.text,
+    fontWeight: '800',
+  },
+  label: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    color: colors.text,
+    backgroundColor: colors.input,
+  },
+  error: {
+    color: '#f08d91',
+    fontSize: 13,
+    marginTop: spacing.sm,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  primaryButton: {
+    minWidth: 96,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.lg,
+  },
+  primaryButtonText: {
+    color: '#fff',
+    fontWeight: '800',
+  },
+  secondaryButton: {
+    minWidth: 96,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.lg,
+  },
+  secondaryButtonText: {
+    color: colors.textMuted,
+    fontWeight: '700',
+  },
+  dangerButton: {
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#58383d',
+    backgroundColor: '#24191d',
+    marginTop: spacing.md,
+  },
+  dangerButtonText: {
+    color: '#f08d91',
+    fontWeight: '700',
+  },
+  deleteButton: {
+    minWidth: 96,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#b52d3c',
+    paddingHorizontal: spacing.md,
+  },
+  deleteButtonText: {
+    color: '#fff',
+    fontWeight: '800',
+  },
+  codeBox: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    padding: spacing.lg,
+    backgroundColor: colors.input,
+    alignItems: 'center',
+  },
+  codeText: {
+    color: colors.text,
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  chip: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  chipSelected: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  chipText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chipTextSelected: {
+    color: '#fff',
   },
 });
