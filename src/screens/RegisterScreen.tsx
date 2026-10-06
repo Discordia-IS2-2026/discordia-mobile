@@ -5,6 +5,7 @@ import { ApiError, authApi, useAuth } from '@discordia/core';
 
 import { AuthShell, authFormStyles as form } from '../components/AuthShell';
 import { useNav } from '../navigation';
+import { buildConfig } from '../config';
 import { colors, spacing } from '../theme';
 
 function passwordErrors(password: string): string[] {
@@ -47,7 +48,19 @@ export function RegisterScreen() {
       login(session);
       go({ name: 'home' });
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'No pudimos crear la cuenta.');
+      if (__DEV__) {
+        console.error('[register]', {
+          apiUrl: buildConfig().apiUrl,
+          error: caught instanceof Error ? `${caught.name}: ${caught.message}` : 'Error desconocido',
+        });
+      }
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : caught instanceof Error && /network request failed|failed to fetch/i.test(caught.message)
+            ? 'No pudimos conectar con el servidor. Revisa la conexion y la URL de la API.'
+            : 'No pudimos crear la cuenta.',
+      );
     } finally {
       setIsSubmitting(false);
     }
