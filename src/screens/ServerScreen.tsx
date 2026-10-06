@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -17,6 +17,7 @@ import {
   invitesApi,
   serversApi,
   useAuth,
+  useServerOrderRealtime,
 } from '@discordia/core';
 import type { Category, Channel, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -447,13 +448,19 @@ export function ServerScreen({ server }: ServerScreenProps) {
     void reloadChannels();
   }, [reloadChannels]);
 
-  // Refresh shared order without replacing an in-progress reorder draft.
+  const orderRefresh = useRef<() => void>(() => {});
+  useServerOrderRealtime(server.id, () => orderRefresh.current(), !order.editing);
+
+  // Refresh on RabbitMQ notifications and foreground, preserving the draft.
   useEffect(() => {
     if (order.editing) return;
     const controller = new AbortController();
     let refreshing = false;
+    let pending = false;
     const refresh = async () => {
-      if (AppState.currentState !== 'active' || refreshing) return;
+      if (controller.signal.aborted || AppState.currentState !== 'active') return;
+      if (refreshing) { pending = true; return; }
+      pending = false;
       refreshing = true;
       try {
         const [loadedChannels, loadedCategories, servers] = await Promise.all([
@@ -470,13 +477,15 @@ export function ServerScreen({ server }: ServerScreenProps) {
         // Keep the last loaded list on transient background refresh failures.
       } finally {
         refreshing = false;
+        if (pending) void refresh();
       }
     };
-    const timer = setInterval(() => { void refresh(); }, 15000);
+
+    orderRefresh.current = refresh;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void refresh();
     });
-    return () => { controller.abort(); clearInterval(timer); subscription.remove(); };
+    return () => { controller.abort(); orderRefresh.current = () => {}; subscription.remove(); };
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);

@@ -132,9 +132,11 @@ también admite las acciones Subir/Bajar del lector de pantalla.
 borrador sin enviar cambios. Ambas acciones están en la pantalla del servidor.
 Las categorías vacías también aparecen y se pueden reordenar.
 
-Mobile y Web consultan el orden cada 15 segundos mientras la app o página está
-activa, y al volver a primer plano. Mobile pausa el refresco mientras se edita el
-orden. Antes de guardar se comprueban nuevamente la propiedad y las listas para
+Servers registra `server.order.updated` en su outbox junto al cambio de orden.
+RabbitMQ lo entrega a Messaging, que notifica por Socket.IO a los miembros del
+servidor. Web y Mobile recargan el orden al recibirlo, al reconectar y al volver
+a primer plano, sin consultas periódicas. Mobile pausa la suscripción mientras
+se edita el orden. Antes de guardar se comprueban la propiedad y las listas para
 detectar cambios concurrentes. El backend actual solo autoriza al propietario;
 no existe un permiso de administrador independiente para esta operación.
 
