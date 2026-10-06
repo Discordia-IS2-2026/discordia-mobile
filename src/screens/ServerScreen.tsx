@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
-  FlatList,
+  AppState,
+  BackHandler,
   Modal,
   Pressable,
-  RefreshControl,
   Share,
   StyleSheet,
   Text,
@@ -23,6 +23,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
+import { DragOrderList } from '../components/DragOrderList';
+import { accessibleOrderDestination, canReorder, orderBlockEnd, reorderRows } from '../reordering';
+import { useServerOrder } from '../useServerOrder';
 
 interface ServerScreenProps {
   server: ServerSummary;
@@ -405,6 +408,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [channelType, setChannelType] = useState<'TEXT' | 'VOICE' | null>(null);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
+  const [ownerId, setOwnerId] = useState(server.ownerId);
 
   const reloadChannels = useCallback(async () => {
     setIsLoading(true);
@@ -423,11 +427,59 @@ export function ServerScreen({ server }: ServerScreenProps) {
     }
   }, [server.id]);
 
+  const order = useServerOrder({ server: { ...server, ownerId }, channels, categories,
+    onReload: reloadChannels, onSaved: (snapshot) => {
+      setChannels(snapshot.channels);
+      setCategories(snapshot.categories);
+    },
+  });
+
+  useEffect(() => {
+    if (!order.editing) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!order.saving && !order.dragging) order.cancel();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [order.editing, order.saving, order.dragging, order.cancel]);
+
   useEffect(() => {
     void reloadChannels();
   }, [reloadChannels]);
 
-  const isOwner = user?.id === server.ownerId;
+  // Refresh shared order without replacing an in-progress reorder draft.
+  useEffect(() => {
+    if (order.editing) return;
+    const controller = new AbortController();
+    let refreshing = false;
+    const refresh = async () => {
+      if (AppState.currentState !== 'active' || refreshing) return;
+      refreshing = true;
+      try {
+        const [loadedChannels, loadedCategories, servers] = await Promise.all([
+          serversApi.listChannels(server.id, controller.signal),
+          serversApi.listCategories(server.id, controller.signal),
+          serversApi.list(controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        setChannels(loadedChannels);
+        setCategories(loadedCategories);
+        setOwnerId(servers.find((item) => item.id === server.id)?.ownerId ?? '');
+        setError(null);
+      } catch {
+        // Keep the last loaded list on transient background refresh failures.
+      } finally {
+        refreshing = false;
+      }
+    };
+    const timer = setInterval(() => { void refresh(); }, 15000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => { controller.abort(); clearInterval(timer); subscription.remove(); };
+  }, [server.id, order.editing]);
+
+  const isOwner = canReorder(ownerId, user?.id);
 
   const confirmLeave = () => {
     Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
@@ -447,44 +499,51 @@ export function ServerScreen({ server }: ServerScreenProps) {
     ]);
   };
 
-  const rows: Array<{ type: 'category'; category: Category } | { type: 'channel'; channel: Channel }> = [];
-
-  for (const category of categories) {
-    const categoryChannels = channels
-      .filter((channel) => channel.categoryId === category.id)
-      .sort((first, second) => first.position - second.position);
-    if (categoryChannels.length === 0) continue;
-    rows.push({ type: 'category', category });
-    for (const channel of categoryChannels) {
-      rows.push({ type: 'channel', channel });
-    }
-  }
-
-  const uncategorized = channels
-    .filter((channel) => channel.categoryId === null)
-    .sort((first, second) => first.position - second.position);
-
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable onPress={() => go({ name: 'home' })} style={styles.backButton}>
+        <Pressable disabled={order.editing} onPress={() => go({ name: 'home' })} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text numberOfLines={1} style={styles.headerTitle}>
           {server.name}
         </Text>
-        <Pressable onPress={() => go({ name: 'members', server })} style={styles.headerAction}>
+        <Pressable disabled={order.editing} onPress={() => go({ name: 'members', server })} style={styles.headerAction}>
           <Text style={styles.headerActionText}>Miembros</Text>
         </Pressable>
-        <Pressable onPress={() => setIsInviteOpen(true)} style={styles.headerAction}>
+        <Pressable disabled={order.editing} onPress={() => setIsInviteOpen(true)} style={styles.headerAction}>
           <Text style={styles.headerActionText}>Invitar</Text>
         </Pressable>
-        <Pressable onPress={() => setIsSettingsOpen(true)} style={styles.headerAction}>
+        <Pressable disabled={order.editing} onPress={() => setIsSettingsOpen(true)} style={styles.headerAction}>
           <Text style={styles.headerActionText}>Ajustes</Text>
         </Pressable>
       </View>
 
-      {isOwner && (
+      {isOwner && !order.editing && (
+        <Pressable accessibilityRole="button" disabled={isLoading || Boolean(error)}
+          onPress={order.start} style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}>
+          <Text style={styles.actionText}>Editar orden</Text>
+        </Pressable>
+      )}
+
+      {order.editing && (
+        <View style={styles.editBar}>
+          <Text style={styles.editHint}>Arrastra desde ☰. Podes mover canales entre categorias y categorias completas.</Text>
+          <View style={styles.editActions}>
+            <Pressable accessibilityRole="button" disabled={order.saving || order.dragging} onPress={order.cancel} style={styles.actionButton}>
+              <Text style={styles.actionText}>Cancelar</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={!order.changed || order.saving || order.dragging}
+              onPress={order.save} style={[styles.actionButton, styles.saveOrderButton,
+                (!order.changed || order.saving || order.dragging) && { opacity: 0.45 }]}>
+              <Text style={styles.saveOrderText}>{order.saving ? 'Guardando...' : 'Guardar orden'}</Text>
+            </Pressable>
+          </View>
+          {order.error && <Text accessibilityRole="alert" style={styles.editError}>{order.error}</Text>}
+        </View>
+      )}
+
+      {isOwner && !order.editing && (
         <View style={styles.actions}>
           <Pressable onPress={() => setChannelType('TEXT')} style={styles.actionButton}>
             <Text style={styles.actionText}>+ Canal texto</Text>
@@ -498,7 +557,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      {error && (
+      {error && !order.editing && (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
           <Pressable onPress={reloadChannels}>
@@ -507,33 +566,17 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      <FlatList
-        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
-        data={[...rows, ...uncategorized.map((channel) => ({ type: 'channel' as const, channel }))]}
-        keyExtractor={(row) => (row.type === 'category' ? `cat-${row.category.id}` : `ch-${row.channel.id}`)}
-        ListEmptyComponent={
-          isLoading ? (
-            <Text style={styles.empty}>Cargando canales...</Text>
-          ) : (
-            <Text style={styles.empty}>Este servidor no tiene canales todavia.</Text>
-          )
-        }
-        refreshControl={<RefreshControl onRefresh={reloadChannels} refreshing={isLoading} />}
-        renderItem={({ item }) =>
-          item.type === 'category' ? (
-            <Text style={styles.category}>{item.category.name}</Text>
-          ) : (
-            <Pressable
-              onPress={() => go({ name: 'channel', channel: item.channel, server })}
-              style={({ pressed }) => [styles.channel, pressed && styles.pressed]}
-            >
-              <Text style={styles.channelSymbol}>{item.channel.type === 'VOICE' ? '🔊' : '#'}</Text>
-              <Text numberOfLines={1} style={styles.channelName}>
-                {item.channel.name}
-              </Text>
-            </Pressable>
-          )
-        }
+      {channels.length === 0 && categories.length === 0 && !order.editing && (
+        <Text style={styles.empty}>{isLoading ? 'Cargando canales...' : 'Este servidor no tiene canales todavia.'}</Text>
+      )}
+      <DragOrderList items={order.items} editable={order.editing && isOwner} disabled={order.saving}
+        reorder={reorderRows} blockEnd={orderBlockEnd} accessibleDestination={accessibleOrderDestination}
+        onChange={order.change} onDragging={order.setDragging}
+        onItemPress={(item) => {
+          if (!order.editing && item.kind === 'channel') go({ name: 'channel', channel: item.channel, server });
+        }}
+        onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
+        bottomInset={insets.bottom + spacing.lg}
       />
 
       {isSettingsOpen && (
@@ -588,6 +631,12 @@ export function ServerScreen({ server }: ServerScreenProps) {
 }
 
 const styles = StyleSheet.create({
+  editBar: { padding: spacing.md, gap: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.accent },
+  editActions: { flexDirection: 'row', gap: spacing.sm },
+  editHint: { color: colors.textMuted, fontSize: 12 },
+  editError: { color: '#f08d91', fontSize: 13 },
+  saveOrderButton: { backgroundColor: colors.accent },
+  saveOrderText: { color: colors.text, fontWeight: '700', fontSize: 13 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
