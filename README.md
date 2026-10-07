@@ -133,8 +133,13 @@ borrador sin enviar cambios. Ambas acciones están en la pantalla del servidor.
 Las categorías vacías también aparecen y se pueden reordenar.
 
 Servers registra `server.order.updated` en su outbox junto al cambio de orden.
-Servers consume el evento de RabbitMQ y notifica por Socket.IO a los miembros
-del servidor mediante `/servers/socket.io` en el gateway. Web y Mobile recargan
+Mobile se conecta directamente a RabbitMQ por Web STOMP y crea una cola temporal
+exclusiva vinculada a `server.<serverId>.order.updated`. RabbitMQ valida el JWT y
+la membresía mediante callbacks privados a Servers. Otros servidores no reciben
+el aviso. Configurar `EXPO_PUBLIC_RABBITMQ_WS_URL` (default
+`ws://localhost:15674/ws`) y en el emulador ejecutar
+`adb reverse tcp:15674 tcp:15674`, además de 3000 para REST y 4030 para chat.
+Web y Mobile recargan
 el orden al recibirlo, al reconectar y al volver
 a primer plano, sin consultas periódicas. Mobile pausa la suscripción mientras
 se edita el orden. Antes de guardar se comprueban la propiedad y las listas para
