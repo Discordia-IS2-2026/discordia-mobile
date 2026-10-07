@@ -4,7 +4,7 @@
   "private": true,
   "main": "index.ts",
   "dependencies": {
-    "@discordia/core": "0.1.0",
+    "@discordia/core": "file:../discordia-web/packages/discordia-core",
     "@react-native-async-storage/async-storage": "~2.2.0",
     "expo": "~57.0.25",
     "expo-status-bar": "~57.0.1",
@@ -20,6 +20,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
+    "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs"
   }
 }

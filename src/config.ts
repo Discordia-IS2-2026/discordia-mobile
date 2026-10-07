@@ -18,5 +18,7 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     socketOptions: { transports: ['websocket'] },
     // Socket directo al servicio de messaging (sin pasar por el gateway).
     messagingSocketUrl: settings.messagingUrl,
+    rabbitmqWsUrl: process.env.EXPO_PUBLIC_RABBITMQ_WS_URL ?? 'ws://localhost:15674/ws',
+    rabbitmqOptions: { forceBinaryWSFrames: true, appendMissingNULLonIncoming: true },
   };
 }
