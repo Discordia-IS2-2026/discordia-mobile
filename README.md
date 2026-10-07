@@ -133,8 +133,9 @@ borrador sin enviar cambios. Ambas acciones están en la pantalla del servidor.
 Las categorías vacías también aparecen y se pueden reordenar.
 
 Servers registra `server.order.updated` en su outbox junto al cambio de orden.
-RabbitMQ lo entrega a Messaging, que notifica por Socket.IO a los miembros del
-servidor. Web y Mobile recargan el orden al recibirlo, al reconectar y al volver
+Servers consume el evento de RabbitMQ y notifica por Socket.IO a los miembros
+del servidor mediante `/servers/socket.io` en el gateway. Web y Mobile recargan
+el orden al recibirlo, al reconectar y al volver
 a primer plano, sin consultas periódicas. Mobile pausa la suscripción mientras
 se edita el orden. Antes de guardar se comprueban la propiedad y las listas para
 detectar cambios concurrentes. El backend actual solo autoriza al propietario;

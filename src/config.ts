@@ -18,5 +18,6 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     socketOptions: { transports: ['websocket'] },
     // Socket directo al servicio de messaging (sin pasar por el gateway).
     messagingSocketUrl: settings.messagingUrl,
+    serversSocketUrl: settings.apiUrl,
   };
 }
