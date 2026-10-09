@@ -1,0 +1,806 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  BackHandler,
+  FlatList,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import {
+  getUserErrorMessage,
+  useAuth,
+  useDirectConversation,
+  useUserProfiles,
+} from "@discordia/core";
+import type { Message, PendingMessage } from "@discordia/core";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDirectMessages } from "../directMessages";
+import { useNav } from "../navigation";
+import { useDirectRecipient } from "../useDirectRecipient";
+import { colors, radius, spacing } from "../theme";
+
+const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
+type ChatRow =
+  | { kind: "message"; message: Message }
+  | { kind: "pending"; pending: PendingMessage };
+
+function Sheet({
+  children,
+  title,
+  visible,
+  onClose,
+}: {
+  children: React.ReactNode;
+  title: string;
+  visible: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      animationType="fade"
+      transparent
+      visible={visible}
+      onRequestClose={onClose}
+    >
+      <View style={styles.backdrop}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar menú"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <View style={styles.sheet} accessibilityViewIsModal>
+          <Text style={styles.sheetTitle}>{title}</Text>
+          {children}
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function DirectMessageScreen({
+  conversationId,
+  recipientId,
+}: {
+  conversationId?: string;
+  recipientId?: string;
+}) {
+  const { go } = useNav();
+  const insets = useSafeAreaInsets();
+  const { peer, error, retry } = useDirectRecipient(
+    conversationId,
+    recipientId,
+  );
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        go({ name: "direct-messages" });
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [go]);
+
+  if (error || !peer)
+    return (
+      <View style={styles.container}>
+        <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver a mensajes directos"
+            onPress={() => go({ name: "direct-messages" })}
+            style={styles.back}
+          >
+            <Text style={styles.backText}>‹</Text>
+          </Pressable>
+          <Text style={styles.title}>Conversación privada</Text>
+        </View>
+        <View style={styles.center}>
+          {error ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.error}>
+                {error}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={retry}>
+                <Text style={styles.link}>Reintentar</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={styles.muted}>Abriendo conversación…</Text>
+            </>
+          )}
+        </View>
+      </View>
+    );
+
+  return <DirectChat conversationId={conversationId} recipientId={peer} />;
+}
+
+function DirectChat({
+  conversationId,
+  recipientId,
+}: {
+  conversationId?: string;
+  recipientId: string;
+}) {
+  const { user } = useAuth();
+  const { go } = useNav();
+  const insets = useSafeAreaInsets();
+  const { realtime, load } = useDirectMessages();
+  const created = useCallback(
+    (id: string) => {
+      void load();
+      go({ name: "direct-message", conversationId: id });
+    },
+    [go, load],
+  );
+  const chat = useDirectConversation(
+    recipientId,
+    conversationId,
+    created,
+    realtime,
+  );
+  const profiles = useUserProfiles([
+    recipientId,
+    ...chat.messages.map((item) => item.authorId),
+  ]);
+  const peer = profiles[recipientId];
+  const name = peer?.name ?? "Usuario";
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [reactionId, setReactionId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const selected = chat.messages.find(
+    (item) => item.messageId === selectedId && !item.deleted,
+  );
+  const editing = chat.messages.find(
+    (item) => item.messageId === editId && !item.deleted,
+  );
+  const reacting = chat.messages.find(
+    (item) => item.messageId === reactionId && !item.deleted,
+  );
+  const rows: ChatRow[] = [
+    ...[...chat.pending]
+      .reverse()
+      .map((pending): ChatRow => ({ kind: "pending", pending })),
+    ...[...chat.messages]
+      .reverse()
+      .map((message): ChatRow => ({ kind: "message", message })),
+  ];
+  const canSend =
+    !chat.isLoading && !chat.error && !sending && Boolean(draft.trim());
+
+  async function send() {
+    const content = draft.trim();
+    if (!canSend || sendingRef.current || content.length > 2000) return;
+    sendingRef.current = true;
+    setSending(true);
+    setDraft("");
+    try {
+      await chat.send(content);
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  async function react(messageId: string, emoji: string) {
+    if (busy) return;
+    setReactionId(null);
+    setBusy(true);
+    try {
+      await chat.toggleReaction(messageId, emoji);
+    } catch (caught) {
+      Alert.alert(
+        "No se pudo reaccionar",
+        getUserErrorMessage(caught, "Volvé a intentarlo."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function askDelete(message: Message) {
+    setSelectedId(null);
+    if (message.authorId !== user?.id || message.deleted || busy) return;
+    Alert.alert(
+      "Eliminar mensaje",
+      "¿Querés eliminar este mensaje para ambos participantes?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: async () => {
+            setBusy(true);
+            try {
+              await chat.remove(message.messageId);
+            } catch (caught) {
+              Alert.alert(
+                "No se pudo eliminar",
+                getUserErrorMessage(caught, "Volvé a intentarlo."),
+              );
+            } finally {
+              setBusy(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  async function saveEdit() {
+    const content = editDraft.trim();
+    if (
+      !editing ||
+      editing.authorId !== user?.id ||
+      !content ||
+      content.length > 2000 ||
+      busy
+    )
+      return;
+    setBusy(true);
+    setEditError(null);
+    try {
+      await chat.edit(editing.messageId, content);
+      setEditId(null);
+    } catch (caught) {
+      setEditError(
+        getUserErrorMessage(caught, "No se pudo editar el mensaje."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Volver a mensajes directos"
+          onPress={() => go({ name: "direct-messages" })}
+          style={styles.back}
+        >
+          <Text style={styles.backText}>‹</Text>
+        </Pressable>
+        <View style={styles.headerIdentity}>
+          <Text numberOfLines={1} style={styles.title}>
+            {name}
+          </Text>
+          <Text style={styles.muted}>Conversación privada</Text>
+        </View>
+        <Text
+          style={[styles.connection, !realtime.isConnected && styles.offline]}
+        >
+          {realtime.isConnected ? "En vivo" : "Reconectando"}
+        </Text>
+      </View>
+      {realtime.connectionError && (
+        <Text style={styles.connectionError}>{realtime.connectionError}</Text>
+      )}
+      {(chat.error || chat.syncError) && (
+        <View style={styles.errorBar}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {chat.error ?? chat.syncError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void chat.reload().catch(() => {})}
+          >
+            <Text style={styles.link}>Reintentar historial</Text>
+          </Pressable>
+        </View>
+      )}
+      <FlatList
+        data={rows}
+        inverted
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.list}
+        keyExtractor={(row) =>
+          row.kind === "message"
+            ? row.message.messageId
+            : `pending:${row.pending.clientMsgId}`
+        }
+        onEndReached={() => {
+          if (
+            chat.hasMore &&
+            !chat.isLoading &&
+            !chat.isLoadingOlder &&
+            !chat.olderError
+          )
+            void chat.loadOlder();
+        }}
+        onEndReachedThreshold={0.3}
+        ListEmptyComponent={
+          chat.isLoading ? (
+            <ActivityIndicator color={colors.accent} />
+          ) : !chat.error ? (
+            <Text style={styles.empty}>
+              Enviá el primer mensaje para comenzar esta conversación privada.
+            </Text>
+          ) : null
+        }
+        ListFooterComponent={
+          <>
+            {chat.olderError && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {chat.olderError}
+              </Text>
+            )}
+            {chat.hasMore && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={chat.isLoadingOlder}
+                onPress={() => void chat.loadOlder()}
+                style={styles.more}
+              >
+                <Text style={styles.link}>
+                  {chat.isLoadingOlder
+                    ? "Cargando…"
+                    : "Cargar mensajes anteriores"}
+                </Text>
+              </Pressable>
+            )}
+          </>
+        }
+        renderItem={({ item }) => {
+          if (item.kind === "pending")
+            return (
+              <View style={styles.message}>
+                <Text style={styles.author}>{user?.name ?? "Vos"}</Text>
+                <Text style={styles.content}>{item.pending.content}</Text>
+                <Text style={styles.muted}>
+                  {item.pending.status === "failed"
+                    ? "No enviado"
+                    : "Enviando…"}
+                </Text>
+                {item.pending.status === "failed" && (
+                  <>
+                    <Text style={styles.error}>{item.pending.error}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => void chat.retry(item.pending.clientMsgId)}
+                    >
+                      <Text style={styles.link}>Reintentar envío</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            );
+          const message = item.message;
+          const profile = profiles[message.authorId];
+          return (
+            <DirectMessageRow
+              message={message}
+              name={
+                profile?.name ??
+                (message.authorId === user?.id ? user.name : name)
+              }
+              avatarUrl={profile?.avatar_url}
+              currentUserId={user?.id}
+              details={chat.reactionDetails[message.messageId]}
+              loadReactions={chat.loadReactions}
+              busy={busy}
+              onActions={() => setSelectedId(message.messageId)}
+              onReact={(emoji) => void react(message.messageId, emoji)}
+            />
+          );
+        }}
+      />
+      <View
+        style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}
+      >
+        <View style={styles.inputColumn}>
+          <TextInput
+            accessibilityLabel={`Mensaje para ${name}`}
+            multiline
+            maxLength={2000}
+            value={draft}
+            onChangeText={setDraft}
+            editable={!chat.isLoading && !chat.error}
+            placeholder={`Escribe a ${name}`}
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+          />
+          <Text style={styles.counter}>{draft.length}/2000</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Enviar mensaje"
+          disabled={!canSend}
+          onPress={() => void send()}
+          style={[styles.send, !canSend && styles.disabled]}
+        >
+          <Text style={styles.sendText}>➤</Text>
+        </Pressable>
+      </View>
+
+      <Sheet
+        title="Acciones del mensaje"
+        visible={Boolean(selected)}
+        onClose={() => setSelectedId(null)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          style={styles.action}
+          onPress={() => {
+            if (selected) setReactionId(selected.messageId);
+            setSelectedId(null);
+          }}
+        >
+          <Text style={styles.actionText}>Reaccionar</Text>
+        </Pressable>
+        {selected?.authorId === user?.id && (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              style={styles.action}
+              onPress={() => {
+                if (!selected) return;
+                setEditId(selected.messageId);
+                setEditDraft(selected.content);
+                setEditError(null);
+                setSelectedId(null);
+              }}
+            >
+              <Text style={styles.actionText}>Editar</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              style={styles.action}
+              onPress={() => selected && askDelete(selected)}
+            >
+              <Text style={styles.error}>Eliminar</Text>
+            </Pressable>
+          </>
+        )}
+      </Sheet>
+      <Sheet
+        title="Elegí una reacción"
+        visible={Boolean(reacting)}
+        onClose={() => setReactionId(null)}
+      >
+        <View style={styles.emojis}>
+          {EMOJIS.map((emoji) => (
+            <Pressable
+              key={emoji}
+              accessibilityRole="button"
+              accessibilityLabel={`Reaccionar con ${emoji}`}
+              disabled={busy}
+              style={styles.emoji}
+              onPress={() => reacting && void react(reacting.messageId, emoji)}
+            >
+              <Text style={styles.emojiText}>{emoji}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </Sheet>
+      <Sheet
+        title="Editar mensaje"
+        visible={Boolean(editing)}
+        onClose={() => {
+          if (!busy) setEditId(null);
+        }}
+      >
+        <TextInput
+          accessibilityLabel="Editar mensaje"
+          multiline
+          maxLength={2000}
+          value={editDraft}
+          onChangeText={setEditDraft}
+          editable={!busy}
+          style={styles.editInput}
+        />
+        {editError && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {editError}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || !editDraft.trim()}
+          style={styles.action}
+          onPress={() => void saveEdit()}
+        >
+          <Text style={styles.actionText}>
+            {busy ? "Guardando…" : "Guardar"}
+          </Text>
+        </Pressable>
+      </Sheet>
+    </KeyboardAvoidingView>
+  );
+}
+
+function DirectMessageRow({
+  message,
+  name,
+  avatarUrl,
+  currentUserId,
+  details,
+  loadReactions,
+  busy,
+  onActions,
+  onReact,
+}: {
+  message: Message;
+  name: string;
+  avatarUrl?: string | null;
+  currentUserId?: string;
+  details?: Record<string, string[]>;
+  loadReactions: (id: string) => Promise<void>;
+  busy: boolean;
+  onActions: () => void;
+  onReact: (emoji: string) => void;
+}) {
+  useEffect(() => {
+    if (!message.deleted && message.reactionsCount > 0 && !details)
+      void loadReactions(message.messageId).catch(() => {});
+  }, [
+    message.messageId,
+    message.reactionsCount,
+    message.deleted,
+    details,
+    loadReactions,
+  ]);
+  if (message.deleted)
+    return (
+      <View style={styles.message}>
+        <Text style={styles.deleted}>Este mensaje fue eliminado.</Text>
+      </View>
+    );
+  const own = message.authorId === currentUserId;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Acciones del mensaje: ${message.content}`}
+      accessibilityHint="Mantené presionado para ver las acciones"
+      disabled={busy}
+      onPress={onActions}
+      onLongPress={onActions}
+      style={styles.messageRow}
+    >
+      {avatarUrl ? (
+        <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+      ) : (
+        <View style={styles.avatar}>
+          <Text style={styles.initial}>{name.slice(0, 1).toUpperCase()}</Text>
+        </View>
+      )}
+      <View style={styles.body}>
+        <View style={styles.messageHeading}>
+          <Text style={[styles.author, own && styles.own]}>{name}</Text>
+          <Text style={styles.time}>
+            {new Date(message.createdAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </Text>
+        </View>
+        <Text selectable style={styles.content}>
+          {message.content}
+        </Text>
+        {message.edited && <Text style={styles.time}>(editado)</Text>}
+        <View style={styles.reactions}>
+          {Object.entries(details ?? {})
+            .filter(([, ids]) => ids.length > 0)
+            .map(([emoji, ids]) => {
+              const mine = Boolean(
+                currentUserId && ids.includes(currentUserId),
+              );
+              return (
+                <Pressable
+                  key={emoji}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${mine ? "Quitar mi reacción" : "Reaccionar"} ${emoji}`}
+                  disabled={busy}
+                  onPress={() => onReact(emoji)}
+                  style={[styles.reaction, mine && styles.myReaction]}
+                >
+                  <Text style={styles.reactionText}>
+                    {emoji} {ids.length}
+                  </Text>
+                </Pressable>
+              );
+            })}
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.panel,
+  },
+  back: {
+    width: 36,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  backText: { color: colors.text, fontSize: 24 },
+  headerIdentity: { flex: 1 },
+  title: { color: colors.textStrong, fontSize: 16, fontWeight: "800" },
+  muted: { color: colors.textMuted, fontSize: 12 },
+  connection: { color: colors.green, fontSize: 11 },
+  offline: { color: "#f2b14b" },
+  connectionError: { color: "#f08d91", fontSize: 12, padding: spacing.md },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  errorBar: {
+    backgroundColor: "#24191d",
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  error: { color: "#f08d91", fontSize: 13 },
+  link: { color: colors.accent, fontWeight: "700", fontSize: 14 },
+  list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  empty: {
+    color: colors.textMuted,
+    fontSize: 14,
+    textAlign: "center",
+    marginVertical: spacing.xl,
+  },
+  more: { alignItems: "center", padding: spacing.lg },
+  message: { paddingVertical: spacing.sm, gap: spacing.xs },
+  messageRow: {
+    flexDirection: "row",
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.avatar,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  initial: { color: colors.background, fontWeight: "800", fontSize: 16 },
+  body: { flex: 1 },
+  messageHeading: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.sm,
+  },
+  author: { color: colors.text, fontWeight: "700", fontSize: 14 },
+  own: { color: colors.accent },
+  time: { color: colors.textMuted, fontSize: 11 },
+  content: { color: colors.text, fontSize: 15, marginTop: 2 },
+  deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13 },
+  reactions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  reaction: {
+    backgroundColor: colors.panelElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  myReaction: { borderColor: colors.accent },
+  reactionText: { color: colors.text, fontSize: 13 },
+  composer: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.panel,
+  },
+  inputColumn: { flex: 1 },
+  input: {
+    minHeight: 44,
+    maxHeight: 140,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    backgroundColor: colors.input,
+    color: colors.text,
+    padding: spacing.md,
+  },
+  counter: {
+    color: colors.textMuted,
+    fontSize: 10,
+    textAlign: "right",
+    marginTop: spacing.xs,
+  },
+  send: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+    marginBottom: 16,
+  },
+  disabled: { backgroundColor: colors.borderStrong },
+  sendText: { color: "#fff", fontSize: 18 },
+  backdrop: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.xl,
+    backgroundColor: "rgba(0,0,0,0.65)",
+  },
+  sheet: {
+    width: "100%",
+    maxWidth: 420,
+    padding: spacing.lg,
+    backgroundColor: colors.panel,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    gap: spacing.sm,
+  },
+  sheetTitle: {
+    color: colors.textStrong,
+    fontWeight: "800",
+    fontSize: 17,
+    marginBottom: spacing.sm,
+  },
+  action: {
+    padding: spacing.md,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  actionText: { color: colors.text, fontSize: 15, fontWeight: "700" },
+  emojis: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-around",
+  },
+  emoji: { padding: spacing.md },
+  emojiText: { fontSize: 28 },
+  editInput: {
+    color: colors.text,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    minHeight: 80,
+    maxHeight: 180,
+  },
+});

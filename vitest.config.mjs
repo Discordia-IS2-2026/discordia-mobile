@@ -1,21 +1,30 @@
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
-import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { defineConfig } from "vitest/config";
 
-const webRequire = createRequire(new URL('../discordia-web/package.json', import.meta.url));
+const webRequire = createRequire(
+  new URL("../discordia-web/package.json", import.meta.url),
+);
 
 export default defineConfig({
-  root: fileURLToPath(new URL('.', import.meta.url)),
+  root: fileURLToPath(new URL(".", import.meta.url)),
+  esbuild: { jsx: "automatic" },
   resolve: {
     alias: [
-      { find: '@testing-library/react', replacement: webRequire.resolve('@testing-library/react') },
+      {
+        find: "@testing-library/react",
+        replacement: webRequire.resolve("@testing-library/react"),
+      },
       // Use the same React instance as the DOM renderer used by these hook tests.
-      { find: /^react$/, replacement: webRequire.resolve('react') },
+      { find: /^react$/, replacement: webRequire.resolve("react") },
     ],
   },
   test: {
-    include: ['scripts/useServerOrder.test.ts'],
-    environment: 'jsdom',
+    include: [
+      "scripts/useServerOrder.test.ts",
+      "scripts/directMessages.test.tsx",
+    ],
+    environment: "jsdom",
     globals: true,
   },
 });

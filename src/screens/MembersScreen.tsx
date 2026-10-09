@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -42,24 +42,31 @@ export function MembersScreen({ server }: MembersScreenProps) {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
     async (cursor?: string) => {
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
       if (!cursor) setIsLoading(true);
       else setIsLoadingMore(true);
       setError(null);
       try {
-        const page = await serversApi.listMembers(server.id, cursor);
+        const page = await serversApi.listMembers(server.id, cursor, controller.signal);
+        if (controller.signal.aborted) return;
         setMembers((current) => {
           const known = new Set(current.map((member) => member.membershipId));
           return cursor ? [...current, ...page.data.filter((m) => !known.has(m.membershipId))] : page.data;
         });
         setNextCursor(page.nextCursor);
       } catch (caught) {
-        setError(getUserErrorMessage(caught, 'No se pudieron cargar los miembros.'));
+        if (!controller.signal.aborted) setError(getUserErrorMessage(caught, 'No se pudieron cargar los miembros.'));
       } finally {
-        setIsLoading(false);
-        setIsLoadingMore(false);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsLoadingMore(false);
+        }
       }
     },
     [server.id],
@@ -68,6 +75,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
   useEffect(() => {
     setMembers([]);
     void load();
+    return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
 
   const memberIds = members.map((member) => member.userId);
@@ -95,7 +103,17 @@ export function MembersScreen({ server }: MembersScreenProps) {
     ]);
   };
 
-  const isOwner = user?.id === server.ownerId;
+  const isOwner = user?.id.toLowerCase() === server.ownerId.toLowerCase();
+
+  const openMemberActions = (member: ServerMember) => {
+    if (!user || member.userId.toLowerCase() === user.id.toLowerCase()) return;
+    const name = profiles[member.userId]?.name ?? member.userId.slice(0, 8);
+    Alert.alert(name, 'Elegí una acción', [
+      { text: 'Mandar MD', onPress: () => go({ name: 'direct-message', recipientId: member.userId.toLowerCase() }) },
+      ...(isOwner ? [{ text: 'Transferir propiedad', onPress: () => askTransfer(member) }] : []),
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
+  };
 
   return (
     <View style={styles.container}>
@@ -140,18 +158,23 @@ export function MembersScreen({ server }: MembersScreenProps) {
           ) : null
         }
         renderItem={({ item }) => {
-          const memberIsOwner = item.userId === server.ownerId;
-          const isCurrentUser = item.userId === user?.id;
+          const memberIsOwner = item.userId.toLowerCase() === server.ownerId.toLowerCase();
+          const isCurrentUser = item.userId.toLowerCase() === user?.id.toLowerCase();
+          const actionable = Boolean(user && !isCurrentUser);
           const profile = profiles[item.userId];
           const displayName = isCurrentUser ? 'Vos' : (profile?.name ?? item.userId.slice(0, 8));
 
           return (
             <Pressable
-              disabled={!(isOwner && !memberIsOwner)}
-              onPress={() => askTransfer(item)}
+              accessibilityRole={actionable ? 'button' : undefined}
+              accessibilityLabel={`Acciones para ${profile?.name ?? displayName}`}
+              accessibilityHint={actionable ? 'Tocá o mantené presionado para mandar un mensaje privado' : undefined}
+              disabled={!actionable}
+              onPress={() => openMemberActions(item)}
+              onLongPress={() => openMemberActions(item)}
               style={({ pressed }) => [
                 styles.memberRow,
-                isOwner && !memberIsOwner && styles.memberRowActionable,
+                actionable && styles.memberRowActionable,
                 pressed && styles.pressed,
               ]}
             >

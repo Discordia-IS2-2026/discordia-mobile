@@ -254,6 +254,9 @@ export function HomeScreen() {
         </Pressable>
       </View>
 
+      <Pressable accessibilityRole="button" onPress={() => go({ name: 'direct-messages' })} style={[styles.actionButton, { marginHorizontal: spacing.lg, marginTop: spacing.md }]}>
+        <Text style={styles.actionText}>✉ Mensajes directos</Text>
+      </Pressable>
       <View style={styles.actions}>
         <Pressable onPress={() => setIsCreateOpen(true)} style={styles.actionButton}>
           <Text style={styles.actionText}>+ Crear servidor</Text>
