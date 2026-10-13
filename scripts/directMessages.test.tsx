@@ -126,6 +126,10 @@ let requests: {
   cursor: string | null;
 }[];
 let failSend: boolean;
+let ownBlocks: Set<string>;
+let peerBlocks: Set<string>;
+let failBlockLookup: boolean;
+let failBlockChange: boolean;
 let historyError: boolean;
 let inboxError: boolean;
 let forbidden: boolean;
@@ -185,6 +189,13 @@ function event(name: string, payload?: unknown) {
 function appState(state: string) {
   act(() => mocks.appListeners.forEach((listener) => listener(state)));
 }
+async function answerConfirmation(text: string) {
+  const button = mocks.alert.mock.calls
+    .at(-1)![2]
+    .find((item: { text: string }) => item.text === text);
+  expect(button).toBeDefined();
+  await act(async () => button.onPress?.());
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -237,6 +248,9 @@ beforeEach(() => {
     moreHistory =
       false;
   deferredHistory = null;
+  ownBlocks = new Set();
+  peerBlocks = new Set();
+  failBlockLookup = failBlockChange = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL, options: RequestInit = {}) => {
@@ -306,7 +320,36 @@ beforeEach(() => {
           conversationId: OTHER_CHAT,
           participantIds: [A, C],
         });
+      if (path.startsWith("/direct-messages/blocks/")) {
+        const peer = path.split("/").at(-1)!;
+        if (method === "GET") {
+          if (failBlockLookup)
+            return json({ error: { code: "unavailable" } }, 503);
+          return json({
+            blocked: ownBlocks.has(peer),
+            canSend: !ownBlocks.has(peer) && !peerBlocks.has(peer),
+          });
+        }
+        if (failBlockChange)
+          return json({ error: { code: "internal_error" } }, 500);
+        if (method === "PUT") ownBlocks.add(peer);
+        else ownBlocks.delete(peer);
+        return new Response(null, { status: 204 });
+      }
       if (path === "/direct-messages" && method === "POST") {
+        if (
+          ownBlocks.has(String(body!.recipientId)) ||
+          peerBlocks.has(String(body!.recipientId))
+        )
+          return json(
+            {
+              error: {
+                code: "direct_message_blocked",
+                message: "cannot send direct messages to this user",
+              },
+            },
+            403,
+          );
         if (failSend) {
           failSend = false;
           return json(
@@ -404,6 +447,219 @@ afterEach(() => {
 });
 
 describe("Mobile direct messages", () => {
+  it("confirms and cancels chat blocks, preserves history, and unlocks only after confirmed unblocking", async () => {
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de conversación" }),
+    );
+    await user.click(
+      await within(screen.getByRole("dialog")).findByRole("button", {
+        name: "Bloquear usuario",
+      }),
+    );
+    expect(mocks.alert.mock.calls.at(-1)![1]).toContain("bloquear a Juan");
+    expect(requests.filter(({ method }) => method === "PUT")).toHaveLength(0);
+    await answerConfirmation("Cancelar");
+    await user.click(screen.getByRole("button", { name: "Bloquear usuario" }));
+    await answerConfirmation("Bloquear");
+    expect(await screen.findByText("Bloqueaste a este usuario")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Cancelar",
+      }),
+    );
+    expect(
+      screen.getByText("No pueden intercambiar mensajes directos."),
+    ).toBeVisible();
+    expect(screen.getByText(initial.content)).toBeVisible();
+    const input = screen.getByRole("textbox", { name: "Mensaje para Juan" });
+    expect(input).toBeDisabled();
+    expect(input).toHaveAttribute("placeholder", "No podés enviar mensajes");
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+    await user.click(
+      screen.getByRole("button", { name: "Desbloquear usuario" }),
+    );
+    await answerConfirmation("Cancelar");
+    expect(input).toBeDisabled();
+    expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+    await user.click(
+      screen.getByRole("button", { name: "Desbloquear usuario" }),
+    );
+    await answerConfirmation("Desbloquear");
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(
+      screen.queryByText("Bloqueaste a este usuario"),
+    ).not.toBeInTheDocument();
+    const changes = requests.filter(
+      ({ method }) => method === "PUT" || method === "DELETE",
+    );
+    expect(
+      changes.map(({ method, authorization, body }) => ({
+        method,
+        authorization,
+        body,
+      })),
+    ).toEqual([
+      { method: "PUT", authorization: "Bearer mobile-access", body: null },
+      { method: "DELETE", authorization: "Bearer mobile-access", body: null },
+    ]);
+    await user.type(input, "Después de desbloquear");
+    await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    expect(await screen.findByText("Después de desbloquear")).toBeVisible();
+  });
+  it("blocks and unblocks a member without creating a private conversation or transferring ownership", async () => {
+    const user = userEvent.setup();
+    open({ name: "members", server });
+    await user.click(
+      await screen.findByRole("button", { name: "Acciones para Juan" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Bloquear usuario" }),
+    );
+    await answerConfirmation("Bloquear");
+    await user.click(
+      await screen.findByRole("button", { name: "Desbloquear usuario" }),
+    );
+    await answerConfirmation("Desbloquear");
+    await screen.findByRole("button", { name: "Bloquear usuario" });
+    expect(
+      requests
+        .filter(({ method }) => method === "PUT" || method === "DELETE")
+        .map(({ method }) => method),
+    ).toEqual(["PUT", "DELETE"]);
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Transferir propiedad" }),
+    ).toBeVisible();
+  });
+  it("shows received-block information and checks availability when returning from the background", async () => {
+    peerBlocks.add(B);
+    open();
+    expect(
+      await screen.findByText("No se puede enviar el mensaje"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Este usuario no está disponible para recibir tus mensajes directos.",
+      ),
+    ).toBeVisible();
+    const input = screen.getByRole("textbox", { name: "Mensaje para Juan" });
+    expect(input).toBeDisabled();
+    expect(screen.getByText(initial.content)).toBeVisible();
+    expect(screen.queryByText("No enviado")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    peerBlocks.delete(B);
+    appState("background");
+    appState("active");
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(
+      screen.queryByText("No se puede enviar el mensaje"),
+    ).not.toBeInTheDocument();
+    expect(mocks.sockets).toHaveLength(1);
+  });
+  it("keeps mutual blocks effective after removing our block, then recovers on reconnection", async () => {
+    ownBlocks.add(B);
+    peerBlocks.add(B);
+    const user = userEvent.setup();
+    open();
+    await screen.findByText("Bloqueaste a este usuario");
+    await user.click(
+      screen.getByRole("button", { name: "Desbloquear usuario" }),
+    );
+    await answerConfirmation("Desbloquear");
+    expect(
+      await screen.findByText("No se puede enviar el mensaje"),
+    ).toBeVisible();
+    const input = screen.getByRole("textbox", { name: "Mensaje para Juan" });
+    expect(input).toBeDisabled();
+    peerBlocks.delete(B);
+    event("connect");
+    await waitFor(() => expect(input).toBeEnabled());
+  });
+  it("restores a blocked send to the draft and shows no failed-message error", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", {
+      name: "Mensaje para Juan",
+    });
+    await waitFor(() => expect(input).toBeEnabled());
+    await user.type(input, "Conservar este borrador");
+    peerBlocks.add(B);
+    await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await screen.findByText("No se puede enviar el mensaje");
+    expect(input).toHaveValue("Conservar este borrador");
+    expect(input).toBeDisabled();
+    expect(screen.queryByText("No enviado")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reintentar envío" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(messages).toHaveLength(1);
+  });
+  it("retains the confirmed block state when the mutation fails", async () => {
+    failBlockChange = true;
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", {
+      name: "Mensaje para Juan",
+    });
+    await waitFor(() => expect(input).toBeEnabled());
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de conversación" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Bloquear usuario" }));
+    await answerConfirmation("Bloquear");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo bloquear al usuario.",
+    );
+    expect(
+      screen.queryByText("Bloqueaste a este usuario"),
+    ).not.toBeInTheDocument();
+    expect(ownBlocks.has(B)).toBe(false);
+    expect(input).toBeEnabled();
+    failBlockChange = false;
+    await user.click(screen.getByRole("button", { name: "Bloquear usuario" }));
+    await answerConfirmation("Bloquear");
+    expect(await screen.findByText("Bloqueaste a este usuario")).toBeVisible();
+  });
+  it("hides a failed block lookup in the member menu and retries when it reopens", async () => {
+    failBlockLookup = true;
+    const user = userEvent.setup();
+    open({ name: "members", server });
+    await user.click(
+      await screen.findByRole("button", { name: "Acciones para Juan" }),
+    );
+    await act(async () => {});
+    expect(screen.queryByText("Reintentar consulta")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bloquear usuario")).not.toBeInTheDocument();
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Cancelar",
+      }),
+    );
+    failBlockLookup = false;
+    await user.click(
+      screen.getByRole("button", { name: "Acciones para Juan" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Bloquear usuario" }),
+    ).toBeVisible();
+  });
+  it("does not apply a native confirmation after leaving the conversation", async () => {
+    const user = userEvent.setup();
+    const view = open();
+    await screen.findByText(initial.content);
+    await user.click(
+      screen.getByRole("button", { name: "Acciones de conversación" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Bloquear usuario" }));
+    view.unmount();
+    await answerConfirmation("Bloquear");
+    expect(requests.some(({ method }) => method === "PUT")).toBe(false);
+  });
   it("opens the conversations screen from Home", async () => {
     const user = userEvent.setup();
     open({ name: "home" });
@@ -458,21 +714,26 @@ describe("Mobile direct messages", () => {
       owner: A,
       target: B,
       name: "Juan",
-      options: ["Mandar MD", "Transferir propiedad", "Cancelar"],
+      options: [
+        "Mandar MD",
+        "Transferir propiedad",
+        "Bloquear usuario",
+        "Cancelar",
+      ],
     },
     {
       actor: B,
       owner: A,
       target: A,
       name: "Ana",
-      options: ["Mandar MD", "Cancelar"],
+      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
     },
     {
       actor: A,
       owner: C,
       target: B,
       name: "Juan",
-      options: ["Mandar MD", "Cancelar"],
+      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
     },
   ])(
     "offers only the allowed member options for actor $actor and owner $owner",
@@ -483,20 +744,18 @@ describe("Mobile direct messages", () => {
       fireEvent.contextMenu(
         await screen.findByRole("button", { name: `Acciones para ${name}` }),
       );
-      expect(mocks.alert).toHaveBeenCalledWith(
-        name,
-        "Elegí una acción",
-        expect.any(Array),
+      const dialog = screen.getByRole("dialog");
+      await within(dialog).findByRole("button", { name: "Bloquear usuario" });
+      expect(
+        within(dialog)
+          .getAllByRole("button")
+          .filter((button) => button.textContent)
+          .map((button) => button.textContent),
+      ).toEqual(options);
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Mandar MD" }),
       );
-      const buttons = mocks.alert.mock.calls.at(-1)![2];
-      expect(buttons.map((button: { text: string }) => button.text)).toEqual(
-        options,
-      );
-      await act(async () =>
-        buttons
-          .find((button: { text: string }) => button.text === "Mandar MD")
-          .onPress(),
-      );
+      await screen.findByText(initial.content);
       await waitFor(() =>
         expect(
           requests.some(
@@ -523,6 +782,7 @@ describe("Mobile direct messages", () => {
     fireEvent.contextMenu(self);
     fireEvent.click(self);
     expect(mocks.alert).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
   it("keeps the transfer confirmation and does not create a chat when the owner selects transfer", async () => {
     const user = userEvent.setup();
@@ -530,13 +790,10 @@ describe("Mobile direct messages", () => {
     await user.click(
       await screen.findByRole("button", { name: "Acciones para Juan" }),
     );
-    const buttons = mocks.alert.mock.calls.at(-1)![2];
-    act(() =>
-      buttons
-        .find(
-          (button: { text: string }) => button.text === "Transferir propiedad",
-        )
-        .onPress(),
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Transferir propiedad",
+      }),
     );
     expect(mocks.alert.mock.calls.at(-1)![0]).toBe("Transferir propiedad");
     await act(async () =>
@@ -588,11 +845,16 @@ describe("Mobile direct messages", () => {
     ).toBe(false);
   });
   it("resumes an existing conversation from a member without creating another one", async () => {
+    const user = userEvent.setup();
     open({ name: "members", server });
     fireEvent.contextMenu(
       await screen.findByRole("button", { name: "Acciones para Juan" }),
     );
-    act(() => mocks.alert.mock.calls.at(-1)![2][0].onPress());
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Mandar MD",
+      }),
+    );
     expect(await screen.findByText(initial.content)).toBeVisible();
     expect(screen.getByTestId("route")).toHaveTextContent(
       `direct-message:${CHAT}`,

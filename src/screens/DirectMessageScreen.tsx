@@ -6,7 +6,6 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -18,6 +17,7 @@ import {
   getUserErrorMessage,
   useAuth,
   useDirectConversation,
+  useDirectBlock,
   useUserProfiles,
 } from "@discordia/core";
 import type { Message, PendingMessage } from "@discordia/core";
@@ -26,45 +26,13 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { colors, radius, spacing } from "../theme";
+import { ActionSheet as Sheet } from "../components/ActionSheet";
+import { DirectBlockActions } from "../components/DirectBlockControl";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 type ChatRow =
   | { kind: "message"; message: Message }
   | { kind: "pending"; pending: PendingMessage };
-
-function Sheet({
-  children,
-  title,
-  visible,
-  onClose,
-}: {
-  children: React.ReactNode;
-  title: string;
-  visible: boolean;
-  onClose: () => void;
-}) {
-  return (
-    <Modal
-      animationType="fade"
-      transparent
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.backdrop}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Cerrar menú"
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-        />
-        <View style={styles.sheet} accessibilityViewIsModal>
-          <Text style={styles.sheetTitle}>{title}</Text>
-          {children}
-        </View>
-      </View>
-    </Modal>
-  );
-}
 
 export function DirectMessageScreen({
   conversationId,
@@ -124,7 +92,13 @@ export function DirectMessageScreen({
       </View>
     );
 
-  return <DirectChat conversationId={conversationId} recipientId={peer} />;
+  return (
+    <DirectChat
+      key={`${conversationId ?? "draft"}:${peer}`}
+      conversationId={conversationId}
+      recipientId={peer}
+    />
+  );
 }
 
 function DirectChat({
@@ -138,6 +112,20 @@ function DirectChat({
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const { realtime, load } = useDirectMessages();
+  const block = useDirectBlock(recipientId, user?.id);
+  const [draft, setDraft] = useState("");
+  const [peerActions, setPeerActions] = useState(false);
+  const { reload: reloadBlock, markSendUnavailable } = block;
+  useEffect(() => {
+    if (realtime.syncVersion) reloadBlock();
+  }, [realtime.syncVersion, reloadBlock]);
+  const sendBlocked = useCallback(
+    (content: string) => {
+      markSendUnavailable();
+      setDraft((current) => content + (current ? `\n${current}` : ""));
+    },
+    [markSendUnavailable],
+  );
   const created = useCallback(
     (id: string) => {
       void load();
@@ -150,6 +138,7 @@ function DirectChat({
     conversationId,
     created,
     realtime,
+    sendBlocked,
   );
   const profiles = useUserProfiles([
     recipientId,
@@ -157,7 +146,6 @@ function DirectChat({
   ]);
   const peer = profiles[recipientId];
   const name = peer?.name ?? "Usuario";
-  const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -183,8 +171,14 @@ function DirectChat({
       .reverse()
       .map((message): ChatRow => ({ kind: "message", message })),
   ];
+  const inputEnabled =
+    !chat.isLoading && !chat.error && block.canSend === true && !block.busy;
+  const sendingUnavailable = block.blocked === true || block.canSend === false;
   const canSend =
-    !chat.isLoading && !chat.error && !sending && Boolean(draft.trim());
+    inputEnabled &&
+    !sending &&
+    Boolean(draft.trim()) &&
+    draft.trim().length <= 2000;
 
   async function send() {
     const content = draft.trim();
@@ -294,9 +288,31 @@ function DirectChat({
         >
           {realtime.isConnected ? "En vivo" : "Reconectando"}
         </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Acciones de conversación"
+          onPress={() => setPeerActions(true)}
+          style={styles.back}
+        >
+          <Text style={styles.backText}>⋮</Text>
+        </Pressable>
       </View>
       {realtime.connectionError && (
         <Text style={styles.connectionError}>{realtime.connectionError}</Text>
+      )}
+      {block.error && (
+        <View style={styles.errorBar}>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {block.error}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={block.busy}
+            onPress={reloadBlock}
+          >
+            <Text style={styles.link}>Reintentar consulta</Text>
+          </Pressable>
+        </View>
       )}
       {(chat.error || chat.syncError) && (
         <View style={styles.errorBar}>
@@ -379,6 +395,7 @@ function DirectChat({
                     <Text style={styles.error}>{item.pending.error}</Text>
                     <Pressable
                       accessibilityRole="button"
+                      disabled={!inputEnabled || sending}
                       onPress={() => void chat.retry(item.pending.clientMsgId)}
                     >
                       <Text style={styles.link}>Reintentar envío</Text>
@@ -407,6 +424,29 @@ function DirectChat({
           );
         }}
       />
+      {sendingUnavailable && (
+        <View style={styles.blockNotice} accessibilityLiveRegion="polite">
+          <Text style={styles.blockTitle}>
+            {block.blocked
+              ? "Bloqueaste a este usuario"
+              : "No se puede enviar el mensaje"}
+          </Text>
+          <Text style={styles.blockDescription}>
+            {block.blocked
+              ? "No pueden intercambiar mensajes directos."
+              : "Este usuario no está disponible para recibir tus mensajes directos."}
+          </Text>
+          {block.blocked && (
+            <DirectBlockActions
+              userId={recipientId}
+              actorId={user?.id}
+              userName={name}
+              block={block}
+              showError={false}
+            />
+          )}
+        </View>
+      )}
       <View
         style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}
       >
@@ -417,23 +457,55 @@ function DirectChat({
             maxLength={2000}
             value={draft}
             onChangeText={setDraft}
-            editable={!chat.isLoading && !chat.error}
-            placeholder={`Escribe a ${name}`}
+            editable={inputEnabled}
+            placeholder={
+              sendingUnavailable
+                ? "No podés enviar mensajes"
+                : `Escribe a ${name}`
+            }
             placeholderTextColor={colors.textMuted}
             style={styles.input}
           />
           <Text style={styles.counter}>{draft.length}/2000</Text>
         </View>
+        {sendingUnavailable ? (
+          <Text accessibilityLabel="Envío deshabilitado" style={styles.lock}>
+            🔒
+          </Text>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Enviar mensaje"
+            disabled={!canSend}
+            onPress={() => void send()}
+            style={[styles.send, !canSend && styles.disabled]}
+          >
+            <Text style={styles.sendText}>➤</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <Sheet
+        title={`Acciones para ${name}`}
+        visible={peerActions}
+        onClose={() => setPeerActions(false)}
+      >
+        <DirectBlockActions
+          userId={recipientId}
+          actorId={user?.id}
+          userName={name}
+          block={block}
+          hideUnknown
+          showError={false}
+        />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Enviar mensaje"
-          disabled={!canSend}
-          onPress={() => void send()}
-          style={[styles.send, !canSend && styles.disabled]}
+          onPress={() => setPeerActions(false)}
+          style={styles.action}
         >
-          <Text style={styles.sendText}>➤</Text>
+          <Text style={styles.actionText}>Cancelar</Text>
         </Pressable>
-      </View>
+      </Sheet>
 
       <Sheet
         title="Acciones del mensaje"
@@ -758,28 +830,22 @@ const styles = StyleSheet.create({
   },
   disabled: { backgroundColor: colors.borderStrong },
   sendText: { color: "#fff", fontSize: 18 },
-  backdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: "rgba(0,0,0,0.65)",
-  },
-  sheet: {
-    width: "100%",
-    maxWidth: 420,
+  blockNotice: {
+    margin: spacing.md,
     padding: spacing.lg,
-    backgroundColor: colors.panel,
-    borderRadius: radius.lg,
+    backgroundColor: colors.panelElevated,
     borderWidth: 1,
     borderColor: colors.borderStrong,
-    gap: spacing.sm,
+    borderRadius: radius.lg,
+    gap: spacing.md,
   },
-  sheetTitle: {
-    color: colors.textStrong,
-    fontWeight: "800",
-    fontSize: 17,
-    marginBottom: spacing.sm,
+  blockTitle: { color: colors.textStrong, fontSize: 16, fontWeight: "700" },
+  blockDescription: { color: colors.textMuted, fontSize: 14, lineHeight: 20 },
+  lock: {
+    color: colors.textMuted,
+    padding: spacing.md,
+    marginBottom: 16,
+    fontSize: 20,
   },
   action: {
     padding: spacing.md,
