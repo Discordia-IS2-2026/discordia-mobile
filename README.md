@@ -27,11 +27,11 @@ docker compose up -d --build
 
 ### 2. URL del backend (se hornean al bundlear con Metro)
 
-| Dónde corre la app | API / WS |
-|---|---|
-| Emulador Android | `http://10.0.2.2:3000` (este es el caso de uso más común) |
-| iOS simulator | `http://localhost:3000` |
-| Celular físico | `http://<IP-LAN-del-host>:3000` |
+| Dónde corre la app | API / WS                                                  |
+| ------------------ | --------------------------------------------------------- |
+| Emulador Android   | `http://10.0.2.2:3000` (este es el caso de uso más común) |
+| iOS simulator      | `http://localhost:3000`                                   |
+| Celular físico     | `http://<IP-LAN-del-host>:3000`                           |
 
 ### 3. Metro
 
@@ -110,16 +110,16 @@ scripts/
 
 ## Scripts
 
-| Comando | Qué hace |
-|---|---|
-| `npm run start` | `expo start` (Metro) |
-| `npm run android` | `expo run:android` (build nativo + device) |
-| `npm run ios` | `expo run:ios` |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm run test:reordering` | Pruebas del orden, permisos, conflictos y persistencia (Node 24) |
-| `npm run test:editor` | Pruebas del modo edición; usa Vitest del workspace Web |
+| Comando                        | Qué hace                                                            |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `npm run start`                | `expo start` (Metro)                                                |
+| `npm run android`              | `expo run:android` (build nativo + device)                          |
+| `npm run ios`                  | `expo run:ios`                                                      |
+| `npm run typecheck`            | `tsc --noEmit`                                                      |
+| `npm run test:reordering`      | Pruebas del orden, permisos, conflictos y persistencia (Node 24)    |
+| `npm run test:editor`          | Pruebas del modo edición; usa Vitest del workspace Web              |
 | `npm run test:direct-messages` | Pruebas de pantallas, permisos, navegación, REST y eventos privados |
-| `./scripts/build-apk.sh` | APK release universal |
+| `./scripts/build-apk.sh`       | APK release universal                                               |
 
 ## Mensajes directos
 
@@ -131,9 +131,31 @@ owner al seleccionar otro miembro. Sobre tu propio usuario no aparecen acciones.
 
 Si ya existe una conversación, se retoma su historial, incluso si estaba en una
 página posterior del inbox. El primer envío crea la conversación; abrir a un
-miembro no envía nada. Los mensajes fallidos quedan visibles y **Reintentar envío**
+miembro no envía nada. Los mensajes fallidos por red o servicio quedan visibles y **Reintentar envío**
 conserva el mismo `clientMsgId`. Podés cargar mensajes anteriores, tocar o mantener
 presionado un mensaje para reaccionar, y editar o eliminar tus propios mensajes.
+
+Para bloquear o desbloquear, abrí **⋮ / Acciones de conversación** en el chat,
+o el panel de acciones de otro miembro del servidor. Ambas acciones requieren
+confirmación; cancelar conserva el estado. Sobre tu propia cuenta no se ofrecen
+acciones de bloqueo y la transferencia de propiedad sigue disponible solo al owner.
+
+Un bloqueo en cualquiera de los dos sentidos impide nuevos MD y conserva el
+historial para ambos. El chat muestra **Bloqueaste a este usuario**, con una
+acción para desbloquear, o **No se puede enviar el mensaje** cuando la otra
+persona no está disponible para recibir tus MD. La escritura y los reintentos
+quedan deshabilitados; el bloqueo se muestra como información, sin un error de envío.
+Si se descubre al enviar, el texto vuelve al borrador. Desbloquear elimina solo
+tu bloqueo: si la otra persona mantiene el suyo, el envío sigue deshabilitado.
+
+El estado se consulta al abrir el chat, al reconectar y al volver del segundo
+plano, sin polling. Un cambio remoto con el chat activo se detecta en el próximo
+envío o sincronización. Mobile y Web reutilizan `useDirectBlock` de `@discordia/core`
+y los endpoints autenticados `/direct-messages/blocks/:userId`, cuyo GET devuelve
+`{ blocked, canSend }`. Hace falta Messaging actualizado. Los menús ocultan acciones
+de bloqueo si no pueden consultar su estado y reintentan al reabrirse. Los fallos
+de conexión o persistencia conservan sus errores y reintentos habituales.
+Las llamadas privadas y su validación de bloqueo siguen pendientes.
 
 Se reutilizan los endpoints autenticados del Gateway y el namespace Socket.IO
 `/direct` de Messaging. Messaging publica los eventos por RabbitMQ y su fanout
