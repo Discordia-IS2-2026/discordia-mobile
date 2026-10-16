@@ -8,7 +8,7 @@
 #   3. Compila `assembleRelease` y deja el APK en dist/discordia-universal.apk.
 #
 # URLs del backend se hornean en el APK con EXPO_PUBLIC_*:
-#   EXPO_PUBLIC_API_URL, EXPO_PUBLIC_MESSAGING_URL
+#   EXPO_PUBLIC_API_URL, EXPO_PUBLIC_MESSAGING_URL, EXPO_PUBLIC_NOTIFICATIONS_URL
 # Si no se pasan, se detecta la IP LAN de la máquina (para que funcione en el
 # celular físico sin configuración). Para emulador, pasá 10.0.2.2 / localhost.
 #
@@ -39,10 +39,12 @@ detect_lan_ip() {
 LAN_IP="$(detect_lan_ip)"
 export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
 export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
+export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
 
 info "Backend horneado en el APK:"
-info "  api       ${EXPO_PUBLIC_API_URL}"
-info "  messaging ${EXPO_PUBLIC_MESSAGING_URL}"
+info "  api           ${EXPO_PUBLIC_API_URL}"
+info "  messaging     ${EXPO_PUBLIC_MESSAGING_URL}"
+info "  notifications ${EXPO_PUBLIC_NOTIFICATIONS_URL}"
 info "  (override con EXPO_PUBLIC_* si usás otra IP)"
 
 # ----------------------------------------------------------- toolchain JDK ---

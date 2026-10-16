@@ -10,8 +10,28 @@ import {
   View,
 } from 'react-native';
 
-import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
-import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
+import {
+  activeMentionQuery,
+  applyMention,
+  filterMentionCandidates,
+  getUserErrorMessage,
+  isMentioned,
+  mentionLabel,
+  splitMessageContent,
+  useAuth,
+  useChannelRealtime,
+  useMentionNotifications,
+  useServerMembers,
+  useUserProfiles,
+} from '@discordia/core';
+import type {
+  Channel,
+  MentionCandidate,
+  Message,
+  PendingMessage,
+  PublicUser,
+  ServerSummary,
+} from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
@@ -28,6 +48,7 @@ function MessageRow({
   authorName,
   avatarLetter,
   isPending,
+  mentionedUsers,
   onRetry,
 }: {
   message: Message | PendingMessage;
@@ -35,6 +56,7 @@ function MessageRow({
   authorName: string;
   avatarLetter: string;
   isPending: boolean;
+  mentionedUsers: Record<string, PublicUser>;
   onRetry: () => void;
 }) {
   if ('deleted' in message && message.deleted) {
@@ -47,9 +69,11 @@ function MessageRow({
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
   const content = message.content ?? '';
+  const mentionsMe = 'mentions' in message && isMentioned(message.mentions, currentUserId);
+  const failed = 'status' in message && message.status === 'failed';
 
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, mentionsMe && styles.rowMentioned]}>
       <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
         <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
       </View>
@@ -67,15 +91,28 @@ function MessageRow({
             </Text>
           )}
         </View>
-        <Text
-          style={[
-            styles.content,
-            'status' in message && message.status === 'failed' && styles.contentFailed,
-          ]}
-        >
-          {content}
-        </Text>
-        {'status' in message && message.status === 'failed' && (
+        {'mentions' in message ? (
+          <Text style={[styles.content, mentionsMe && styles.contentMentioned]}>
+            {splitMessageContent(content).map((segment, index) =>
+              segment.type === 'mention' ? (
+                <Text
+                  key={`mention-${index}`}
+                  style={[
+                    styles.mention,
+                    segment.userId === currentUserId && styles.mentionOwn,
+                  ]}
+                >
+                  @{mentionLabel(segment.userId, mentionedUsers)}
+                </Text>
+              ) : (
+                <Text key={`text-${index}`}>{segment.value}</Text>
+              ),
+            )}
+          </Text>
+        ) : (
+          <Text style={[styles.content, failed && styles.contentFailed]}>{content}</Text>
+        )}
+        {failed && (
           <Pressable onPress={onRetry}>
             <Text style={styles.retry}>Reintentar envio</Text>
           </Pressable>
@@ -123,6 +160,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   } = useChannelRealtime(channel.id);
 
   const [draft, setDraft] = useState('');
+  const [cursor, setCursor] = useState(0);
   const canSend = draft.trim().length > 0;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
@@ -131,7 +169,28 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
     .filter((id): id is string => Boolean(id));
-  const profiles = useUserProfiles(authorIds);
+
+  const { mentions, dismissAll } = useMentionNotifications();
+  const { members } = useServerMembers(server.id);
+  const profiles = useUserProfiles([...authorIds, ...members.map((member) => member.userId)]);
+
+  const mentionCandidates: MentionCandidate[] = members.map((member) => ({
+    userId: member.userId,
+    name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
+  }));
+  const mention = activeMentionQuery(draft, cursor);
+  const mentionMatches = mention ? filterMentionCandidates(mentionCandidates, mention.query) : [];
+  const latestMention = mentions.length > 0 ? mentions[mentions.length - 1] : null;
+  const latestMentionAuthor = latestMention
+    ? (profiles[latestMention.authorId]?.name ?? latestMention.authorId.slice(0, 8))
+    : '';
+
+  function insertMention(candidate: MentionCandidate) {
+    if (!mention) return;
+    const { value, caret } = applyMention(draft, mention.start, cursor, candidate);
+    setDraft(value);
+    setCursor(caret);
+  }
 
   async function handleSend() {
     const content = draft.trim();
@@ -183,6 +242,18 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         </View>
       )}
 
+      {latestMention && (
+        <View style={styles.mentionBanner}>
+          <Text style={styles.mentionBannerText}>
+            Te mencionó {latestMentionAuthor}
+            {mentions.length > 1 ? ` (y ${mentions.length - 1} más)` : ''}
+          </Text>
+          <Pressable onPress={dismissAll}>
+            <Text style={styles.mentionBannerDismiss}>Descartar</Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         contentContainerStyle={styles.list}
         data={newestFirst}
@@ -217,6 +288,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
+              mentionedUsers={profiles}
               message={resolved}
               onRetry={() => {
                 if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
@@ -226,11 +298,26 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         }}
       />
 
+      {mention && mentionMatches.length > 0 && (
+        <View style={styles.mentionList}>
+          {mentionMatches.map((candidate) => (
+            <Pressable
+              key={candidate.userId}
+              onPress={() => insertMention(candidate)}
+              style={styles.mentionChip}
+            >
+              <Text style={styles.mentionChipText}>@{candidate.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
       <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
           maxLength={2000}
           multiline
           onChangeText={setDraft}
+          onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
           placeholder={`Mandale un mensaje a #${channel.name}`}
           placeholderTextColor={colors.textMuted}
           style={styles.input}
@@ -387,6 +474,68 @@ const styles = StyleSheet.create({
   },
   contentFailed: {
     color: '#f08d91',
+  },
+  rowMentioned: {
+    borderLeftWidth: 2,
+    borderLeftColor: colors.accent,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(98, 102, 232, 0.12)',
+    paddingLeft: spacing.sm,
+  },
+  contentMentioned: {
+    color: colors.textStrong,
+  },
+  mention: {
+    color: '#c7c9ff',
+    fontWeight: '700',
+  },
+  mentionOwn: {
+    color: colors.accent,
+  },
+  mentionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: 'rgba(98, 102, 232, 0.16)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  mentionBannerText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  mentionBannerDismiss: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  mentionList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.panelElevated,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  mentionChip: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.input,
+  },
+  mentionChipText: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
   },
   deletedText: {
     color: colors.textMuted,
