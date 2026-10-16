@@ -93,7 +93,7 @@ function MessageRow({
         </View>
         {'mentions' in message ? (
           <Text style={[styles.content, mentionsMe && styles.contentMentioned]}>
-            {splitMessageContent(content).map((segment, index) =>
+            {splitMessageContent(content, message.mentions).map((segment, index) =>
               segment.type === 'mention' ? (
                 <Text
                   key={`mention-${index}`}
