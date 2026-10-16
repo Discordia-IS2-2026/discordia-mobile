@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -10,12 +10,22 @@ import {
   View,
 } from 'react-native';
 
-import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
+import {
+  getUserErrorMessage,
+  useAuth,
+  useChannelRealtime,
+  useUnread,
+  useUserProfiles,
+} from '@discordia/core';
 import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAppActive } from '../appState';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
+
+/** Espera antes de marcar leído, para no mandar un ack por cada mensaje de una ráfaga. */
+const ACK_DEBOUNCE_MS = 500;
 
 interface ChannelScreenProps {
   channel: Channel;
@@ -120,7 +130,25 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     retry,
     reload,
     loadOlder,
+    lastMessageId,
   } = useChannelRealtime(channel.id);
+  const { markChannelRead, setActiveChannel } = useUnread();
+  const isAppActive = useAppActive();
+
+  // Mientras está abierto, el canal no se muestra como sin leer y su actividad
+  // en vivo no lo marca (con la app en primer plano): lo marca leído el ack.
+  useEffect(() => {
+    setActiveChannel(channel.id);
+    return () => setActiveChannel(null);
+  }, [channel.id, setActiveChannel]);
+
+  // Ack con el messageId del último mensaje cargado (nunca el reloj del
+  // dispositivo), al abrir y cada vez que cambia, solo en primer plano.
+  useEffect(() => {
+    if (!lastMessageId || !isAppActive) return;
+    const timer = setTimeout(() => markChannelRead(channel.id, lastMessageId), ACK_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [channel.id, lastMessageId, isAppActive, markChannelRead]);
 
   const [draft, setDraft] = useState('');
   const canSend = draft.trim().length > 0;

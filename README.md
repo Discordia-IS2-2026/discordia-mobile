@@ -33,6 +33,11 @@ docker compose up -d --build
 | iOS simulator | `http://localhost:3000` |
 | Celular físico | `http://<IP-LAN-del-host>:3000` |
 
+Variables (ver `.env.example`; Expo carga `.env`): `EXPO_PUBLIC_API_URL` (gateway),
+`EXPO_PUBLIC_MESSAGING_URL` (socket de mensajería, directo a messaging),
+`EXPO_PUBLIC_NOTIFICATIONS_SOCKET_URL` (socket de no leídos; por defecto la misma
+base que la API, porque pasa por el gateway) y `EXPO_PUBLIC_RABBITMQ_WS_URL`.
+
 ### 3. Metro
 
 ```bash
@@ -114,6 +119,7 @@ scripts/
 | `npm run ios` | `expo run:ios` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run test:reordering` | Pruebas del orden, permisos, conflictos y persistencia (Node 24) |
+| `npm run test:unread` | Pruebas de la reconexión del socket de no leídos al volver a primer plano (Node 24) |
 | `npm run test:editor` | Pruebas del modo edición; usa Vitest del workspace Web |
 | `./scripts/build-apk.sh` | APK release universal |
 
@@ -150,3 +156,20 @@ El backend guarda cada movimiento por separado. Si una petición falla después
 de otras exitosas, la app recarga el estado real y avisa que el guardado pudo ser
 parcial. Se sale del modo edición y se recarga el orden real antes de volver a editar.
 Para probar estos cambios en un APK empaquetado, recompilalo e instalalo de nuevo.
+
+## No leídos
+
+Usa `UnreadProvider` / `useUnread` de `@discordia/core` (el mismo estado que la web),
+montado en `src/unread/MobileUnreadProvider.tsx` solo para las pantallas con sesión:
+
+- **Inicio:** punto en los servidores con algo sin leer y botón **Marcar todo como
+  leido** (solo si hay algo sin leer).
+- **Servidor:** canales sin leer en negrita con una marca a la izquierda (no en el
+  modo de edición del orden).
+- **Canal:** se registra como canal abierto y se marca leído con el `messageId` del
+  último mensaje cargado (debounce de 500 ms), solo con la app en primer plano.
+- **Ciclo de vida:** en segundo plano nada cuenta como visible. Al volver se
+  reconecta el socket de notificaciones y core recarga `GET /read-states` en ese
+  `connect`.
+
+Si el GET o el socket fallan, la app sigue funcionando sin indicadores.

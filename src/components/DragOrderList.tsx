@@ -15,6 +15,8 @@ interface Props<T extends Item> {
   blockEnd?: (items: readonly T[], from: number) => number;
   accessibleDestination?: (items: readonly T[], from: number, direction: number) => number;
   onItemPress?: (item: T) => void;
+  /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
+  isUnread?: (item: T) => boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
   bottomInset?: number;
@@ -22,7 +24,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, isUnread, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -108,10 +110,13 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
                 drag.dy + offset.current - drag.initialScroll));
             }
           }
+          const unread = !editable && !item.heading && Boolean(isUnread?.(item));
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
+              accessibilityLabel={unread ? `${item.name}, tiene mensajes sin leer` : undefined}
               style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
-              <Text style={[styles.name, item.heading && styles.headingText]} numberOfLines={1}>{item.name}</Text>
+              {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}
+              <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName]} numberOfLines={1}>{item.name}</Text>
               {editable && !item.pinned && (
               <View {...responders[index].panHandlers} style={styles.handle} accessible
                 accessibilityRole="adjustable" accessibilityLabel={`Reordenar ${item.name}`}
@@ -145,6 +150,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.border },
   active: { backgroundColor: colors.panelElevated, borderWidth: 1, borderColor: colors.accent, borderRadius: radius.sm, elevation: 5 },
   name: { flex: 1, color: colors.text, fontSize: 15 },
+  // Como en la web: marca a la izquierda y nombre en negrita.
+  unreadMark: { position: 'absolute', left: 0, width: 4, height: 8, borderTopRightRadius: 4,
+    borderBottomRightRadius: 4, backgroundColor: colors.text },
+  unreadName: { color: colors.textStrong, fontWeight: '800' },
   heading: { backgroundColor: colors.background },
   headingText: { color: colors.textMuted, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
   handle: { width: 56, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },

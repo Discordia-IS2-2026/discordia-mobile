@@ -18,6 +18,7 @@ import {
   serversApi,
   useAuth,
   useServerOrderRealtime,
+  useUnread,
 } from '@discordia/core';
 import type { Category, Channel, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -489,6 +490,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { isChannelUnread } = useUnread();
 
   const confirmLeave = () => {
     Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
@@ -584,6 +586,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         onItemPress={(item) => {
           if (!order.editing && item.kind === 'channel') go({ name: 'channel', channel: item.channel, server });
         }}
+        isUnread={(item) => item.kind === 'channel' && isChannelUnread(item.channel.id)}
         onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
         bottomInset={insets.bottom + spacing.lg}
       />

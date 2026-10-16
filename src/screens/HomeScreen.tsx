@@ -18,6 +18,7 @@ import {
   getUserErrorMessage,
   serversApi,
   useAuth,
+  useUnread,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -215,6 +216,8 @@ export function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
+  const { unreadServerIds, markAllRead } = useUnread();
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -231,6 +234,20 @@ export function HomeScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Optimista: los indicadores se limpian ya; si el servidor falla, core los
+  // repone en el próximo GET y avisamos.
+  async function handleMarkAllRead() {
+    if (isMarkingAll) return;
+    setIsMarkingAll(true);
+    try {
+      await markAllRead();
+    } catch (caught) {
+      Alert.alert('Error', getUserErrorMessage(caught, 'No pudimos marcar todo como leido.'));
+    } finally {
+      setIsMarkingAll(false);
+    }
+  }
 
   const handleLogout = () => {
     Alert.alert('Cerrar sesion', 'Se cierra en todas tus instancias', [
@@ -263,6 +280,17 @@ export function HomeScreen() {
         </Pressable>
       </View>
 
+      {unreadServerIds.size > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          disabled={isMarkingAll}
+          onPress={handleMarkAllRead}
+          style={({ pressed }) => [styles.markAllButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.actionText}>Marcar todo como leido</Text>
+        </Pressable>
+      )}
+
       {error && (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
@@ -286,20 +314,26 @@ export function HomeScreen() {
           )
         }
         refreshControl={<RefreshControl onRefresh={load} refreshing={isLoading} />}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => go({ name: 'server', server: item, key: Date.now() })}
-            style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
-          >
-            <ServerAvatar server={item} />
-            <View style={styles.serverInfo}>
-              <Text style={styles.serverName}>{item.name}</Text>
-              <Text style={styles.serverMeta}>
-                {item.ownerId === user?.id ? 'Servidor propio' : 'Servidor'}
-              </Text>
-            </View>
-          </Pressable>
-        )}
+        renderItem={({ item }) => {
+          const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
+          const unread = unreadServerIds.has(item.id);
+          return (
+            <Pressable
+              accessibilityLabel={unread ? `${item.name}, ${meta}, tiene mensajes sin leer` : undefined}
+              onPress={() => go({ name: 'server', server: item, key: Date.now() })}
+              style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
+            >
+              <ServerAvatar server={item} />
+              <View style={styles.serverInfo}>
+                <Text style={[styles.serverName, unread && styles.serverNameUnread]}>{item.name}</Text>
+                <Text style={styles.serverMeta}>{meta}</Text>
+              </View>
+              {unread && (
+                <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
+              )}
+            </Pressable>
+          );
+        }}
       />
 
       {isCreateOpen && <CreateServerModal onClose={() => setIsCreateOpen(false)} />}
@@ -445,6 +479,28 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 15,
     fontWeight: '700',
+  },
+  serverNameUnread: {
+    color: colors.textStrong,
+    fontWeight: '800',
+  },
+  // Como en el rail de la web: punto claro.
+  unreadDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.text,
+  },
+  markAllButton: {
+    minHeight: 40,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.panel,
   },
   serverMeta: {
     color: colors.textMuted,

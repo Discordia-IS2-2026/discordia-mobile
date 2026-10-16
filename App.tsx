@@ -17,6 +17,7 @@ import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
+import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 function Splash() {
@@ -48,6 +49,18 @@ function Content() {
         return <LoginScreen />;
     }
   }
+
+  // Como el AppShell de la web: los no leídos solo existen con sesión, y el
+  // provider se desmonta (cierra el socket) al cerrar sesión.
+  return (
+    <MobileUnreadProvider>
+      <AuthenticatedScreen />
+    </MobileUnreadProvider>
+  );
+}
+
+function AuthenticatedScreen() {
+  const { route } = useNav();
 
   switch (route.name) {
     case 'register':

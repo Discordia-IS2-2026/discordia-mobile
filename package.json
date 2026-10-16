@@ -22,6 +22,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
+    "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
     "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs"
   }
 }
