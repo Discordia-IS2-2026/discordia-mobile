@@ -16,8 +16,8 @@ import {
   applyMention,
   filterMentionCandidates,
   getUserErrorMessage,
-  isMentioned,
   mentionLabel,
+  mentionsUser,
   splitMessageContent,
   useAuth,
   useChannelRealtime,
@@ -70,7 +70,14 @@ function MessageRow({
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
   const content = message.content ?? '';
-  const mentionsMe = 'mentions' in message && isMentioned(message.mentions, currentUserId);
+  const mentionsMe =
+    'mentions' in message &&
+    mentionsUser(
+      content,
+      message.mentions,
+      'authorId' in message ? message.authorId : undefined,
+      currentUserId,
+    );
   const failed = 'status' in message && message.status === 'failed';
 
   return (
