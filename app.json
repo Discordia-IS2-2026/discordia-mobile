@@ -3,6 +3,7 @@
     "name": "Discordia",
     "slug": "discordia-mobile",
     "version": "0.1.0",
+    "plugins": ["./plugins/withBackendNetwork"],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

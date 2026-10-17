@@ -1,0 +1,153 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { colors, radius, spacing } from '../theme';
+import { moveItem } from '../reordering';
+
+const ROW_HEIGHT = 56;
+interface Item { id: string; name: string; pinned?: boolean; heading?: boolean }
+interface Props<T extends Item> {
+  items: T[];
+  disabled: boolean;
+  onChange: (items: T[]) => void;
+  onDragging: (active: boolean) => void;
+  editable?: boolean;
+  reorder?: (items: readonly T[], from: number, to: number) => T[];
+  blockEnd?: (items: readonly T[], from: number) => number;
+  accessibleDestination?: (items: readonly T[], from: number, direction: number) => number;
+  onItemPress?: (item: T) => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  bottomInset?: number;
+}
+interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
+
+export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  const scroll = useRef<ScrollView>(null);
+  const viewport = useRef<View>(null);
+  const bounds = useRef({ top: 0, height: 0 });
+  const offset = useRef(0);
+  const active = useRef<Drag | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const callbacks = useRef({ items, onChange, onDragging, reorder });
+  callbacks.current = { items, onChange, onDragging, reorder };
+
+  function redraw() {
+    const state = active.current;
+    if (!state) return;
+    const delta = state.dy + offset.current - state.initialScroll;
+    const to = Math.max(0, Math.min(callbacks.current.items.length - 1, state.from + Math.round(delta / ROW_HEIGHT)));
+    active.current = { ...state, to };
+    setDrag({ ...active.current });
+  }
+
+  function finish(commit: boolean) {
+    const state = active.current;
+    active.current = null;
+    setDrag(null);
+    callbacks.current.onDragging(false);
+    if (state && commit) {
+      callbacks.current.onChange(callbacks.current.reorder(callbacks.current.items, state.from, state.to));
+      AccessibilityInfo.announceForAccessibility(`Nueva posicion: ${state.to + 1}`);
+    }
+  }
+
+  useEffect(() => {
+    // Scroll at the edges while dragging, so offscreen destinations are reachable.
+    const timer = setInterval(() => {
+      const state = active.current;
+      if (!state || !bounds.current.height) return;
+      const { top, height } = bounds.current;
+      const direction = state.pageY < top + 40 ? -1 : state.pageY > top + height - 40 ? 1 : 0;
+      const max = Math.max(0, callbacks.current.items.length * ROW_HEIGHT - height);
+      const next = Math.max(0, Math.min(max, offset.current + direction * 12));
+      if (next !== offset.current) {
+        offset.current = next;
+        scroll.current?.scrollTo({ y: next, animated: false });
+        redraw();
+      }
+    }, 40);
+    return () => clearInterval(timer);
+  }, []);
+
+  const responders = useMemo(() => items.map((item, index) => PanResponder.create({
+    onStartShouldSetPanResponder: () => editable && !disabled && !item.pinned,
+    onMoveShouldSetPanResponder: () => editable && !disabled && !item.pinned,
+    onPanResponderGrant: (event) => {
+      viewport.current?.measureInWindow((_x, top, _width, height) => { bounds.current = { top, height }; });
+      active.current = { from: index, to: index, dy: 0, initialScroll: offset.current, pageY: event.nativeEvent.pageY };
+      setDrag({ ...active.current });
+      callbacks.current.onDragging(true);
+    },
+    onPanResponderMove: (_event, gesture) => {
+      if (!active.current) return;
+      active.current = { ...active.current, dy: gesture.dy, pageY: gesture.moveY };
+      redraw();
+    },
+    onPanResponderRelease: () => finish(true),
+    onPanResponderTerminate: () => finish(false),
+    onPanResponderTerminationRequest: () => false,
+  })), [items, disabled, editable]);
+
+  const preview = drag ? reorder(items, drag.from, drag.to) : items;
+  const positions = new Map(preview.map((item, index) => [item.id, index]));
+  const movingEnd = drag ? (blockEnd?.(items, drag.from) ?? drag.from) : -1;
+
+  return (
+    <View ref={viewport} collapsable={false} style={styles.viewport}>
+      <ScrollView ref={scroll} scrollEnabled={!drag && !disabled} scrollEventThrottle={16}
+        contentContainerStyle={{ paddingBottom: bottomInset }}
+        refreshControl={!editable && onRefresh ? <RefreshControl onRefresh={onRefresh} refreshing={refreshing} /> : undefined}
+        onScroll={(event) => { offset.current = event.nativeEvent.contentOffset.y; }}>
+        {items.map((item, index) => {
+          const isActive = Boolean(drag && index >= drag.from && index <= movingEnd);
+          let translateY = ((positions.get(item.id) ?? index) - index) * ROW_HEIGHT;
+          if (drag) {
+            if (isActive) {
+              translateY = Math.max(-drag.from * ROW_HEIGHT, Math.min((items.length - 1 - movingEnd) * ROW_HEIGHT,
+                drag.dy + offset.current - drag.initialScroll));
+            }
+          }
+          return (
+            <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
+              style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
+              <Text style={[styles.name, item.heading && styles.headingText]} numberOfLines={1}>{item.name}</Text>
+              {editable && !item.pinned && (
+              <View {...responders[index].panHandlers} style={styles.handle} accessible
+                accessibilityRole="adjustable" accessibilityLabel={`Reordenar ${item.name}`}
+                accessibilityHint="Arrastra para cambiar la posicion"
+                accessibilityState={{ disabled }}
+                accessibilityValue={{ min: 1, max: items.length, now: index + 1 }}
+                accessibilityActions={[{ name: 'increment', label: 'Bajar' }, { name: 'decrement', label: 'Subir' }]}
+                onAccessibilityAction={(event) => {
+                  if (disabled || active.current) return;
+                  const direction = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+                  const to = accessibleDestination?.(items, index, direction) ?? index + direction;
+                  if (to < 0 || to >= items.length) return;
+                  onChange(reorder(items, index, to));
+                  AccessibilityInfo.announceForAccessibility(`Nueva posicion: ${to + 1}`);
+                }}>
+                <Text style={styles.grip}>☰</Text>
+              </View>
+              )}
+            </Pressable>
+          );
+        })}
+        {items.length === 0 && <Text style={styles.empty}>No hay elementos para reordenar.</Text>}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  viewport: { flex: 1, minHeight: ROW_HEIGHT * 2 },
+  row: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.md,
+    backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.border },
+  active: { backgroundColor: colors.panelElevated, borderWidth: 1, borderColor: colors.accent, borderRadius: radius.sm, elevation: 5 },
+  name: { flex: 1, color: colors.text, fontSize: 15 },
+  heading: { backgroundColor: colors.background },
+  headingText: { color: colors.textMuted, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
+  handle: { width: 56, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  grip: { color: colors.accent, fontSize: 22 },
+  empty: { color: colors.textMuted, padding: spacing.lg },
+});
