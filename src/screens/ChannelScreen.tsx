@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -177,6 +178,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
     userId: member.userId,
     name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
+    avatarUrl: profiles[member.userId]?.avatar_url ?? null,
   }));
   const mention = activeMentionQuery(draft, cursor);
   const mentionMatches = mention ? filterMentionCandidates(mentionCandidates, mention.query) : [];
@@ -306,6 +308,9 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               onPress={() => insertMention(candidate)}
               style={styles.mentionChip}
             >
+              {candidate.avatarUrl ? (
+                <Image source={{ uri: candidate.avatarUrl }} style={styles.mentionChipAvatar} />
+              ) : null}
               <Text style={styles.mentionChipText}>@{candidate.name}</Text>
             </Pressable>
           ))}
@@ -525,12 +530,20 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   mentionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     backgroundColor: colors.input,
+  },
+  mentionChipAvatar: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
   },
   mentionChipText: {
     color: colors.text,
