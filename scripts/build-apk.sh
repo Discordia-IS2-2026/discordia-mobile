@@ -12,9 +12,14 @@
 # Si no se pasan, se detecta la IP LAN de la máquina (para que funcione en el
 # celular físico sin configuración). Para emulador, pasá 10.0.2.2 / localhost.
 #
+# Contra el backend DESPLEGADO (EC2 + DuckDNS, HTTPS/WSS; necesario para la voz):
+#   DISCORDIA_ENV=prod ./scripts/build-apk.sh
+# usa los hostnames de .env.production.example (se pueden pisar con EXPO_PUBLIC_*).
+#
 # Uso:
 #   ./scripts/build-apk.sh
 #   EXPO_PUBLIC_API_URL=http://192.168.1.10:3000 ./scripts/build-apk.sh
+#   DISCORDIA_ENV=prod ./scripts/build-apk.sh
 #
 set -euo pipefail
 
@@ -36,15 +41,24 @@ detect_lan_ip() {
   printf '%s' "$ip"
 }
 
-LAN_IP="$(detect_lan_ip)"
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
-export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
-export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
+if [[ "${DISCORDIA_ENV:-}" == "prod" ]]; then
+  # Backend desplegado: todo por HTTPS/WSS (el micrófono y los sockets seguros lo exigen).
+  export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://discordia-api.duckdns.org}"
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-ws.duckdns.org}"
+  export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-https://discordia-notif.duckdns.org}"
+  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-wss://discordia-ws.duckdns.org/ws}"
+else
+  LAN_IP="$(detect_lan_ip)"
+  export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
+  export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
+fi
 
 info "Backend horneado en el APK:"
 info "  api           ${EXPO_PUBLIC_API_URL}"
 info "  messaging     ${EXPO_PUBLIC_MESSAGING_URL}"
 info "  notifications ${EXPO_PUBLIC_NOTIFICATIONS_URL}"
+info "  rabbitmq ws   ${EXPO_PUBLIC_RABBITMQ_WS_URL:-ws://localhost:15674/ws (default)}"
 info "  (override con EXPO_PUBLIC_* si usás otra IP)"
 
 # ----------------------------------------------------------- toolchain JDK ---

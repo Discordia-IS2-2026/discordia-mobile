@@ -21,6 +21,9 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     messagingSocketUrl: settings.messagingUrl,
     // Socket directo al servicio de notificaciones (path /notifications/socket.io).
     notificationsSocketUrl: settings.notificationsUrl,
+    // Presencia de voz (Socket.IO, path /voice-socket): va por el GATEWAY, que autentica el
+    // upgrade y lo rutea a discordia-voice. (En la web el proxy de Vite hace lo mismo.)
+    voiceSocketUrl: settings.apiUrl,
     rabbitmqWsUrl: process.env.EXPO_PUBLIC_RABBITMQ_WS_URL ?? 'ws://localhost:15674/ws',
     rabbitmqOptions: { forceBinaryWSFrames: true, appendMissingNULLonIncoming: true },
   };

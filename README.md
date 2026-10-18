@@ -3,7 +3,7 @@
 App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 `@discordia/core` (mismo código de `discordia-web/packages/discordia-core`).
 
-**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage · `react-native-safe-area-context` (insets de status bar / navbar)
+**Stack:** Expo SDK 57 · React Native 0.86.3 · React 19.2 · TypeScript · AsyncStorage · `react-native-safe-area-context` (insets de status bar / navbar) · LiveKit (`livekit-client` + `@livekit/react-native`, voz)
 
 ---
 
@@ -87,6 +87,69 @@ EXPO_PUBLIC_API_URL=http://192.168.1.10:3000 ./scripts/build-apk.sh
 
 ---
 
+## Canales de voz
+
+Misma funcionalidad y mismo contrato que la web (SCRUM-21 unirse, 22 salir, 23 silenciar,
+24 participantes, 66 quién habla). Ver `discordia-infra/contracts/voice-api.md`.
+
+**Cómo funciona.** `discordia-voice` NO maneja audio: decide si podés entrar y te da un token.
+El audio va directo entre la app y LiveKit Cloud.
+
+1. Tocás un canal de voz (🔊) en la pantalla del servidor → `POST /voice/channels/:id/join`
+   por el gateway (`voiceApi` de `@discordia/core`). Devuelve `url` + `token` de LiveKit.
+2. La app abre la sesión de audio del sistema y se conecta a LiveKit con ese token.
+3. Pide el permiso de micrófono (Android lo pide en tiempo de ejecución; iOS la primera vez).
+   Si lo negás, entrás como **oyente** con un aviso.
+4. La barra de abajo (`VoiceBar`) queda visible en todas las pantallas: silenciar / salir.
+   La llamada **sigue al navegar** porque `VoiceProvider` vive por encima de las pantallas.
+5. Quién está conectado: socket `/voice-socket` del gateway (snapshot + deltas), igual que la web
+   (`useVoicePresence` de `@discordia/core`). Se ve en el panel **EN VOZ** y como contador
+   (`🔊 General · 2`) en la lista de canales.
+6. Silenciado y aro verde salen de **datos en vivo de LiveKit** (`TrackMuted`, `ActiveSpeakersChanged`),
+   no del snapshot de presencia.
+
+```
+src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, voiceLogic (puro)
+src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList
+```
+
+**Requiere un build nativo (dev build o APK), NO funciona en Expo Go**: usa módulos nativos
+de WebRTC. Los plugins de `app.json` (`@livekit/react-native-expo-plugin`,
+`@config-plugins/react-native-webrtc`) los configuran en `expo prebuild`.
+
+Permisos: Android `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` (se bloquean
+`CAMERA` y `SYSTEM_ALERT_WINDOW`, que la voz no usa). iOS: `NSMicrophoneUsageDescription` y
+`UIBackgroundModes: audio`.
+
+**Límite conocido.** En Android, si la app pasa a segundo plano mucho tiempo el sistema puede
+cortar el micrófono: mantener la llamada con la pantalla apagada requeriría un *foreground
+service*, que no está incluido.
+
+### Backend desplegado (EC2 + DuckDNS)
+
+La voz solo anda contra un backend con **HTTPS** (el micrófono lo exige) y con `discordia-voice`
+y LiveKit Cloud configurados (ver la guía de deploy de infra). Copiá las URLs de
+`.env.production.example` y compilá:
+
+```bash
+DISCORDIA_ENV=prod ./scripts/build-apk.sh      # APK release apuntando a los hostnames desplegados
+```
+
+o, para desarrollo contra el backend desplegado (dev build con Metro):
+
+```bash
+set -a; . ./.env.production.example; set +a
+npx expo run:android          # o: npx expo run:ios
+```
+
+Las `EXPO_PUBLIC_*` se hornean al compilar: si cambia un hostname hay que **recompilar**.
+La app depende de `@discordia/core` de `../discordia-web` (rama con la voz incluida: `dev`
+después del merge de `voice`).
+
+**Probar con 2 personas:** dos celulares (o un celular y la web) con usuarios distintos, ambos
+miembros del mismo servidor con un canal de voz. Uno entra; en el otro tiene que aparecer en
+**EN VOZ** sin recargar; hablar enciende el aro verde; silenciar muestra 🔇; salir lo quita.
+
 ## Estructura
 
 ```
@@ -114,7 +177,8 @@ scripts/
 | `npm run ios` | `expo run:ios` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run test:reordering` | Pruebas del orden, permisos, conflictos y persistencia (Node 24) |
-| `npm run test:editor` | Pruebas del modo edición; usa Vitest del workspace Web |
+| `npm run test:editor` | Pruebas del modo edición **y de voz (VoiceProvider)**; usa Vitest del workspace Web |
+| `npm run test:voice` | Pruebas de la lógica de voz (participantes, silenciado, aro verde, contadores) |
 | `./scripts/build-apk.sh` | APK release universal |
 
 ## Reordenar canales y categorías

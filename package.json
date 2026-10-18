@@ -4,10 +4,15 @@
   "private": true,
   "main": "index.ts",
   "dependencies": {
+    "@config-plugins/react-native-webrtc": "^15.0.2",
     "@discordia/core": "file:../discordia-web/packages/discordia-core",
+    "@livekit/react-native": "^3.1.0",
+    "@livekit/react-native-expo-plugin": "^1.1.0",
+    "@livekit/react-native-webrtc": "^150.1.0",
     "@react-native-async-storage/async-storage": "~2.2.0",
     "expo": "~57.0.25",
     "expo-status-bar": "~57.0.1",
+    "livekit-client": "^2.23.0",
     "react": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0"
@@ -22,6 +27,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
-    "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs"
+    "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs",
+    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs"
   }
 }

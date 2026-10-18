@@ -4,10 +4,12 @@ import { AuthProvider, configureDiscordia, getUserErrorMessage, useAuth } from '
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { VoiceBar } from './src/components/voice/VoiceBar';
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
 import { createMobileStorage } from './src/storage';
 import { colors, spacing } from './src/theme';
+import { VoiceProvider } from './src/voice/VoiceProvider';
 import { ChannelScreen } from './src/screens/ChannelScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -28,7 +30,7 @@ function Splash() {
   );
 }
 
-function Content() {
+function Screens() {
   const { user } = useAuth();
   const { route, go } = useNav();
 
@@ -67,6 +69,21 @@ function Content() {
     default:
       return <HomeScreen />;
   }
+}
+
+// La llamada de voz vive POR ENCIMA de las pantallas: seguir en el canal al navegar (SCRUM-21/22).
+// La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
+function Content() {
+  return (
+    <VoiceProvider>
+      <View style={styles.root}>
+        <View style={styles.screen}>
+          <Screens />
+        </View>
+        <VoiceBar />
+      </View>
+    </VoiceProvider>
+  );
 }
 
 export default function App() {
@@ -123,6 +140,8 @@ function AppRoot() {
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   splash: {
     flex: 1,
     alignItems: 'center',
