@@ -68,16 +68,15 @@ function SettingsModal({
   }, [server.id]);
 
   const mentionRolesAllowed = permissions?.permissions.includes('MENTION_ROLES') ?? false;
+  const mentionEveryoneAllowed =
+    permissions?.permissions.includes('MENTION_EVERYONE') ?? false;
 
-  async function setMentionRoles(allowed: boolean) {
+  async function setDefaultPermission(permission: string, allowed: boolean) {
     if (!permissions || isSavingPermissions) return;
     const previous = permissions;
     const nextPermissions = allowed
-      ? [
-          ...previous.permissions.filter((permission) => permission !== 'MENTION_ROLES'),
-          'MENTION_ROLES',
-        ]
-      : previous.permissions.filter((permission) => permission !== 'MENTION_ROLES');
+      ? [...previous.permissions.filter((item) => item !== permission), permission]
+      : previous.permissions.filter((item) => item !== permission);
 
     setPermissions({ ...previous, permissions: nextPermissions });
     setIsSavingPermissions(true);
@@ -110,7 +109,7 @@ function SettingsModal({
               <Switch
                 accessibilityLabel="Permitir que los miembros mencionen roles"
                 disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) => void setMentionRoles(value)}
+                onValueChange={(value) => void setDefaultPermission('MENTION_ROLES', value)}
                 trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
                 value={mentionRolesAllowed}
               />
@@ -128,6 +127,27 @@ function SettingsModal({
             <Text style={styles.sectionHint}>
               Solo el dueño o un administrador puede cambiar esta opción.
             </Text>
+          )}
+
+          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+          <Text style={styles.sectionHint}>
+            Permite que cualquier miembro mencione a todo el servidor con @everyone. Está apagado
+            por defecto: solo el dueño, los administradores y quienes lo tengan por un rol pueden
+            usarlo hasta que lo actives.
+          </Text>
+          {permissions && (
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>
+                Permitir que los miembros mencionen a todo el servidor
+              </Text>
+              <Switch
+                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                disabled={!permissions.canManage || isSavingPermissions}
+                onValueChange={(value) => void setDefaultPermission('MENTION_EVERYONE', value)}
+                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                value={mentionEveryoneAllowed}
+              />
+            </View>
           )}
 
           <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>

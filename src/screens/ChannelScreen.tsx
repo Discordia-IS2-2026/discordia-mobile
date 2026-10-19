@@ -118,6 +118,7 @@ function MessageRow({
               message.mentions,
               'authorId' in message ? message.authorId : undefined,
               message.mentionedRoles,
+              'mentionsEveryone' in message ? message.mentionsEveryone : false,
             ).map((segment, index) => {
               if (segment.type === 'mention') {
                 return (
@@ -136,6 +137,13 @@ function MessageRow({
                 return (
                   <Text key={`role-${index}`} style={styles.mentionRole}>
                     @{roleMentionLabel(segment.roleId, roleNames)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'everyone') {
+                return (
+                  <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
+                    @everyone
                   </Text>
                 );
               }
@@ -563,6 +571,10 @@ const styles = StyleSheet.create({
   },
   mentionRole: {
     color: '#f0d38b',
+    fontWeight: '700',
+  },
+  mentionEveryone: {
+    color: '#ffd166',
     fontWeight: '700',
   },
   mentionBanner: {
