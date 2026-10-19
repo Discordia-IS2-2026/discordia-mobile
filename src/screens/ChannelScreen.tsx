@@ -18,6 +18,7 @@ import {
   filterMentionCandidates,
   filterRoleCandidates,
   getUserErrorMessage,
+  isEveryoneMentionQuery,
   mentionLabel,
   mentionsUser,
   roleMentionLabel,
@@ -26,6 +27,7 @@ import {
   useChannelRealtime,
   useMentionNotifications,
   useServerMembers,
+  useServerPermissions,
   useServerRoles,
   useUserProfiles,
 } from '@discordia/core';
@@ -48,10 +50,11 @@ interface ChannelScreenProps {
   server: ServerSummary;
 }
 
-/** Opción del autocompletado: un miembro o un rol (CA2). */
+/** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
 type MentionSuggestion =
   | { kind: 'user'; candidate: MentionCandidate }
-  | { kind: 'role'; candidate: RoleMentionCandidate };
+  | { kind: 'role'; candidate: RoleMentionCandidate }
+  | { kind: 'everyone' };
 
 function MessageRow({
   message,
@@ -214,6 +217,9 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const { mentions, dismissAll } = useMentionNotifications();
   const { members } = useServerMembers(server.id);
   const { roles } = useServerRoles(server.id);
+  const { permissions } = useServerPermissions(server.id);
+  const canMentionEveryone =
+    permissions?.actorPermissions?.includes('MENTION_EVERYONE') ?? permissions?.canManage ?? false;
   const profiles = useUserProfiles([...authorIds, ...members.map((member) => member.userId)]);
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
@@ -238,6 +244,9 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         ...filterRoleCandidates(roleCandidates, mention.query).map(
           (candidate): MentionSuggestion => ({ kind: 'role', candidate }),
         ),
+        ...(canMentionEveryone && isEveryoneMentionQuery(mention.query)
+          ? [{ kind: 'everyone' } as const]
+          : []),
       ]
     : [];
   const latestMention = mentions.length > 0 ? mentions[mentions.length - 1] : null;
@@ -247,6 +256,12 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
   function insertMention(suggestion: MentionSuggestion) {
     if (!mention) return;
+    if (suggestion.kind === 'everyone') {
+      const token = '@everyone ';
+      setDraft(`${draft.slice(0, mention.start)}${token}${draft.slice(cursor)}`);
+      setCursor(mention.start + token.length);
+      return;
+    }
     const { value, caret } =
       suggestion.kind === 'user'
         ? applyMention(draft, mention.start, cursor, suggestion.candidate)
@@ -369,7 +384,9 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               key={
                 suggestion.kind === 'user'
                   ? suggestion.candidate.userId
-                  : `role-${suggestion.candidate.roleId}`
+                  : suggestion.kind === 'role'
+                    ? `role-${suggestion.candidate.roleId}`
+                    : 'everyone'
               }
               onPress={() => insertMention(suggestion)}
               style={styles.mentionChip}
@@ -380,9 +397,13 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
                   style={styles.mentionChipAvatar}
                 />
               ) : null}
-              <Text style={styles.mentionChipText}>@{suggestion.candidate.name}</Text>
-              {suggestion.kind === 'role' && (
-                <Text style={styles.mentionChipKind}>rol</Text>
+              <Text style={styles.mentionChipText}>
+                @{suggestion.kind === 'everyone' ? 'everyone' : suggestion.candidate.name}
+              </Text>
+              {suggestion.kind !== 'user' && (
+                <Text style={styles.mentionChipKind}>
+                  {suggestion.kind === 'role' ? 'rol' : 'todos'}
+                </Text>
               )}
             </Pressable>
           ))}
