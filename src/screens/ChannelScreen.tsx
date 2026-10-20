@@ -14,15 +14,21 @@ import {
 import {
   activeMentionQuery,
   applyMention,
+  applyRoleMention,
   filterMentionCandidates,
+  filterRoleCandidates,
   getUserErrorMessage,
+  isEveryoneMentionQuery,
   mentionLabel,
   mentionsUser,
+  roleMentionLabel,
   splitMessageContent,
   useAuth,
   useChannelRealtime,
   useMentionNotifications,
   useServerMembers,
+  useServerPermissions,
+  useServerRoles,
   useUserProfiles,
 } from '@discordia/core';
 import type {
@@ -31,6 +37,7 @@ import type {
   Message,
   PendingMessage,
   PublicUser,
+  RoleMentionCandidate,
   ServerSummary,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,6 +50,12 @@ interface ChannelScreenProps {
   server: ServerSummary;
 }
 
+/** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
+type MentionSuggestion =
+  | { kind: 'user'; candidate: MentionCandidate }
+  | { kind: 'role'; candidate: RoleMentionCandidate }
+  | { kind: 'everyone' };
+
 function MessageRow({
   message,
   currentUserId,
@@ -50,6 +63,7 @@ function MessageRow({
   avatarLetter,
   isPending,
   mentionedUsers,
+  roleNames,
   onRetry,
 }: {
   message: Message | PendingMessage;
@@ -58,6 +72,7 @@ function MessageRow({
   avatarLetter: string;
   isPending: boolean;
   mentionedUsers: Record<string, PublicUser>;
+  roleNames: Record<string, string>;
   onRetry: () => void;
 }) {
   if ('deleted' in message && message.deleted) {
@@ -105,29 +120,38 @@ function MessageRow({
               content,
               message.mentions,
               'authorId' in message ? message.authorId : undefined,
-              'mentionedRoles' in message ? message.mentionedRoles : undefined,
-              'mentionsEveryone' in message ? message.mentionsEveryone : undefined,
-            ).map((segment, index) =>
-              segment.type === 'mention' ? (
-                <Text
-                  key={`mention-${index}`}
-                  style={[
-                    styles.mention,
-                    segment.userId === currentUserId && styles.mentionOwn,
-                  ]}
-                >
-                  @{mentionLabel(segment.userId, mentionedUsers)}
-                </Text>
-              ) : (
-                <Text key={`text-${index}`}>
-                  {segment.type === 'text'
-                    ? segment.value
-                    : segment.type === 'role'
-                      ? `<@&${segment.roleId}>`
-                      : '@everyone'}
-                </Text>
-              ),
-            )}
+              message.mentionedRoles,
+              'mentionsEveryone' in message ? message.mentionsEveryone : false,
+            ).map((segment, index) => {
+              if (segment.type === 'mention') {
+                return (
+                  <Text
+                    key={`mention-${index}`}
+                    style={[
+                      styles.mention,
+                      segment.userId === currentUserId && styles.mentionOwn,
+                    ]}
+                  >
+                    @{mentionLabel(segment.userId, mentionedUsers)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'role') {
+                return (
+                  <Text key={`role-${index}`} style={styles.mentionRole}>
+                    @{roleMentionLabel(segment.roleId, roleNames)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'everyone') {
+                return (
+                  <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
+                    @everyone
+                  </Text>
+                );
+              }
+              return <Text key={`text-${index}`}>{segment.value}</Text>;
+            })}
           </Text>
         ) : (
           <Text style={[styles.content, failed && styles.contentFailed]}>{content}</Text>
@@ -192,6 +216,10 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
   const { mentions, dismissAll } = useMentionNotifications();
   const { members } = useServerMembers(server.id);
+  const { roles } = useServerRoles(server.id);
+  const { permissions } = useServerPermissions(server.id);
+  const canMentionEveryone =
+    permissions?.actorPermissions?.includes('MENTION_EVERYONE') ?? permissions?.canManage ?? false;
   const profiles = useUserProfiles([...authorIds, ...members.map((member) => member.userId)]);
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
@@ -199,16 +227,45 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
     avatarUrl: profiles[member.userId]?.avatar_url ?? null,
   }));
+  const roleCandidates: RoleMentionCandidate[] = roles.map((role) => ({
+    roleId: role.id,
+    name: role.name,
+  }));
+  const roleNames: Record<string, string> = Object.fromEntries(
+    roles.map((role) => [role.id, role.name]),
+  );
   const mention = activeMentionQuery(draft, cursor);
-  const mentionMatches = mention ? filterMentionCandidates(mentionCandidates, mention.query) : [];
+  // Miembros y roles comparten el `@`: se muestran juntos (usuarios primero).
+  const mentionMatches: MentionSuggestion[] = mention
+    ? [
+        ...filterMentionCandidates(mentionCandidates, mention.query).map(
+          (candidate): MentionSuggestion => ({ kind: 'user', candidate }),
+        ),
+        ...filterRoleCandidates(roleCandidates, mention.query).map(
+          (candidate): MentionSuggestion => ({ kind: 'role', candidate }),
+        ),
+        ...(canMentionEveryone && isEveryoneMentionQuery(mention.query)
+          ? [{ kind: 'everyone' } as const]
+          : []),
+      ]
+    : [];
   const latestMention = mentions.length > 0 ? mentions[mentions.length - 1] : null;
   const latestMentionAuthor = latestMention
     ? (profiles[latestMention.authorId]?.name ?? latestMention.authorId.slice(0, 8))
     : '';
 
-  function insertMention(candidate: MentionCandidate) {
+  function insertMention(suggestion: MentionSuggestion) {
     if (!mention) return;
-    const { value, caret } = applyMention(draft, mention.start, cursor, candidate);
+    if (suggestion.kind === 'everyone') {
+      const token = '@everyone ';
+      setDraft(`${draft.slice(0, mention.start)}${token}${draft.slice(cursor)}`);
+      setCursor(mention.start + token.length);
+      return;
+    }
+    const { value, caret } =
+      suggestion.kind === 'user'
+        ? applyMention(draft, mention.start, cursor, suggestion.candidate)
+        : applyRoleMention(draft, mention.start, cursor, suggestion.candidate);
     setDraft(value);
     setCursor(caret);
   }
@@ -314,6 +371,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               onRetry={() => {
                 if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
               }}
+              roleNames={roleNames}
             />
           );
         }}
@@ -321,16 +379,32 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
       {mention && mentionMatches.length > 0 && (
         <View style={styles.mentionList}>
-          {mentionMatches.map((candidate) => (
+          {mentionMatches.map((suggestion) => (
             <Pressable
-              key={candidate.userId}
-              onPress={() => insertMention(candidate)}
+              key={
+                suggestion.kind === 'user'
+                  ? suggestion.candidate.userId
+                  : suggestion.kind === 'role'
+                    ? `role-${suggestion.candidate.roleId}`
+                    : 'everyone'
+              }
+              onPress={() => insertMention(suggestion)}
               style={styles.mentionChip}
             >
-              {candidate.avatarUrl ? (
-                <Image source={{ uri: candidate.avatarUrl }} style={styles.mentionChipAvatar} />
+              {suggestion.kind === 'user' && suggestion.candidate.avatarUrl ? (
+                <Image
+                  source={{ uri: suggestion.candidate.avatarUrl }}
+                  style={styles.mentionChipAvatar}
+                />
               ) : null}
-              <Text style={styles.mentionChipText}>@{candidate.name}</Text>
+              <Text style={styles.mentionChipText}>
+                @{suggestion.kind === 'everyone' ? 'everyone' : suggestion.candidate.name}
+              </Text>
+              {suggestion.kind !== 'user' && (
+                <Text style={styles.mentionChipKind}>
+                  {suggestion.kind === 'role' ? 'rol' : 'todos'}
+                </Text>
+              )}
             </Pressable>
           ))}
         </View>
@@ -516,6 +590,14 @@ const styles = StyleSheet.create({
   mentionOwn: {
     color: colors.accent,
   },
+  mentionRole: {
+    color: '#f0d38b',
+    fontWeight: '700',
+  },
+  mentionEveryone: {
+    color: '#ffd166',
+    fontWeight: '700',
+  },
   mentionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -568,6 +650,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: '600',
+  },
+  mentionChipKind: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
   deletedText: {
     color: colors.textMuted,
