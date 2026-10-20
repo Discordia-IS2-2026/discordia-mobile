@@ -130,12 +130,12 @@ export function ProfileScreen() {
                 <TextInput
                   autoCorrect={false}
                   onChangeText={setName}
-                  placeholder="Como te van a ver los demas"
+                  placeholder="Cómo te van a ver los demás"
                   placeholderTextColor={colors.textMuted}
                   style={styles.input}
                   value={name}
                 />
-                <Text style={styles.label}>Descripcion</Text>
+                <Text style={styles.label}>Descripción</Text>
                 <TextInput
                   maxLength={190}
                   multiline

@@ -85,7 +85,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
             await ownershipTransfersApi.create(server.id, member.userId);
             Alert.alert(
               'Solicitud enviada',
-              `Se envio una solicitud de transferencia a ${memberName}. Pueden aceptarla o rechazarla.`,
+              `Se envió una solicitud de transferencia a ${memberName}. Pueden aceptarla o rechazarla.`,
             );
           } catch (caught) {
             Alert.alert('Error', getUserErrorMessage(caught, 'No se pudo enviar la solicitud.'));
@@ -134,7 +134,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
               {isLoadingMore ? (
                 <ActivityIndicator color={colors.accent} size="small" />
               ) : (
-                <Text style={styles.loadMoreText}>Cargar mas</Text>
+                <Text style={styles.loadMoreText}>Cargar más</Text>
               )}
             </Pressable>
           ) : null
@@ -165,10 +165,10 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   {isCurrentUser && profile ? profile.name : displayName}
                 </Text>
                 <Text style={styles.memberMeta}>
-                  {isCurrentUser ? 'Vos' : `ID ${item.userId.slice(0, 8)}${memberIsOwner ? ' · Owner' : ''}`}
+                  {isCurrentUser ? 'Tú' : `ID ${item.userId.slice(0, 8)}${memberIsOwner ? ' · Propietario' : ''}`}
                 </Text>
               </View>
-              {memberIsOwner && <Text style={styles.ownerBadge}>Owner</Text>}
+              {memberIsOwner && <Text style={styles.ownerBadge}>Propietario</Text>}
             </Pressable>
           );
         }}

@@ -140,7 +140,7 @@ export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfer
             <View style={styles.card}>
               <Text style={styles.serverName}>{item.serverName}</Text>
               <Text style={styles.meta}>
-                {isIncoming ? 'Solicitada por' : 'Recibira'} {otherName} ·{' '}
+                {isIncoming ? 'Solicitada por' : 'Recibirá'} {otherName} ·{' '}
                 <Text style={{ color: statusColor }}>{STATUS_LABEL[item.status]}</Text>
               </Text>
               {canAct && (

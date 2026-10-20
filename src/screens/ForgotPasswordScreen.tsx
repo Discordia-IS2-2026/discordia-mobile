@@ -33,21 +33,21 @@ export function ForgotPasswordScreen() {
     <AuthShell
       footer={
         <Text style={form.help}>
-          Te acordaste tu contrasena?{' '}
+          ¿Te acordaste tu contraseña?{' '}
           <Text style={form.link} onPress={() => go({ name: 'login' })}>
-            Iniciar sesion
+            Iniciar sesión
           </Text>
         </Text>
       }
-      title="Recuperar contrasena"
+      title="Recuperar contraseña"
     >
       {status === 'sent' ? (
         <Text style={[form.help, { marginTop: spacing.md }]}>
-          Si existe una cuenta con ese email, te enviamos un link para restablecer la contrasena.
+          Si existe una cuenta con ese correo electrónico, te enviamos un enlace para restablecer la contraseña.
         </Text>
       ) : (
         <>
-          <Text style={form.label}>Email</Text>
+          <Text style={form.label}>Correo electrónico</Text>
           <TextInput
             autoCapitalize="none"
             autoComplete="email"
@@ -73,7 +73,7 @@ export function ForgotPasswordScreen() {
             {status === 'submitting' ? (
               <ActivityIndicator color="#fff" size="small" />
             ) : (
-              <Text style={form.primaryButtonText}>Enviar link</Text>
+              <Text style={form.primaryButtonText}>Enviar enlace</Text>
             )}
           </Pressable>
         </>

@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+
+import { EMOJIS, EMOJI_CATEGORIES } from '../emojiData';
+import type { EmojiEntry, EmojiGroupKey } from '../emojiData';
+import { colors, radius, spacing } from '../theme';
+
+interface EmojiPickerProps {
+  visible: boolean;
+  /** Emojis usados recientemente, para la pestaña "Reciente". */
+  recentEmojis: string[];
+  onSelect: (emoji: string) => void;
+  onClose: () => void;
+}
+
+type EmojiTabKey = 'recent' | EmojiGroupKey;
+
+const MAX_RESULTS = 300;
+const COLUMNS = 8;
+const MAX_CARD_WIDTH = 520;
+
+const CATEGORY_LABELS: Record<EmojiTabKey, string> = {
+  recent: 'Usados recientemente',
+  smileys: 'Emoticonos y emoción',
+  people: 'Personas y cuerpo',
+  nature: 'Animales y naturaleza',
+  food: 'Comida y bebida',
+  activities: 'Actividades',
+  travel: 'Viajes y lugares',
+  objects: 'Objetos',
+  symbols: 'Símbolos',
+  flags: 'Banderas',
+};
+
+/** Normaliza para buscar sin distinguir mayúsculas ni acentos. */
+const normalize = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+/**
+ * Selector de emojis completo, equivalente al de la web: buscador, pestañas por
+ * categoría y una rejilla con todos los emojis (o los resultados de la búsqueda).
+ */
+export function EmojiPicker({
+  visible,
+  recentEmojis,
+  onSelect,
+  onClose,
+}: EmojiPickerProps) {
+  const [query, setQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<EmojiTabKey>(
+    recentEmojis.length > 0 ? 'recent' : 'smileys',
+  );
+  const { width, height } = useWindowDimensions();
+
+  // Al abrir, arrancamos limpios y en "Reciente" si hay historial.
+  useEffect(() => {
+    if (!visible) return;
+    setQuery('');
+    setActiveTab(recentEmojis.length > 0 ? 'recent' : 'smileys');
+    // Sólo nos interesa reaccionar a la apertura, no a cada cambio de recientes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  const normalizedQuery = normalize(query);
+  const isSearching = normalizedQuery.length > 0;
+
+  const tabs = useMemo<EmojiTabKey[]>(
+    () =>
+      recentEmojis.length > 0
+        ? ['recent', ...EMOJI_CATEGORIES.map((category) => category.key)]
+        : EMOJI_CATEGORIES.map((category) => category.key),
+    [recentEmojis.length],
+  );
+
+  const recentEntries = useMemo(() => {
+    const byEmoji = new Map(EMOJIS.map((entry) => [entry.emoji, entry]));
+    return recentEmojis.map(
+      (emoji) => byEmoji.get(emoji) ?? {
+        emoji,
+        label: emoji,
+        keywords: '',
+        group: 'symbols' as const,
+      },
+    );
+  }, [recentEmojis]);
+
+  const searchResults = useMemo<EmojiEntry[]>(() => {
+    if (!isSearching) return [];
+    const matches: EmojiEntry[] = [];
+    for (const entry of EMOJIS) {
+      if (
+        normalize(entry.label).includes(normalizedQuery) ||
+        normalize(entry.keywords).includes(normalizedQuery) ||
+        entry.emoji.includes(normalizedQuery)
+      ) {
+        matches.push(entry);
+        if (matches.length >= MAX_RESULTS) break;
+      }
+    }
+    return matches;
+  }, [isSearching, normalizedQuery]);
+
+  const visibleEntries: EmojiEntry[] = isSearching
+    ? searchResults
+    : activeTab === 'recent'
+      ? recentEntries
+      : EMOJIS.filter((entry) => entry.group === activeTab);
+
+  // La tarjeta puede ser más angosta que la pantalla y tiene padding propio.
+  const cardWidth = Math.min(width - spacing.lg * 2, MAX_CARD_WIDTH);
+  const gridWidth = cardWidth - spacing.lg * 2;
+  const itemSize = Math.floor((gridWidth - spacing.xs * (COLUMNS - 1)) / COLUMNS);
+
+  return (
+    <Modal
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      transparent
+      visible={visible}
+    >
+      <View style={styles.backdrop}>
+        <Pressable
+          accessibilityLabel="Cerrar selector de emojis"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          pointerEvents="box-none"
+          style={styles.avoider}
+        >
+          <View style={[styles.card, { maxHeight: height * 0.78, width: cardWidth }]}>
+            <View style={styles.header}>
+              <Text style={styles.title}>Elegí un emoji</Text>
+              <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeButton}>
+                <Text style={styles.closeText}>Cerrar</Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              accessibilityLabel="Buscar emoji"
+              autoCorrect={false}
+              onChangeText={setQuery}
+              placeholder="Buscar emoji"
+              placeholderTextColor={colors.textMuted}
+              returnKeyType="search"
+              style={styles.search}
+              value={query}
+            />
+
+            <ScrollView
+              contentContainerStyle={styles.tabs}
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+            >
+              {tabs.map((tab) => {
+                const selected = !isSearching && activeTab === tab;
+                const category = EMOJI_CATEGORIES.find((item) => item.key === tab);
+                return (
+                  <Pressable
+                    accessibilityLabel={CATEGORY_LABELS[tab]}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    key={tab}
+                    onPress={() => {
+                      setActiveTab(tab);
+                      setQuery('');
+                    }}
+                    style={[styles.tab, selected && styles.tabSelected]}
+                  >
+                    <Text style={styles.tabIcon}>{tab === 'recent' ? '🕘' : category?.icon}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <Text numberOfLines={1} style={styles.heading}>
+              {isSearching ? `Resultados para “${query.trim()}”` : CATEGORY_LABELS[activeTab]}
+            </Text>
+
+            <FlatList
+              columnWrapperStyle={styles.gridRow}
+              contentContainerStyle={styles.gridContent}
+              data={visibleEntries}
+              keyboardShouldPersistTaps="handled"
+              keyExtractor={(entry, index) => `${entry.emoji}-${index}`}
+              ListEmptyComponent={
+                <Text style={styles.empty}>
+                  {isSearching ? 'No se encontraron emojis.' : 'Todavía no usaste reacciones.'}
+                </Text>
+              }
+              numColumns={COLUMNS}
+              renderItem={({ item }) => (
+                <Pressable
+                  accessibilityLabel={item.label}
+                  accessibilityRole="button"
+                  onPress={() => onSelect(item.emoji)}
+                  style={({ pressed }) => [
+                    styles.emojiButton,
+                    { height: itemSize, width: itemSize },
+                    pressed && styles.emojiButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.emoji}>{item.emoji}</Text>
+                </Pressable>
+              )}
+              style={styles.grid}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  avoider: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  card: {
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.borderStrong,
+    padding: spacing.lg,
+    backgroundColor: colors.panel,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  title: {
+    color: colors.textStrong,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  closeButton: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  closeText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  search: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    color: colors.text,
+    backgroundColor: colors.input,
+    fontSize: 14,
+  },
+  tabs: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+  },
+  tab: {
+    height: 34,
+    width: 34,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabSelected: {
+    backgroundColor: colors.accent,
+  },
+  tabIcon: {
+    fontSize: 17,
+  },
+  heading: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    marginBottom: spacing.xs,
+  },
+  grid: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  gridContent: {
+    paddingBottom: spacing.sm,
+    gap: spacing.xs,
+  },
+  gridRow: {
+    gap: spacing.xs,
+  },
+  emojiButton: {
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emojiButtonPressed: {
+    backgroundColor: colors.panelElevated,
+  },
+  emoji: {
+    fontSize: 22,
+  },
+  empty: {
+    color: colors.textMuted,
+    fontSize: 13,
+    paddingVertical: spacing.lg,
+    textAlign: 'center',
+  },
+});

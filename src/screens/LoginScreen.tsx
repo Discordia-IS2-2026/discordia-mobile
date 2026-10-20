@@ -42,7 +42,7 @@ export function LoginScreen() {
       login(session);
       go({ name: 'home' });
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'No pudimos iniciar sesion.');
+      setError(caught instanceof ApiError ? caught.message : 'No pudimos iniciar sesión.');
     } finally {
       setIsSubmitting(false);
     }
@@ -60,7 +60,7 @@ export function LoginScreen() {
         <Text style={styles.eyebrow}>DISCORDIA</Text>
         <Text style={styles.title}>Volver a entrar</Text>
 
-        <Text style={styles.label}>Email</Text>
+        <Text style={styles.label}>Correo electrónico</Text>
         <TextInput
           autoCapitalize="none"
           autoComplete="email"
@@ -75,7 +75,7 @@ export function LoginScreen() {
           value={email}
         />
 
-        <Text style={styles.label}>Contrasena</Text>
+        <Text style={styles.label}>Contraseña</Text>
         <TextInput
           autoCapitalize="none"
           onChangeText={setPassword}
@@ -109,15 +109,15 @@ export function LoginScreen() {
 
       <View style={styles.spacer}>
         <Text style={styles.help}>
-          No tenes cuenta?{' '}
+          ¿No tenes cuenta?{' '}
           <Text style={styles.link} onPress={() => go({ name: 'register' })}>
             Registrate
           </Text>
         </Text>
         <Text style={styles.help}>
-          Olvidaste tu contrasena?{' '}
+          ¿Olvidaste tu contraseña?{' '}
           <Text style={styles.link} onPress={() => go({ name: 'forgot' })}>
-            Recuperala
+            Recupérala
           </Text>
         </Text>
       </View>

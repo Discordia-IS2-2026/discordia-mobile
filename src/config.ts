@@ -8,6 +8,7 @@ import type { DiscordiaConfig } from '@discordia/core';
 const settings = {
   apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000',
   messagingUrl: process.env.EXPO_PUBLIC_MESSAGING_URL ?? 'http://localhost:4030',
+  notificationsUrl: process.env.EXPO_PUBLIC_NOTIFICATIONS_URL ?? 'http://localhost:4040',
 };
 
 export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
@@ -18,6 +19,8 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     socketOptions: { transports: ['websocket'] },
     // Socket directo al servicio de messaging (sin pasar por el gateway).
     messagingSocketUrl: settings.messagingUrl,
+    // Socket directo al servicio de notificaciones (path /notifications/socket.io).
+    notificationsSocketUrl: settings.notificationsUrl,
     rabbitmqWsUrl: process.env.EXPO_PUBLIC_RABBITMQ_WS_URL ?? 'ws://localhost:15674/ws',
     rabbitmqOptions: { forceBinaryWSFrames: true, appendMissingNULLonIncoming: true },
   };

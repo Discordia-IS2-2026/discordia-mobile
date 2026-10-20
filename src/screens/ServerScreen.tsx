@@ -7,19 +7,21 @@ import {
   Pressable,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 
 import {
+  clearServerPermissionsCache,
   getUserErrorMessage,
   invitesApi,
   serversApi,
   useAuth,
   useServerOrderRealtime,
 } from '@discordia/core';
-import type { Category, Channel, ServerSummary } from '@discordia/core';
+import type { Category, Channel, DefaultPermissions, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
@@ -47,12 +49,114 @@ function SettingsModal({
   onLeave: () => void;
   onOpenTransfers: () => void;
 }) {
+  const [permissions, setPermissions] = useState<DefaultPermissions | null>(null);
+  const [permissionsError, setPermissionsError] = useState<string | null>(null);
+  const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    serversApi
+      .getDefaultPermissions(server.id)
+      .then((result) => {
+        if (!cancelled) setPermissions(result);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setPermissionsError(
+            getUserErrorMessage(caught, 'No pudimos cargar los permisos del servidor.'),
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [server.id]);
+
+  const mentionRolesAllowed = permissions?.permissions.includes('MENTION_ROLES') ?? false;
+  const mentionEveryoneAllowed =
+    permissions?.permissions.includes('MENTION_EVERYONE') ?? false;
+
+  async function setDefaultPermission(permission: string, allowed: boolean) {
+    if (!permissions || isSavingPermissions) return;
+    const previous = permissions;
+    const nextPermissions = allowed
+      ? [...previous.permissions.filter((item) => item !== permission), permission]
+      : previous.permissions.filter((item) => item !== permission);
+
+    setPermissions({ ...previous, permissions: nextPermissions });
+    setIsSavingPermissions(true);
+    setPermissionsError(null);
+    try {
+      setPermissions(await serversApi.updateDefaultPermissions(server.id, nextPermissions));
+      // El autocompletado de canales usa la caché de `useServerPermissions`;
+      // invalidarla para que tome el cambio sin reiniciar la app.
+      clearServerPermissionsCache();
+    } catch (caught) {
+      setPermissions(previous);
+      setPermissionsError(getUserErrorMessage(caught, 'No pudimos guardar el cambio.'));
+    } finally {
+      setIsSavingPermissions(false);
+    }
+  }
+
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>Ajustes del servidor</Text>
           <Text style={styles.modalHint}>{server.name}</Text>
+
+          <Text style={styles.sectionTitle}>Menciones a roles</Text>
+          <Text style={styles.sectionHint}>
+            Permite que cualquier miembro mencione un rol con @rol y notifique a sus integrantes. Si
+            lo desactivás, solo podrán hacerlo quienes tengan el permiso por alguno de sus roles.
+          </Text>
+          {permissions ? (
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Permitir que los miembros mencionen roles</Text>
+              <Switch
+                accessibilityLabel="Permitir que los miembros mencionen roles"
+                disabled={!permissions.canManage || isSavingPermissions}
+                onValueChange={(value) => void setDefaultPermission('MENTION_ROLES', value)}
+                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                value={mentionRolesAllowed}
+              />
+            </View>
+          ) : (
+            !permissionsError && <Text style={styles.sectionHint}>Cargando permisos...</Text>
+          )}
+          {isSavingPermissions && <Text style={styles.sectionHint}>Guardando...</Text>}
+          {permissionsError && (
+            <Text accessibilityRole="alert" style={styles.settingsError}>
+              {permissionsError}
+            </Text>
+          )}
+          {permissions && !permissions.canManage && (
+            <Text style={styles.sectionHint}>
+              Solo el dueño o un administrador puede cambiar esta opción.
+            </Text>
+          )}
+
+          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+          <Text style={styles.sectionHint}>
+            Permite que cualquier miembro mencione a todo el servidor con @everyone. Está apagado
+            por defecto: solo el dueño, los administradores y quienes lo tengan por un rol pueden
+            usarlo hasta que lo actives.
+          </Text>
+          {permissions && (
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>
+                Permitir que los miembros mencionen a todo el servidor
+              </Text>
+              <Switch
+                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                disabled={!permissions.canManage || isSavingPermissions}
+                onValueChange={(value) => void setDefaultPermission('MENTION_EVERYONE', value)}
+                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                value={mentionEveryoneAllowed}
+              />
+            </View>
+          )}
 
           <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
           <Text style={styles.sectionHint}>Revisa las solicitudes pendientes enviadas o recibidas.</Text>
@@ -164,7 +268,7 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
       const invite = await invitesApi.create(server.id);
       setCode(invite.code);
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos generar el codigo.'));
+      setError(getUserErrorMessage(caught, 'No pudimos generar el código.'));
     } finally {
       setIsLoading(false);
     }
@@ -176,16 +280,16 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
 
   const shareCode = async () => {
     if (!code) return;
-    await Share.share({ message: `Unite a "${server.name}" en Discordia con el codigo: ${code}` });
+    await Share.share({ message: `Únete a "${server.name}" en Discordia con el código: ${code}` });
   };
 
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Invitacion para {server.name}</Text>
+          <Text style={styles.modalTitle}>Invitación para {server.name}</Text>
           {isLoading ? (
-            <Text style={styles.modalHint}>Generando codigo...</Text>
+            <Text style={styles.modalHint}>Generando código...</Text>
           ) : error ? (
             <>
               <Text accessibilityRole="alert" style={styles.error}>
@@ -198,7 +302,7 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
           ) : (
             <>
               <Text style={styles.modalHint}>
-                Comparti este codigo; quien lo ingrese en "Unirse con codigo" entra al servidor.
+                Compartí este código; quien lo ingrese en "Unirse con código" entra al servidor.
               </Text>
               <View style={styles.codeBox}>
                 <Text selectable style={styles.codeText}>
@@ -280,14 +384,14 @@ function CreateChannelModal({
           />
           {categories.length > 0 && (
             <>
-              <Text style={styles.label}>Categoria</Text>
+              <Text style={styles.label}>Categoría</Text>
               <View style={styles.chips}>
                 <Pressable
                   onPress={() => setCategoryId(null)}
                   style={[styles.chip, categoryId === null && styles.chipSelected]}
                 >
                   <Text style={[styles.chipText, categoryId === null && styles.chipTextSelected]}>
-                    Sin categoria
+                    Sin categoría
                   </Text>
                 </Pressable>
                 {categories.map((category) => (
@@ -351,7 +455,7 @@ function CreateCategoryModal({
       onCreated();
       onClose();
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos crear la categoria.'));
+      setError(getUserErrorMessage(caught, 'No pudimos crear la categoría.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -361,8 +465,8 @@ function CreateCategoryModal({
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Crear categoria</Text>
-          <Text style={styles.label}>Nombre de la categoria</Text>
+          <Text style={styles.modalTitle}>Crear categoría</Text>
+          <Text style={styles.label}>Nombre de la categoría</Text>
           <TextInput
             autoFocus
             maxLength={50}
@@ -561,7 +665,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <Text style={styles.actionText}>+ Canal voz</Text>
           </Pressable>
           <Pressable onPress={() => setIsCategoryOpen(true)} style={styles.actionButton}>
-            <Text style={styles.actionText}>+ Categoria</Text>
+            <Text style={styles.actionText}>+ Categoría</Text>
           </Pressable>
         </View>
       )}
@@ -813,6 +917,24 @@ const styles = StyleSheet.create({
   },
   dangerZoneTitle: {
     color: '#f08d91',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  switchLabel: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  settingsError: {
+    color: '#f08d91',
+    fontSize: 12,
+    marginTop: spacing.xs,
   },
   inlineStrong: {
     color: colors.text,
