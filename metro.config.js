@@ -1,6 +1,13 @@
-// Metro config para que Expo resuelva el monorepo:
-// - watchFolders incluye la raíz de discordia/ (para ver packages/discordia-core).
-// - nodeModulesPaths incluye las dependencias hoisted en la raíz.
+// Metro config para que Expo resuelva @discordia/core, que vive fuera del
+// proyecto (../discordia-web/packages/discordia-core, linkeado por npm):
+// - watchFolders incluye la raíz de discordia/ para ver los archivos de core.
+// - nodeModulesPaths agrega discordia-web/node_modules para las dependencias de
+//   core (socket.io-client, @stomp/stompjs), que mobile no instala.
+// - La búsqueda jerárquica queda activa (default de Metro): npm deja algunos
+//   paquetes anidados (ej. node_modules/expo/node_modules/expo-asset).
+// - react y react-native se resuelven SIEMPRE desde mobile: desde core, la
+//   búsqueda jerárquica encontraría primero la copia de discordia-web y el bundle
+//   tendría dos Reacts (hooks rotos).
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('node:path');
 
@@ -13,11 +20,11 @@ config.watchFolders = [monorepoRoot];
 
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
-  path.resolve(monorepoRoot, 'node_modules'),
   path.resolve(monorepoRoot, 'discordia-web/node_modules'),
 ];
 
-config.resolver.disableHierarchicalLookup = true;
+const SINGLETONS = ['react', 'react-native'];
+const projectOrigin = path.join(projectRoot, 'index.ts');
 
 // FIX crash al abrir en el celular (Hermes):
 // `disableHierarchicalLookup` hace que Metro ignore los node_modules ANIDADOS de cada paquete.

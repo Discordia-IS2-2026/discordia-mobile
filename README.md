@@ -33,6 +33,11 @@ docker compose up -d --build
 | iOS simulator      | `http://localhost:3000`                                   |
 | Celular físico     | `http://<IP-LAN-del-host>:3000`                           |
 
+Variables (ver `.env.example`; Expo carga `.env`): `EXPO_PUBLIC_API_URL` (gateway),
+`EXPO_PUBLIC_MESSAGING_URL` (socket de mensajería, directo a messaging),
+`EXPO_PUBLIC_NOTIFICATIONS_SOCKET_URL` (socket de no leídos; por defecto la misma
+base que la API, porque pasa por el gateway) y `EXPO_PUBLIC_RABBITMQ_WS_URL`.
+
 ### 3. Metro
 
 ```bash
@@ -192,9 +197,22 @@ scripts/
 | `npm run ios`                  | `expo run:ios`                                                      |
 | `npm run typecheck`            | `tsc --noEmit`                                                      |
 | `npm run test:reordering`      | Pruebas del orden, permisos, conflictos y persistencia (Node 24)    |
-| `npm run test:editor`          | Pruebas del modo edición; usa Vitest del workspace Web              |
+| `npm run test:editor`          | Pruebas de edición, voz, canales, búsqueda y mensajes directos       |
+| `npm run test:voice`           | Lógica de presencia, silenciado y participantes                     |
+| `npm run test:unread`          | Reconexión de no leídos al volver a primer plano                     |
 | `npm run test:direct-messages` | Pruebas de pantallas, permisos, navegación, REST y eventos privados |
 | `./scripts/build-apk.sh`       | APK release universal                                               |
+
+## Búsqueda y menciones
+
+Desde un servidor, **Buscar mensajes** permite buscar por texto, autor o ambos,
+paginar resultados y abrir el canal de un resultado. Requiere el core compartido
+de `discordia-web` actualizado en `dev` y el backend Messaging con búsqueda.
+
+En los canales de texto se pueden mencionar miembros, roles y `@everyone`.
+El autocompletado de `@everyone` depende del permiso confirmado por Servers.
+Los indicadores de no leídos se actualizan al regresar la app a primer plano.
+La sesión de voz y el inbox de DMs se mantienen al cambiar de pantalla.
 
 ## Mensajes directos
 
@@ -294,3 +312,20 @@ El backend guarda cada movimiento por separado. Si una petición falla después
 de otras exitosas, la app recarga el estado real y avisa que el guardado pudo ser
 parcial. Se sale del modo edición y se recarga el orden real antes de volver a editar.
 Para probar estos cambios en un APK empaquetado, recompilalo e instalalo de nuevo.
+
+## No leídos
+
+Usa `UnreadProvider` / `useUnread` de `@discordia/core` (el mismo estado que la web),
+montado en `src/unread/MobileUnreadProvider.tsx` solo para las pantallas con sesión:
+
+- **Inicio:** punto en los servidores con algo sin leer y botón **Marcar todo como
+  leido** (solo si hay algo sin leer).
+- **Servidor:** canales sin leer en negrita con una marca a la izquierda (no en el
+  modo de edición del orden).
+- **Canal:** se registra como canal abierto y se marca leído con el `messageId` del
+  último mensaje cargado (debounce de 500 ms), solo con la app en primer plano.
+- **Ciclo de vida:** en segundo plano nada cuenta como visible. Al volver se
+  reconecta el socket de notificaciones y core recarga `GET /read-states` en ese
+  `connect`.
+
+Si el GET o el socket fallan, la app sigue funcionando sin indicadores.

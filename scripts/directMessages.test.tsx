@@ -1125,7 +1125,7 @@ describe("Mobile direct messages", () => {
   it("does not load history when conversation access is forbidden", async () => {
     forbidden = true;
     open();
-    await screen.findByText("You do not have permission to do this.");
+    await screen.findByText("No tienes permiso para hacer esto.");
     expect(requests.some((request) => request.path.endsWith("/messages"))).toBe(
       false,
     );

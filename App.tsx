@@ -4,7 +4,6 @@ import {
   AuthProvider,
   configureDiscordia,
   getUserErrorMessage,
-  UnreadProvider,
   useAuth,
 } from '@discordia/core';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +19,7 @@ import { createMobileStorage } from './src/storage';
 import { colors, spacing } from './src/theme';
 import { VoiceProvider } from './src/voice/VoiceProvider';
 import { ChannelScreen } from './src/screens/ChannelScreen';
+import { MessageSearchScreen } from './src/screens/MessageSearchScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
@@ -28,6 +28,7 @@ import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
+import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 function Splash() {
@@ -96,6 +97,8 @@ function AuthenticatedContent() {
       );
     case "channel":
       return <ChannelScreen channel={route.channel} server={route.server} />;
+    case "message-search":
+      return <MessageSearchScreen server={route.server} />;
     case "server":
       return <ServerScreen key={route.key ?? 0} server={route.server} />;
     case "home":
@@ -108,7 +111,7 @@ function AuthenticatedContent() {
 // La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
 function Content() {
   return (
-    <UnreadProvider>
+    <MobileUnreadProvider>
       <VoiceProvider>
         <View style={styles.root}>
           <View style={styles.screen}>
@@ -117,7 +120,7 @@ function Content() {
           <VoiceBar />
         </View>
       </VoiceProvider>
-    </UnreadProvider>
+    </MobileUnreadProvider>
   );
 }
 

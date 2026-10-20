@@ -5,6 +5,8 @@ import type * as Core from '@discordia/core';
 import {
   AuthProvider,
   clearServerMembersCache,
+  clearServerRolesCache,
+  clearServerPermissionsCache,
   clearUserProfilesCache,
   configureDiscordia,
   createMemoryStorage,
@@ -94,6 +96,7 @@ vi.mock('react-native', async () => {
           : ListEmptyComponent,
       ),
     Platform: { OS: 'android' },
+    AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });
@@ -124,6 +127,8 @@ beforeEach(() => {
   });
   clearUserProfilesCache();
   clearServerMembersCache();
+  clearServerRolesCache();
+  clearServerPermissionsCache();
   conversation.messages = [];
   storeSession({
     user: { id: ME, name: 'Ana', email: 'ana@example.test', role: 'user', created_at: '' },
@@ -138,6 +143,12 @@ beforeEach(() => {
   vi.spyOn(usersApi, 'getByIds').mockResolvedValue([
     { id: OTHER, name: 'Bruno', avatar_url: null },
   ]);
+  vi.spyOn(serversApi, 'listRoles').mockResolvedValue({
+    data: [{ id: OTHER, name: 'Equipo', serverId: server.id, permissions: [], position: 1, createdAt: '', updatedAt: '' }],
+  });
+  vi.spyOn(serversApi, 'getDefaultPermissions').mockResolvedValue({
+    serverId: server.id, permissions: [], canManage: true,
+  });
 });
 
 afterEach(() => {
@@ -175,7 +186,7 @@ describe('ChannelScreen con el core compartido', () => {
       },
     ];
     openChannel();
-    expect(screen.getByText(`<@&${OTHER}>`)).toBeVisible();
+    expect(await screen.findByText('@Equipo')).toBeVisible();
     expect(screen.getByText(/@everyone/)).toBeVisible();
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
   });

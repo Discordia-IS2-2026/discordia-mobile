@@ -20,6 +20,7 @@ import {
   useAuth,
   useServerOrderRealtime,
   useVoicePresence,
+  useUnread,
 } from '@discordia/core';
 import type { Category, Channel, DefaultPermissions, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -599,6 +600,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { isChannelUnread } = useUnread();
 
   const confirmLeave = () => {
     Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
@@ -637,6 +639,17 @@ export function ServerScreen({ server }: ServerScreenProps) {
           <Text style={styles.headerActionText}>Ajustes</Text>
         </Pressable>
       </View>
+
+      {!order.editing && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Buscar mensajes en este servidor"
+          onPress={() => go({ name: 'message-search', server })}
+          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
+        >
+          <Text style={styles.actionText}>Buscar mensajes</Text>
+        </Pressable>
+      )}
 
       {isOwner && !order.editing && (
         <Pressable accessibilityRole="button" disabled={isLoading || Boolean(error)}
@@ -703,6 +716,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
           }
           go({ name: 'channel', channel: item.channel, server });
         }}
+        isUnread={(item) => item.kind === 'channel' && isChannelUnread(item.channel.id)}
         onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
         bottomInset={insets.bottom + spacing.lg}
       />
