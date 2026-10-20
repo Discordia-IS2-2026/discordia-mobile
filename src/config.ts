@@ -21,5 +21,7 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     messagingSocketUrl: settings.messagingUrl,
     // Socket directo al servicio de notificaciones (path /notifications/socket.io).
     notificationsSocketUrl: settings.notificationsUrl,
+    rabbitmqWsUrl: process.env.EXPO_PUBLIC_RABBITMQ_WS_URL ?? 'ws://localhost:15674/ws',
+    rabbitmqOptions: { forceBinaryWSFrames: true, appendMissingNULLonIncoming: true },
   };
 }

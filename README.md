@@ -113,4 +113,40 @@ scripts/
 | `npm run android` | `expo run:android` (build nativo + device) |
 | `npm run ios` | `expo run:ios` |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run test:reordering` | Pruebas del orden, permisos, conflictos y persistencia (Node 24) |
+| `npm run test:editor` | Pruebas del modo edición; usa Vitest del workspace Web |
 | `./scripts/build-apk.sh` | APK release universal |
+
+## Reordenar canales y categorías
+
+El propietario puede activar **Editar orden** en la pantalla del servidor.
+La misma lista principal muestra controles ☰ para arrastrar canales y categorías.
+Soltá un canal sobre el encabezado de otra categoría para moverlo a esa categoría,
+o entre sus canales para elegir la posición. También se puede mover a una
+categoría vacía o al grupo **Sin categoria**. Al mover una categoría, sus canales
+se desplazan con ella. El encabezado **Sin categoria** permanece fijo.
+El arrastre desplaza la lista automáticamente al llegar a sus bordes. El control
+también admite las acciones Subir/Bajar del lector de pantalla.
+
+**Guardar orden** confirma y persiste los cambios; **Cancelar** descarta el
+borrador sin enviar cambios. Ambas acciones están en la pantalla del servidor.
+Las categorías vacías también aparecen y se pueden reordenar.
+
+Servers registra `server.order.updated` en su outbox junto al cambio de orden.
+Mobile se conecta directamente a RabbitMQ por Web STOMP y crea una cola temporal
+exclusiva vinculada a `server.<serverId>.order.updated`. RabbitMQ valida el JWT y
+la membresía mediante callbacks privados a Servers. Otros servidores no reciben
+el aviso. Configurar `EXPO_PUBLIC_RABBITMQ_WS_URL` (default
+`ws://localhost:15674/ws`) y en el emulador ejecutar
+`adb reverse tcp:15674 tcp:15674`, además de 3000 para REST y 4030 para chat.
+Web y Mobile recargan
+el orden al recibirlo, al reconectar y al volver
+a primer plano, sin consultas periódicas. Mobile pausa la suscripción mientras
+se edita el orden. Antes de guardar se comprueban la propiedad y las listas para
+detectar cambios concurrentes. El backend actual solo autoriza al propietario;
+no existe un permiso de administrador independiente para esta operación.
+
+El backend guarda cada movimiento por separado. Si una petición falla después
+de otras exitosas, la app recarga el estado real y avisa que el guardado pudo ser
+parcial. Se sale del modo edición y se recarga el orden real antes de volver a editar.
+Para probar estos cambios en un APK empaquetado, recompilalo e instalalo de nuevo.
