@@ -260,7 +260,7 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
       const invite = await invitesApi.create(server.id);
       setCode(invite.code);
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos generar el codigo.'));
+      setError(getUserErrorMessage(caught, 'No pudimos generar el código.'));
     } finally {
       setIsLoading(false);
     }
@@ -272,16 +272,16 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
 
   const shareCode = async () => {
     if (!code) return;
-    await Share.share({ message: `Unite a "${server.name}" en Discordia con el codigo: ${code}` });
+    await Share.share({ message: `Únete a "${server.name}" en Discordia con el código: ${code}` });
   };
 
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Invitacion para {server.name}</Text>
+          <Text style={styles.modalTitle}>Invitación para {server.name}</Text>
           {isLoading ? (
-            <Text style={styles.modalHint}>Generando codigo...</Text>
+            <Text style={styles.modalHint}>Generando código...</Text>
           ) : error ? (
             <>
               <Text accessibilityRole="alert" style={styles.error}>
@@ -294,7 +294,7 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
           ) : (
             <>
               <Text style={styles.modalHint}>
-                Comparti este codigo; quien lo ingrese en "Unirse con codigo" entra al servidor.
+                Compartí este código; quien lo ingrese en "Unirse con código" entra al servidor.
               </Text>
               <View style={styles.codeBox}>
                 <Text selectable style={styles.codeText}>
@@ -376,14 +376,14 @@ function CreateChannelModal({
           />
           {categories.length > 0 && (
             <>
-              <Text style={styles.label}>Categoria</Text>
+              <Text style={styles.label}>Categoría</Text>
               <View style={styles.chips}>
                 <Pressable
                   onPress={() => setCategoryId(null)}
                   style={[styles.chip, categoryId === null && styles.chipSelected]}
                 >
                   <Text style={[styles.chipText, categoryId === null && styles.chipTextSelected]}>
-                    Sin categoria
+                    Sin categoría
                   </Text>
                 </Pressable>
                 {categories.map((category) => (
@@ -447,7 +447,7 @@ function CreateCategoryModal({
       onCreated();
       onClose();
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos crear la categoria.'));
+      setError(getUserErrorMessage(caught, 'No pudimos crear la categoría.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -457,8 +457,8 @@ function CreateCategoryModal({
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Crear categoria</Text>
-          <Text style={styles.label}>Nombre de la categoria</Text>
+          <Text style={styles.modalTitle}>Crear categoría</Text>
+          <Text style={styles.label}>Nombre de la categoría</Text>
           <TextInput
             autoFocus
             maxLength={50}
@@ -593,7 +593,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <Text style={styles.actionText}>+ Canal voz</Text>
           </Pressable>
           <Pressable onPress={() => setIsCategoryOpen(true)} style={styles.actionButton}>
-            <Text style={styles.actionText}>+ Categoria</Text>
+            <Text style={styles.actionText}>+ Categoría</Text>
           </Pressable>
         </View>
       )}
@@ -615,7 +615,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
           isLoading ? (
             <Text style={styles.empty}>Cargando canales...</Text>
           ) : (
-            <Text style={styles.empty}>Este servidor no tiene canales todavia.</Text>
+            <Text style={styles.empty}>Este servidor no tiene canales todavía.</Text>
           )
         }
         refreshControl={<RefreshControl onRefresh={reloadChannels} refreshing={isLoading} />}

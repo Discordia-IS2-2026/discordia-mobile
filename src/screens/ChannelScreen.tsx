@@ -158,7 +158,7 @@ function MessageRow({
         )}
         {failed && (
           <Pressable onPress={onRetry}>
-            <Text style={styles.retry}>Reintentar envio</Text>
+            <Text style={styles.retry}>Reintentar envío</Text>
           </Pressable>
         )}
       </View>
@@ -172,7 +172,7 @@ function fullAuthorName(
   profileName: string | undefined,
 ): string {
   if (profileName) return profileName;
-  if (currentUserId && authorId === currentUserId) return 'Vos';
+  if (currentUserId && authorId === currentUserId) return 'Tú';
   return `ID ${authorId.slice(0, 8)}`;
 }
 
@@ -345,7 +345,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           isLoading ? (
             <Text style={styles.empty}>Cargando mensajes...</Text>
           ) : (
-            <Text style={styles.empty}>Sin mensajes todavia. Escribi uno:</Text>
+            <Text style={styles.empty}>Sin mensajes todavía. Escribí uno:</Text>
           )
         }
         renderItem={({ item, index }) => {

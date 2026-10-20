@@ -114,7 +114,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
     try {
       setPreview(await invitesApi.preview(code.trim()));
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'Ese codigo de invitacion no es valido.'));
+      setError(getUserErrorMessage(caught, 'Ese código de invitación no es válido.'));
     } finally {
       setIsLoading(false);
     }
@@ -145,9 +145,9 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>Unirse a un servidor</Text>
           <Text style={styles.modalHint}>
-            Ingresa el codigo de invitacion que te compartio el dueno del servidor.
+            Ingresa el código de invitación que te compartió el dueño del servidor.
           </Text>
-          <Text style={styles.label}>Codigo de invitacion</Text>
+          <Text style={styles.label}>Código de invitación</Text>
           <TextInput
             autoCapitalize="none"
             autoCorrect={false}
@@ -167,7 +167,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
               <ServerAvatar server={{ id: preview.serverId, name: preview.serverName, iconUrl: preview.serverIconUrl, ownerId: '' }} size={40} />
               <View style={styles.previewInfo}>
                 <Text style={styles.previewName}>{preview.serverName}</Text>
-                <Text style={styles.previewMeta}>Vas a ver sus canales y unirte a la conversacion.</Text>
+                <Text style={styles.previewMeta}>Vas a ver sus canales y unirte a la conversación.</Text>
               </View>
             </View>
           )}
@@ -196,7 +196,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
                 onPress={handlePreview}
                 style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               >
-                <Text style={styles.primaryButtonText}>{isLoading ? 'Buscando...' : 'Ver codigo'}</Text>
+                <Text style={styles.primaryButtonText}>{isLoading ? 'Buscando...' : 'Ver código'}</Text>
               </Pressable>
             )}
           </View>
@@ -233,7 +233,7 @@ export function HomeScreen() {
   }, [load]);
 
   const handleLogout = () => {
-    Alert.alert('Cerrar sesion', 'Se cierra en todas tus instancias', [
+    Alert.alert('Cerrar sesión', 'Se cierra en todas tus instancias', [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Salir', style: 'destructive', onPress: () => logout() },
     ]);
@@ -259,7 +259,7 @@ export function HomeScreen() {
           <Text style={styles.actionText}>+ Crear servidor</Text>
         </Pressable>
         <Pressable onPress={() => setIsJoinOpen(true)} style={styles.actionButton}>
-          <Text style={styles.actionText}>Unirse con codigo</Text>
+          <Text style={styles.actionText}>Unirse con código</Text>
         </Pressable>
       </View>
 
@@ -281,7 +281,7 @@ export function HomeScreen() {
             <Text style={styles.empty}>Cargando servidores...</Text>
           ) : error ? null : (
             <Text style={styles.empty}>
-              Todavia no estas en ningun servidor. Crea uno o unite con un codigo de invitacion.
+              Todavía no estás en ningún servidor. Crea uno o unite con un código de invitación.
             </Text>
           )
         }
