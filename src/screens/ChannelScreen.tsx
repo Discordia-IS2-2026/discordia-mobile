@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   FlatList,
   Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,8 +14,8 @@ import {
 
 import {
   activeMentionQuery,
-  applyMention,
-  applyRoleMention,
+  extractMentionedRoleIds,
+  extractMentionedUserIds,
   filterMentionCandidates,
   filterRoleCandidates,
   getUserErrorMessage,
@@ -42,6 +43,13 @@ import type {
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import {
+  emptyMentionDraft,
+  insertMentionIntoDraft,
+  serializeMentionDraft,
+  updateMentionDraft,
+} from '../mentionDraft';
+import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
@@ -85,14 +93,15 @@ function MessageRow({
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
   const content = message.content ?? '';
-  const mentionsMe =
-    'mentions' in message &&
-    mentionsUser(
-      content,
-      message.mentions,
-      'authorId' in message ? message.authorId : undefined,
-      currentUserId,
-    );
+  const authorId = 'authorId' in message ? message.authorId : undefined;
+  // Los mensajes pendientes todavía no traen la metadata validada por el backend:
+  // extraemos los tokens del contenido para renderizar los nombres ya en el envío
+  // optimista (en vez de mostrar el UUID crudo hasta que confirme el servidor).
+  const mentionIds = 'mentions' in message ? message.mentions : extractMentionedUserIds(content);
+  const mentionedRoleIds =
+    'mentionedRoles' in message ? message.mentionedRoles : extractMentionedRoleIds(content);
+  const mentionsEveryone = 'mentionsEveryone' in message ? message.mentionsEveryone : false;
+  const mentionsMe = mentionsUser(content, mentionIds, authorId, currentUserId);
   const failed = 'status' in message && message.status === 'failed';
 
   return (
@@ -114,48 +123,44 @@ function MessageRow({
             </Text>
           )}
         </View>
-        {'mentions' in message ? (
-          <Text style={[styles.content, mentionsMe && styles.contentMentioned]}>
-            {splitMessageContent(
-              content,
-              message.mentions,
-              'authorId' in message ? message.authorId : undefined,
-              message.mentionedRoles,
-              'mentionsEveryone' in message ? message.mentionsEveryone : false,
-            ).map((segment, index) => {
-              if (segment.type === 'mention') {
-                return (
-                  <Text
-                    key={`mention-${index}`}
-                    style={[
-                      styles.mention,
-                      segment.userId === currentUserId && styles.mentionOwn,
-                    ]}
-                  >
-                    @{mentionLabel(segment.userId, mentionedUsers)}
-                  </Text>
-                );
-              }
-              if (segment.type === 'role') {
-                return (
-                  <Text key={`role-${index}`} style={styles.mentionRole}>
-                    @{roleMentionLabel(segment.roleId, roleNames)}
-                  </Text>
-                );
-              }
-              if (segment.type === 'everyone') {
-                return (
-                  <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
-                    @everyone
-                  </Text>
-                );
-              }
-              return <Text key={`text-${index}`}>{segment.value}</Text>;
-            })}
-          </Text>
-        ) : (
-          <Text style={[styles.content, failed && styles.contentFailed]}>{content}</Text>
-        )}
+        <Text style={[styles.content, mentionsMe && styles.contentMentioned, failed && styles.contentFailed]}>
+          {splitMessageContent(
+            content,
+            mentionIds,
+            authorId,
+            mentionedRoleIds,
+            mentionsEveryone,
+          ).map((segment, index) => {
+            if (segment.type === 'mention') {
+              return (
+                <Text
+                  key={`mention-${index}`}
+                  style={[
+                    styles.mention,
+                    segment.userId === currentUserId && styles.mentionOwn,
+                  ]}
+                >
+                  @{mentionLabel(segment.userId, mentionedUsers)}
+                </Text>
+              );
+            }
+            if (segment.type === 'role') {
+              return (
+                <Text key={`role-${index}`} style={styles.mentionRole}>
+                  @{roleMentionLabel(segment.roleId, roleNames)}
+                </Text>
+              );
+            }
+            if (segment.type === 'everyone') {
+              return (
+                <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
+                  @everyone
+                </Text>
+              );
+            }
+            return <Text key={`text-${index}`}>{segment.value}</Text>;
+          })}
+        </Text>
         {failed && (
           <Pressable onPress={onRetry}>
             <Text style={styles.retry}>Reintentar envío</Text>
@@ -203,12 +208,19 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     loadOlder,
   } = useChannelRealtime(channel.id);
 
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
   const [cursor, setCursor] = useState(0);
-  const canSend = draft.trim().length > 0;
+  const inputRef = useRef<TextInput>(null);
+  const wireContent = serializeMentionDraft(draft).trim();
+  const canSend = wireContent.length > 0;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
-  const newestFirst = [...rows].reverse();
+  // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
+  // más nuevo, así que van primero (y en orden inverso al de envío).
+  const newestFirst: Message[] = [
+    ...pending.map((p) => ({ ...p } as unknown as Message)).reverse(),
+    ...messages.slice().reverse(),
+  ];
 
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
@@ -234,7 +246,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const roleNames: Record<string, string> = Object.fromEntries(
     roles.map((role) => [role.id, role.name]),
   );
-  const mention = activeMentionQuery(draft, cursor);
+  const mention = activeMentionQuery(draft.text, cursor);
   // Miembros y roles comparten el `@`: se muestran juntos (usuarios primero).
   const mentionMatches: MentionSuggestion[] = mention
     ? [
@@ -256,24 +268,23 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
   function insertMention(suggestion: MentionSuggestion) {
     if (!mention) return;
-    if (suggestion.kind === 'everyone') {
-      const token = '@everyone ';
-      setDraft(`${draft.slice(0, mention.start)}${token}${draft.slice(cursor)}`);
-      setCursor(mention.start + token.length);
-      return;
-    }
-    const { value, caret } =
-      suggestion.kind === 'user'
-        ? applyMention(draft, mention.start, cursor, suggestion.candidate)
-        : applyRoleMention(draft, mention.start, cursor, suggestion.candidate);
-    setDraft(value);
-    setCursor(caret);
+    const inserted = insertMentionIntoDraft(draft, mention.start, cursor, suggestion);
+    setDraft(inserted.draft);
+    setCursor(inserted.caret);
+    // El TextInput no es controlado por `selection`: movemos el caret nativo después
+    // de que se aplique el nuevo texto para dejarlo listo para seguir escribiendo.
+    requestAnimationFrame(() => {
+      inputRef.current?.setNativeProps({
+        selection: { start: inserted.caret, end: inserted.caret },
+      });
+    });
   }
 
   async function handleSend() {
-    const content = draft.trim();
+    const content = serializeMentionDraft(draft).trim();
     if (!content) return;
-    setDraft('');
+    setDraft(emptyMentionDraft());
+    setCursor(0);
     try {
       await send(content);
     } catch {
@@ -283,7 +294,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       style={styles.container}
     >
@@ -378,7 +389,11 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       />
 
       {mention && mentionMatches.length > 0 && (
-        <View style={styles.mentionList}>
+        <ScrollView
+          contentContainerStyle={styles.mentionList}
+          keyboardShouldPersistTaps="handled"
+          style={styles.mentionScroller}
+        >
           {mentionMatches.map((suggestion) => (
             <Pressable
               key={
@@ -397,7 +412,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
                   style={styles.mentionChipAvatar}
                 />
               ) : null}
-              <Text style={styles.mentionChipText}>
+              <Text numberOfLines={1} style={styles.mentionChipText}>
                 @{suggestion.kind === 'everyone' ? 'everyone' : suggestion.candidate.name}
               </Text>
               {suggestion.kind !== 'user' && (
@@ -407,19 +422,20 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               )}
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       )}
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
           maxLength={2000}
           multiline
-          onChangeText={setDraft}
+          onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
           onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
           placeholder={`Mandale un mensaje a #${channel.name}`}
           placeholderTextColor={colors.textMuted}
+          ref={inputRef}
           style={styles.input}
-          value={draft}
+          value={draft.text}
         />
         <Pressable
           disabled={!canSend}
@@ -620,20 +636,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  mentionList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
+  mentionScroller: {
+    maxHeight: 220,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.panelElevated,
+  },
+  mentionList: {
+    gap: spacing.xs,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   mentionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: spacing.sm,
     borderWidth: 1,
     borderColor: colors.borderStrong,
     borderRadius: radius.sm,
@@ -642,11 +659,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.input,
   },
   mentionChipAvatar: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   mentionChipText: {
+    flex: 1,
     color: colors.text,
     fontSize: 13,
     fontWeight: '600',

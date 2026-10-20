@@ -114,6 +114,7 @@ scripts/
 | `npm run ios` | `expo run:ios` |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run test:reordering` | Pruebas del orden, permisos, conflictos y persistencia (Node 24) |
+| `npm run test:mentions` | Pruebas del borrador de menciones del composer (texto visible vs. token de alambre) |
 | `npm run test:editor` | Pruebas del modo edición; usa Vitest del workspace Web |
 | `./scripts/build-apk.sh` | APK release universal |
 

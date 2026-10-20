@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import {
+  clearServerPermissionsCache,
   getUserErrorMessage,
   invitesApi,
   serversApi,
@@ -87,6 +88,9 @@ function SettingsModal({
     setPermissionsError(null);
     try {
       setPermissions(await serversApi.updateDefaultPermissions(server.id, nextPermissions));
+      // El autocompletado de canales usa la caché de `useServerPermissions`;
+      // invalidarla para que tome el cambio sin reiniciar la app.
+      clearServerPermissionsCache();
     } catch (caught) {
       setPermissions(previous);
       setPermissionsError(getUserErrorMessage(caught, 'No pudimos guardar el cambio.'));
