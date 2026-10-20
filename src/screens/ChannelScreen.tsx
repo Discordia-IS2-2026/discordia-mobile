@@ -105,6 +105,8 @@ function MessageRow({
               content,
               message.mentions,
               'authorId' in message ? message.authorId : undefined,
+              'mentionedRoles' in message ? message.mentionedRoles : undefined,
+              'mentionsEveryone' in message ? message.mentionsEveryone : undefined,
             ).map((segment, index) =>
               segment.type === 'mention' ? (
                 <Text
@@ -117,7 +119,13 @@ function MessageRow({
                   @{mentionLabel(segment.userId, mentionedUsers)}
                 </Text>
               ) : (
-                <Text key={`text-${index}`}>{segment.value}</Text>
+                <Text key={`text-${index}`}>
+                  {segment.type === 'text'
+                    ? segment.value
+                    : segment.type === 'role'
+                      ? `<@&${segment.roleId}>`
+                      : '@everyone'}
+                </Text>
               ),
             )}
           </Text>

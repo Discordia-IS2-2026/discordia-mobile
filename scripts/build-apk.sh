@@ -44,22 +44,36 @@ detect_lan_ip() {
 if [[ "${DISCORDIA_ENV:-}" == "prod" ]]; then
   # Backend desplegado: todo por HTTPS/WSS (el micrófono y los sockets seguros lo exigen).
   export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://discordia-api.duckdns.org}"
-  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-ws.duckdns.org}"
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-api.duckdns.org}"
   export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-https://discordia-notif.duckdns.org}"
-  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-wss://discordia-ws.duckdns.org/ws}"
+  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-wss://discordia-api.duckdns.org/ws}"
+  for variable in EXPO_PUBLIC_API_URL EXPO_PUBLIC_MESSAGING_URL EXPO_PUBLIC_NOTIFICATIONS_URL; do
+    [[ "${!variable}" == https://* ]] \
+      || fail "${variable}=${!variable}: prod requiere HTTPS. Corregí o eliminá la variable heredada de la terminal."
+  done
+  [[ "$EXPO_PUBLIC_RABBITMQ_WS_URL" == wss://* ]] \
+    || fail "EXPO_PUBLIC_RABBITMQ_WS_URL: prod requiere WSS. Corregí o eliminá la variable heredada de la terminal."
 else
   LAN_IP="$(detect_lan_ip)"
   export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
   export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
   export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
+  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-ws://${LAN_IP}:15674/ws}"
 fi
 
+export NODE_ENV=production
+info "Entorno: ${DISCORDIA_ENV:-local}"
 info "Backend horneado en el APK:"
 info "  api           ${EXPO_PUBLIC_API_URL}"
 info "  messaging     ${EXPO_PUBLIC_MESSAGING_URL}"
 info "  notifications ${EXPO_PUBLIC_NOTIFICATIONS_URL}"
 info "  rabbitmq ws   ${EXPO_PUBLIC_RABBITMQ_WS_URL:-ws://localhost:15674/ws (default)}"
 info "  (override con EXPO_PUBLIC_* si usás otra IP)"
+
+# Metro transpila sin validar tipos: un export faltante puede compilar y cerrar el APK.
+info "comprobando compatibilidad TypeScript de mobile y @discordia/core…"
+(cd "$ROOT_DIR" && npm run typecheck >"$LOG_DIR/typecheck.log" 2>&1) \
+  || { tail -40 "$LOG_DIR/typecheck.log"; fail "TypeScript falló; corregí los errores antes de generar el APK"; }
 
 # ----------------------------------------------------------- toolchain JDK ---
 TOOLCHAIN_MARK="$JDK_DIR/.ok"
@@ -122,12 +136,17 @@ info "generando proyecto nativo con expo prebuild -p android…"
   || { tail -40 "$LOG_DIR/prebuild.log"; fail "expo prebuild falló"; }
 
 # ----------------------------------------------------------- gradle build ---
-info "compilando assembleRelease (la primera vez baja gradle + deps, tarda)…"
-(cd "$ROOT_DIR/android" && ./gradlew assembleRelease --no-daemon -q >"$LOG_DIR/gradle.log" 2>&1) \
+info "regenerando JavaScript y compilando assembleRelease (la primera vez tarda)…"
+# Gradle no registra EXPO_PUBLIC_* ni el core compartido fuera de mobile como inputs.
+# --rerun afecta SOLO al bundle: evita reutilizar URLs/código de un build anterior
+# sin recompilar todas las dependencias nativas con --rerun-tasks.
+(cd "$ROOT_DIR/android" && ./gradlew :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease --no-daemon -q >"$LOG_DIR/gradle.log" 2>&1) \
   || { tail -60 "$LOG_DIR/gradle.log"; fail "gradle assembleRelease falló"; }
 
 APK="$ROOT_DIR/android/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$APK" ]] || fail "no se encontró el APK en $APK"
+node "$ROOT_DIR/scripts/verify-apk-backend.mjs" "$APK" \
+  || fail "el APK no contiene las URLs solicitadas; no se publica en dist"
 
 mkdir -p "$ROOT_DIR/dist"
 OUT="$ROOT_DIR/dist/discordia-universal.apk"

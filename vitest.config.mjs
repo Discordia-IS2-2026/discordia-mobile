@@ -14,7 +14,11 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['scripts/useServerOrder.test.ts', 'scripts/voice/*.test.ts*'],
+    include: [
+      'scripts/useServerOrder.test.ts',
+      'scripts/voice/*.test.ts*',
+      'scripts/channelScreen.test.tsx',
+    ],
     environment: 'jsdom',
     globals: true,
   },

@@ -85,6 +85,9 @@ apuntar a otro destino pasá las `EXPO_PUBLIC_*`:
 EXPO_PUBLIC_API_URL=http://192.168.1.10:3000 ./scripts/build-apk.sh
 ```
 
+Antes de compilar, el script ejecuta TypeScript para comprobar la compatibilidad
+con `@discordia/core`. Si faltan exports del paquete compartido, el build se detiene.
+
 ---
 
 ## Canales de voz
@@ -143,8 +146,17 @@ npx expo run:android          # o: npx expo run:ios
 ```
 
 Las `EXPO_PUBLIC_*` se hornean al compilar: si cambia un hostname hay que **recompilar**.
-La app depende de `@discordia/core` de `../discordia-web` (rama con la voz incluida: `dev`
-después del merge de `voice`).
+El script regenera el bundle JavaScript en cada build y verifica las URLs dentro del APK
+antes de copiarlo a `dist`. En modo `prod` rechaza URLs HTTP/WS heredadas de la terminal;
+eliminá esas variables con `unset` o reemplazalas por las URLs HTTPS/WSS desplegadas.
+Los defaults de chat REST y RabbitMQ apuntan al dominio de la API, según `discordia-infra/Caddyfile`.
+
+Si falla el registro en un APK release, `adb logcat -s ReactNativeJS` muestra `[register]`
+con la URL efectiva, el estado HTTP (si hubo respuesta) y el error, sin datos del formulario.
+
+La app depende de `@discordia/core` de `../discordia-web`, incluyendo sus funciones
+de voz, menciones y búsqueda. Al cambiar de rama en web, ejecutá `npm run typecheck`
+en mobile para comprobar que esa versión del core incluya las funciones necesarias.
 
 **Probar con 2 personas:** dos celulares (o un celular y la web) con usuarios distintos, ambos
 miembros del mismo servidor con un canal de voz. Uno entra; en el otro tiene que aparecer en

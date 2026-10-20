@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 
-import { AuthProvider, configureDiscordia, getUserErrorMessage, useAuth } from '@discordia/core';
+import {
+  AuthProvider,
+  configureDiscordia,
+  getUserErrorMessage,
+  UnreadProvider,
+  useAuth,
+} from '@discordia/core';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -75,14 +81,16 @@ function Screens() {
 // La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
 function Content() {
   return (
-    <VoiceProvider>
-      <View style={styles.root}>
-        <View style={styles.screen}>
-          <Screens />
+    <UnreadProvider>
+      <VoiceProvider>
+        <View style={styles.root}>
+          <View style={styles.screen}>
+            <Screens />
+          </View>
+          <VoiceBar />
         </View>
-        <VoiceBar />
-      </View>
-    </VoiceProvider>
+      </VoiceProvider>
+    </UnreadProvider>
   );
 }
 
