@@ -11,6 +11,9 @@ export type Route =
   | { name: 'server'; server: ServerSummary; key?: number }
   | { name: 'channel'; channel: Channel; server: ServerSummary }
   | { name: 'profile' }
+  | { name: 'direct-messages' }
+  | { name: 'direct-message'; conversationId: string; recipientId?: never }
+  | { name: 'direct-message'; recipientId: string; conversationId?: never }
   | { name: 'members'; server: ServerSummary }
   | { name: 'transfers'; serverId?: string; server?: ServerSummary };
 

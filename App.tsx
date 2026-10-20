@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
 import {
   AuthProvider,
@@ -11,6 +11,9 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { VoiceBar } from './src/components/voice/VoiceBar';
+import { DirectMessagesProvider } from './src/directMessages';
+import { DirectMessagesScreen } from './src/screens/DirectMessagesScreen';
+import { DirectMessageScreen } from './src/screens/DirectMessageScreen';
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
 import { createMobileStorage } from './src/storage';
@@ -42,36 +45,60 @@ function Screens() {
 
   useEffect(() => {
     if (!user) {
-      go({ name: 'login' });
+      go({ name: "login" });
     }
   }, [user, go]);
 
   if (!user) {
     switch (route.name) {
-      case 'register':
+      case "register":
         return <RegisterScreen />;
-      case 'forgot':
+      case "forgot":
         return <ForgotPasswordScreen />;
       default:
         return <LoginScreen />;
     }
   }
 
+  return (
+    <DirectMessagesProvider key={user.id}>
+      <AuthenticatedContent />
+    </DirectMessagesProvider>
+  );
+}
+
+function AuthenticatedContent() {
+  const { route } = useNav();
   switch (route.name) {
-    case 'register':
-    case 'forgot':
+    case "register":
+    case "forgot":
       return <LoginScreen />;
-    case 'profile':
+    case "profile":
       return <ProfileScreen />;
-    case 'members':
+    case "direct-messages":
+      return <DirectMessagesScreen />;
+    case "direct-message":
+      return (
+        <DirectMessageScreen
+          key={route.conversationId ?? route.recipientId}
+          conversationId={route.conversationId}
+          recipientId={route.recipientId}
+        />
+      );
+    case "members":
       return <MembersScreen server={route.server} />;
-    case 'transfers':
-      return <OwnershipTransfersScreen serverId={route.serverId} server={route.server} />;
-    case 'channel':
+    case "transfers":
+      return (
+        <OwnershipTransfersScreen
+          serverId={route.serverId}
+          server={route.server}
+        />
+      );
+    case "channel":
       return <ChannelScreen channel={route.channel} server={route.server} />;
-    case 'server':
+    case "server":
       return <ServerScreen key={route.key ?? 0} server={route.server} />;
-    case 'home':
+    case "home":
     default:
       return <HomeScreen />;
   }
@@ -116,7 +143,10 @@ function AppRoot() {
         configureDiscordia({ ...buildConfig(), storage });
         if (!cancelled) setReady(true);
       } catch (caught) {
-        if (!cancelled) setError(getUserErrorMessage(caught, 'No pudimos inicializar la app.'));
+        if (!cancelled)
+          setError(
+            getUserErrorMessage(caught, "No pudimos inicializar la app."),
+          );
       }
     }
 
@@ -152,8 +182,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   splash: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     gap: spacing.lg,
     backgroundColor: colors.background,
   },
@@ -164,7 +194,7 @@ const styles = StyleSheet.create({
   splashError: {
     color: colors.danger,
     fontSize: 14,
-    textAlign: 'center',
+    textAlign: "center",
     marginHorizontal: spacing.xl,
   },
 });

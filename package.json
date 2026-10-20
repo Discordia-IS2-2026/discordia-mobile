@@ -28,6 +28,7 @@
     "typecheck": "tsc --noEmit",
     "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
     "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs",
-    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs"
+    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs",
+    "test:direct-messages": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx"
   }
 }
