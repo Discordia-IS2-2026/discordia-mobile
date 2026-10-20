@@ -1,8 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -43,6 +46,7 @@ import type {
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { EmojiPicker } from '../components/EmojiPicker';
 import {
   emptyMentionDraft,
   insertMentionIntoDraft,
@@ -51,6 +55,7 @@ import {
 } from '../mentionDraft';
 import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
+import { quickSuggestions, rememberReaction, useRecentReactions } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 
 interface ChannelScreenProps {
@@ -72,6 +77,10 @@ function MessageRow({
   isPending,
   mentionedUsers,
   roleNames,
+  reactionDetail,
+  onLoadReactions,
+  onToggleReaction,
+  onOpenReactions,
   onRetry,
 }: {
   message: Message | PendingMessage;
@@ -81,9 +90,42 @@ function MessageRow({
   isPending: boolean;
   mentionedUsers: Record<string, PublicUser>;
   roleNames: Record<string, string>;
+  /** Desglose por emoji de las reacciones observadas para este mensaje. */
+  reactionDetail: Record<string, string[]> | undefined;
+  onLoadReactions: (messageId: string) => Promise<void>;
+  onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
+  onOpenReactions: (target: { messageId: string; authorName: string }) => void;
   onRetry: () => void;
 }) {
-  if ('deleted' in message && message.deleted) {
+  const messageId = 'messageId' in message ? message.messageId : null;
+  const isDeleted = 'deleted' in message && message.deleted;
+  const canReact = Boolean(messageId) && !isPending && !isDeleted;
+  const detailEntries = Object.entries(reactionDetail ?? {}).filter(
+    ([, users]) => users.length > 0,
+  );
+  // Si el backend dice que hay reacciones pero todavía no tenemos el desglose,
+  // las pedimos una sola vez (mismo criterio que la web).
+  const hasUnloadedReactions = Boolean(
+    messageId &&
+      'reactionsCount' in message &&
+      message.reactionsCount > 0 &&
+      detailEntries.length === 0,
+  );
+  const [reactionsError, setReactionsError] = useState<string | null>(null);
+  const requestedRef = useRef(false);
+
+  useEffect(() => {
+    if (!canReact || !hasUnloadedReactions || !messageId || requestedRef.current) return;
+    requestedRef.current = true;
+    setReactionsError(null);
+    onLoadReactions(messageId).catch((caught: unknown) => {
+      setReactionsError(
+        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
+      );
+    });
+  }, [canReact, hasUnloadedReactions, messageId, onLoadReactions]);
+
+  if (isDeleted) {
     return (
       <View style={styles.row}>
         <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
@@ -104,8 +146,28 @@ function MessageRow({
   const mentionsMe = mentionsUser(content, mentionIds, authorId, currentUserId);
   const failed = 'status' in message && message.status === 'failed';
 
+  const openReactions = () => {
+    if (!messageId) return;
+    onOpenReactions({ messageId, authorName });
+  };
+
+  const loadAgain = () => {
+    if (!messageId) return;
+    setReactionsError(null);
+    onLoadReactions(messageId).catch((caught: unknown) => {
+      setReactionsError(
+        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
+      );
+    });
+  };
+
   return (
-    <View style={[styles.row, mentionsMe && styles.rowMentioned]}>
+    <Pressable
+      accessibilityHint={canReact ? 'Mantené presionado para reaccionar' : undefined}
+      delayLongPress={350}
+      onLongPress={canReact ? openReactions : undefined}
+      style={[styles.row, mentionsMe && styles.rowMentioned]}
+    >
       <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
         <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
       </View>
@@ -161,13 +223,62 @@ function MessageRow({
             return <Text key={`text-${index}`}>{segment.value}</Text>;
           })}
         </Text>
+        {detailEntries.length > 0 && (
+          <View style={styles.reactionsRow}>
+            {detailEntries.map(([emoji, users]) => {
+              const mine = Boolean(currentUserId && users.includes(currentUserId));
+              return (
+                <Pressable
+                  accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${emoji}, ${users.length}`}
+                  accessibilityRole="button"
+                  key={emoji}
+                  onPress={() => {
+                    if (messageId) void onToggleReaction(messageId, emoji);
+                  }}
+                  style={({ pressed }) => [
+                    styles.reactionChip,
+                    mine && styles.reactionChipMine,
+                    pressed && styles.reactionChipPressed,
+                  ]}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  <Text style={[styles.reactionCount, mine && styles.reactionCountMine]}>
+                    {users.length}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {canReact && (
+              <Pressable
+                accessibilityLabel="Agregar reacción"
+                accessibilityRole="button"
+                onPress={openReactions}
+                style={({ pressed }) => [
+                  styles.reactionChip,
+                  styles.addReactionChip,
+                  pressed && styles.reactionChipPressed,
+                ]}
+              >
+                <Text style={styles.addReactionText}>＋</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {reactionsError && (
+          <View style={styles.reactionsErrorRow}>
+            <Text style={styles.reactionsErrorText}>{reactionsError}</Text>
+            <Pressable accessibilityRole="button" onPress={loadAgain}>
+              <Text style={styles.retry}>Reintentar</Text>
+            </Pressable>
+          </View>
+        )}
         {failed && (
           <Pressable onPress={onRetry}>
             <Text style={styles.retry}>Reintentar envío</Text>
           </Pressable>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -206,13 +317,59 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     retry,
     reload,
     loadOlder,
+    reactionDetails,
+    toggleReaction,
+    loadReactions,
   } = useChannelRealtime(channel.id);
 
   const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<TextInput>(null);
+  const [reactionTarget, setReactionTarget] = useState<{
+    messageId: string;
+    authorName: string;
+  } | null>(null);
+  const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
+  const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
   const canSend = wireContent.length > 0;
+
+  // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
+  useEffect(() => {
+    setReactionTarget(null);
+    setIsReactionPickerOpen(false);
+  }, [channel.id]);
+
+  const handleToggleReaction = async (messageId: string, emoji: string): Promise<boolean> => {
+    try {
+      await toggleReaction(messageId, emoji);
+      rememberReaction(emoji);
+      return true;
+    } catch (caught) {
+      Alert.alert(
+        'No se pudo reaccionar',
+        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+      return false;
+    }
+  };
+
+  const openReactions = (target: { messageId: string; authorName: string }) => {
+    Keyboard.dismiss();
+    setReactionTarget(target);
+    setIsReactionPickerOpen(false);
+  };
+
+  const closeReactions = () => {
+    setIsReactionPickerOpen(false);
+    setReactionTarget(null);
+  };
+
+  const selectReaction = async (emoji: string) => {
+    if (!reactionTarget) return;
+    const ok = await handleToggleReaction(reactionTarget.messageId, emoji);
+    if (ok) closeReactions();
+  };
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
   // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
@@ -379,9 +536,15 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               isPending={Boolean(pendingItem)}
               mentionedUsers={profiles}
               message={resolved}
+              onLoadReactions={loadReactions}
+              onOpenReactions={openReactions}
               onRetry={() => {
                 if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
               }}
+              onToggleReaction={handleToggleReaction}
+              reactionDetail={
+                'messageId' in resolved ? reactionDetails[resolved.messageId] : undefined
+              }
               roleNames={roleNames}
             />
           );
@@ -424,6 +587,71 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           ))}
         </ScrollView>
       )}
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeReactions}
+        statusBarTranslucent
+        transparent
+        visible={Boolean(reactionTarget) && !isReactionPickerOpen}
+      >
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            accessibilityLabel="Cerrar reacciones"
+            onPress={closeReactions}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.reactionSheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <Text style={styles.sheetTitle}>Reaccionar</Text>
+            <Text numberOfLines={1} style={styles.sheetSubtitle}>
+              a {reactionTarget?.authorName ?? 'este mensaje'}
+            </Text>
+
+            <View style={styles.quickReactions}>
+              {quickSuggestions(recentReactions).map((emoji) => (
+                <Pressable
+                  accessibilityLabel={`Reaccionar con ${emoji}`}
+                  accessibilityRole="button"
+                  key={emoji}
+                  onPress={() => void selectReaction(emoji)}
+                  style={({ pressed }) => [
+                    styles.quickReactionButton,
+                    pressed && styles.quickReactionButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsReactionPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.moreReactionsButton,
+                pressed && styles.quickReactionButtonPressed,
+              ]}
+            >
+              <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={closeReactions}
+              style={styles.sheetCancel}
+            >
+              <Text style={styles.sheetCancelText}>Cancelar</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <EmojiPicker
+        onClose={closeReactions}
+        onSelect={(emoji) => void selectReaction(emoji)}
+        recentEmojis={recentReactions}
+        visible={isReactionPickerOpen && Boolean(reactionTarget)}
+      />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
@@ -598,6 +826,130 @@ const styles = StyleSheet.create({
   },
   contentMentioned: {
     color: colors.textStrong,
+  },
+  reactionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  reactionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 12,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    backgroundColor: colors.panelElevated,
+  },
+  reactionChipMine: {
+    borderColor: colors.accent,
+    backgroundColor: 'rgba(98, 102, 232, 0.18)',
+  },
+  reactionChipPressed: {
+    opacity: 0.7,
+  },
+  reactionEmoji: {
+    fontSize: 15,
+  },
+  reactionCount: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  reactionCountMine: {
+    color: colors.textStrong,
+  },
+  addReactionChip: {
+    minWidth: 30,
+    justifyContent: 'center',
+  },
+  addReactionText: {
+    color: colors.textMuted,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  reactionsErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  reactionsErrorText: {
+    flexShrink: 1,
+    color: '#f08d91',
+    fontSize: 11,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  reactionSheet: {
+    width: '100%',
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.borderStrong,
+    padding: spacing.lg,
+    backgroundColor: colors.panel,
+  },
+  sheetTitle: {
+    color: colors.textStrong,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sheetSubtitle: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  quickReactions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  quickReactionButton: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.panelElevated,
+  },
+  quickReactionButtonPressed: {
+    opacity: 0.7,
+  },
+  quickReactionEmoji: {
+    fontSize: 26,
+  },
+  moreReactionsButton: {
+    marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  moreReactionsText: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  sheetCancel: {
+    marginTop: spacing.xs,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  sheetCancelText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
   },
   mention: {
     color: '#c7c9ff',
