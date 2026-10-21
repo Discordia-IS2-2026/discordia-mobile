@@ -36,16 +36,30 @@ detect_lan_ip() {
   printf '%s' "$ip"
 }
 
-LAN_IP="$(detect_lan_ip)"
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
-export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
-export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
+if [[ "${USE_LAN:-0}" == "1" ]]; then
+  LAN_IP="$(detect_lan_ip)"
+  DEFAULT_API="http://${LAN_IP}:3000"
+  DEFAULT_MESSAGING="http://${LAN_IP}:4030"
+  DEFAULT_NOTIFICATIONS="http://${LAN_IP}:4040"
+  DEFAULT_MEDIA="http://${LAN_IP}:8001"
+else
+  DEFAULT_API="https://discordia-api.duckdns.org"
+  DEFAULT_MESSAGING="https://discordia-ws.duckdns.org"
+  DEFAULT_NOTIFICATIONS="https://discordia-notif.duckdns.org"
+  DEFAULT_MEDIA="https://discordia-media.duckdns.org"
+fi
+
+export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$DEFAULT_API}"
+export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-$DEFAULT_MESSAGING}"
+export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-$DEFAULT_NOTIFICATIONS}"
+export EXPO_PUBLIC_MEDIA_URL="${EXPO_PUBLIC_MEDIA_URL:-$DEFAULT_MEDIA}"
 
 info "Backend horneado en el APK:"
 info "  api           ${EXPO_PUBLIC_API_URL}"
 info "  messaging     ${EXPO_PUBLIC_MESSAGING_URL}"
 info "  notifications ${EXPO_PUBLIC_NOTIFICATIONS_URL}"
-info "  (override con EXPO_PUBLIC_* si usás otra IP)"
+info "  media         ${EXPO_PUBLIC_MEDIA_URL}"
+info "  (override con EXPO_PUBLIC_* o USE_LAN=1 para red local)"
 
 # ----------------------------------------------------------- toolchain JDK ---
 TOOLCHAIN_MARK="$JDK_DIR/.ok"
