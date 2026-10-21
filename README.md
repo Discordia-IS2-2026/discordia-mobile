@@ -35,7 +35,7 @@ docker compose up -d --build
 
 Variables (ver `.env.example`; Expo carga `.env`): `EXPO_PUBLIC_API_URL` (gateway),
 `EXPO_PUBLIC_MESSAGING_URL` (socket de mensajería, directo a messaging),
-`EXPO_PUBLIC_NOTIFICATIONS_SOCKET_URL` (socket de no leídos; por defecto la misma
+`EXPO_PUBLIC_NOTIFICATIONS_URL` (socket de no leídos; por defecto la misma
 base que la API, porque pasa por el gateway) y `EXPO_PUBLIC_RABBITMQ_WS_URL`.
 
 ### 3. Metro

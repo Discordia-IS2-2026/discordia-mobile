@@ -12,7 +12,8 @@ const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 const settings = {
   apiUrl,
   messagingUrl: process.env.EXPO_PUBLIC_MESSAGING_URL ?? 'http://localhost:4030',
-  notificationsUrl: process.env.EXPO_PUBLIC_NOTIFICATIONS_URL ?? 'http://localhost:4040',
+  // Socket de no leídos: por defecto pasa por el gateway (misma base que la API).
+  notificationsUrl: process.env.EXPO_PUBLIC_NOTIFICATIONS_URL ?? apiUrl,
 };
 
 export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
@@ -23,7 +24,7 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     socketOptions: { transports: ['websocket'] },
     // Socket directo al servicio de messaging (sin pasar por el gateway).
     messagingSocketUrl: settings.messagingUrl,
-    // Socket directo al servicio de notificaciones (path /notifications/socket.io).
+    // Socket de notificaciones (path /notifications/socket.io): gateway o servicio.
     notificationsSocketUrl: settings.notificationsUrl,
     // Presencia de voz (Socket.IO, path /voice-socket): va por el GATEWAY, que autentica el
     // upgrade y lo rutea a discordia-voice. (En la web el proxy de Vite hace lo mismo.)
