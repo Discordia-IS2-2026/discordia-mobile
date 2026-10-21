@@ -23,6 +23,8 @@ import {
 import type { InvitePreview, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MentionBadge } from '../components/MentionBadge';
+import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
@@ -216,7 +218,27 @@ export function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
-  const { unreadServerIds, markAllRead } = useUnread();
+  const {
+    unreadServerIds,
+    serverMentionCount,
+    totalMentionCount,
+    totalDirectUnreadCount,
+    markAllRead,
+  } = useUnread();
+  // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
+  const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
+  const notificationCount = totalMentionCount + totalDirectUnreadCount;
+  const notificationsLabel = [
+    'Notificaciones',
+    totalMentionCount > 0 && mentionCountLabel(totalMentionCount),
+    totalDirectUnreadCount > 0 && unreadMessagesLabel(totalDirectUnreadCount),
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const directsLabel =
+    totalDirectUnreadCount > 0
+      ? `Mensajes directos, ${unreadMessagesLabel(totalDirectUnreadCount)}`
+      : 'Mensajes directos';
   const [isMarkingAll, setIsMarkingAll] = useState(false);
 
   const load = useCallback(async () => {
@@ -243,7 +265,7 @@ export function HomeScreen() {
     try {
       await markAllRead();
     } catch (caught) {
-      Alert.alert('Error', getUserErrorMessage(caught, 'No pudimos marcar todo como leido.'));
+      Alert.alert('Error', getUserErrorMessage(caught, 'No pudimos marcar todo como leído.'));
     } finally {
       setIsMarkingAll(false);
     }
@@ -260,6 +282,19 @@ export function HomeScreen() {
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Text style={styles.headerTitle}>Discordia</Text>
+        <Pressable
+          accessibilityLabel={notificationsLabel}
+          accessibilityRole="button"
+          onPress={() => go({ name: 'notifications' })}
+          style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
+        >
+          <Text style={styles.bellIcon}>🔔</Text>
+          <MentionBadge
+            count={notificationCount}
+            label={(count) => (count === 1 ? '1 notificación' : `${count} notificaciones`)}
+            style={styles.bellBadge}
+          />
+        </Pressable>
         <Pressable onPress={() => go({ name: 'profile' })} style={styles.userChip}>
           <Text style={styles.userChipBadge}>{(user?.name ?? '?').slice(0, 1).toUpperCase()}</Text>
           <Text numberOfLines={1} style={styles.userChipName}>
@@ -271,8 +306,9 @@ export function HomeScreen() {
         </Pressable>
       </View>
 
-      <Pressable accessibilityRole="button" onPress={() => go({ name: 'direct-messages' })} style={[styles.actionButton, { flex: 0, marginHorizontal: spacing.lg, marginTop: spacing.md }]}>
+      <Pressable accessibilityLabel={directsLabel} accessibilityRole="button" onPress={() => go({ name: 'direct-messages' })} style={[styles.actionButton, styles.directsButton]}>
         <Text style={styles.actionText}>✉ Mensajes directos</Text>
+        <MentionBadge count={totalDirectUnreadCount} label={unreadMessagesLabel} />
       </Pressable>
       <View style={styles.actions}>
         <Pressable onPress={() => setIsCreateOpen(true)} style={styles.actionButton}>
@@ -283,14 +319,14 @@ export function HomeScreen() {
         </Pressable>
       </View>
 
-      {unreadServerIds.size > 0 && (
+      {hasUnread && (
         <Pressable
           accessibilityRole="button"
           disabled={isMarkingAll}
           onPress={handleMarkAllRead}
           style={({ pressed }) => [styles.markAllButton, pressed && styles.pressed]}
         >
-          <Text style={styles.actionText}>Marcar todo como leido</Text>
+          <Text style={styles.actionText}>Marcar todo como leído</Text>
         </Pressable>
       )}
 
@@ -320,13 +356,26 @@ export function HomeScreen() {
         renderItem={({ item }) => {
           const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
           const unread = unreadServerIds.has(item.id);
+          const mentions = serverMentionCount(item.id);
+          const label = [
+            item.name,
+            meta,
+            unread && 'tiene mensajes sin leer',
+            mentions > 0 && mentionCountLabel(mentions),
+          ]
+            .filter(Boolean)
+            .join(', ');
           return (
             <Pressable
-              accessibilityLabel={unread ? `${item.name}, ${meta}, tiene mensajes sin leer` : undefined}
+              accessibilityLabel={unread || mentions > 0 ? label : undefined}
               onPress={() => go({ name: 'server', server: item, key: Date.now() })}
               style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
             >
-              <ServerAvatar server={item} />
+              {/* Como el rail de la web: el badge en la esquina del avatar; el punto a la derecha. */}
+              <View style={styles.avatarWrap}>
+                <ServerAvatar server={item} />
+                <MentionBadge count={mentions} style={styles.serverMentionBadge} />
+              </View>
               <View style={styles.serverInfo}>
                 <Text style={[styles.serverName, unread && styles.serverNameUnread]}>{item.name}</Text>
                 <Text style={styles.serverMeta}>{meta}</Text>
@@ -417,6 +466,32 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.panel,
   },
+  directsButton: {
+    flex: 0,
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginHorizontal: spacing.lg,
+    marginTop: spacing.md,
+  },
+  bell: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  bellIcon: {
+    fontSize: 18,
+  },
+  // Como el de los servidores: sobresale de la esquina, con borde del color del header.
+  bellBadge: {
+    position: 'absolute',
+    right: -6,
+    top: -6,
+    borderWidth: 2,
+    borderColor: colors.panel,
+  },
   actionText: {
     color: colors.textMuted,
     fontSize: 13,
@@ -456,6 +531,17 @@ const styles = StyleSheet.create({
   },
   pressed: {
     backgroundColor: colors.panelElevated,
+  },
+  avatarWrap: {
+    position: 'relative',
+  },
+  // Sobresale del avatar, con un borde del color de la tarjeta para separarlo.
+  serverMentionBadge: {
+    position: 'absolute',
+    right: -6,
+    bottom: -6,
+    borderWidth: 2,
+    borderColor: colors.panel,
   },
   avatar: {
     width: 48,

@@ -3,6 +3,9 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import type { Channel, ServerSummary } from '@discordia/core';
 import type { PropsWithChildren } from 'react';
 
+/** Pestañas del centro de notificaciones. */
+export type NotificationsTab = 'unread' | 'history';
+
 export type Route =
   | { name: 'login' }
   | { name: 'register' }
@@ -10,6 +13,9 @@ export type Route =
   | { name: 'home' }
   | { name: 'server'; server: ServerSummary; key?: number }
   | { name: 'channel'; channel: Channel; server: ServerSummary }
+  /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
+  | { name: 'channel-link'; serverId: string; channelId: string; back?: Route }
+  | { name: 'notifications'; tab?: NotificationsTab }
   | { name: 'message-search'; server: ServerSummary }
   | { name: 'profile' }
   | { name: 'direct-messages' }
