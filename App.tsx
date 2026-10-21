@@ -18,12 +18,14 @@ import { NavigationProvider, useNav } from './src/navigation';
 import { createMobileStorage } from './src/storage';
 import { colors, spacing } from './src/theme';
 import { VoiceProvider } from './src/voice/VoiceProvider';
+import { ChannelLinkScreen } from './src/screens/ChannelLinkScreen';
 import { ChannelScreen } from './src/screens/ChannelScreen';
 import { MessageSearchScreen } from './src/screens/MessageSearchScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MembersScreen } from './src/screens/MembersScreen';
+import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -97,6 +99,17 @@ function AuthenticatedContent() {
       );
     case "channel":
       return <ChannelScreen channel={route.channel} server={route.server} />;
+    case "channel-link":
+      return (
+        <ChannelLinkScreen
+          key={`${route.serverId}:${route.channelId}`}
+          serverId={route.serverId}
+          channelId={route.channelId}
+          back={route.back}
+        />
+      );
+    case "notifications":
+      return <NotificationsScreen initialTab={route.tab} />;
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":

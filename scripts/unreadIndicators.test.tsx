@@ -1,0 +1,358 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  AuthContext,
+  UnreadContext,
+  UnreadProvider,
+  configureDiscordia,
+  createMemoryStorage,
+  useUnread,
+} from '@discordia/core';
+import type {
+  AuthContextValue,
+  Channel,
+  NotificationsSocket,
+  ReadStatesResponse,
+  ServerSummary,
+  UnreadContextValue,
+} from '@discordia/core';
+
+import { setAppState } from './nativeTestHost';
+import { MentionBadge } from '../src/components/MentionBadge';
+import { formatMentionCount, mentionCountLabel } from '../src/mentionCount';
+import { NavigationProvider } from '../src/navigation';
+import { ChannelScreen } from '../src/screens/ChannelScreen';
+import { HomeScreen } from '../src/screens/HomeScreen';
+import { ServerScreen } from '../src/screens/ServerScreen';
+
+vi.mock('react-native', () => import('./nativeTestHost'));
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+// ServerScreen entra a canales de voz: sin llamada activa alcanza para estos tests.
+vi.mock('../src/voice/useVoice', () => ({
+  useVoice: () => ({
+    status: 'idle',
+    activeChannel: null,
+    isMuted: false,
+    liveMuted: {},
+    speaking: {},
+    error: null,
+    micError: null,
+    join: vi.fn(),
+    leave: vi.fn(),
+    toggleMute: vi.fn(),
+    dismissError: vi.fn(),
+  }),
+}));
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  listChannels: vi.fn(),
+  listCategories: vi.fn(),
+  lastMessageId: 'm1' as string | null,
+}));
+// Core real (UnreadContext, UnreadProvider, reducer); solo red y sockets falsos.
+vi.mock('@discordia/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@discordia/core')>();
+  return {
+    ...actual,
+    serversApi: { ...actual.serversApi, list: mocks.list, listChannels: mocks.listChannels, listCategories: mocks.listCategories },
+    useServerOrderRealtime: () => undefined,
+    useUserProfiles: () => ({}),
+    useVoicePresence: () => ({ presence: {} }),
+    useMentionNotifications: () => ({ mentions: [], dismissAll: vi.fn() }),
+    useServerMembers: () => ({ members: [] }),
+    useServerRoles: () => ({ roles: [] }),
+    useServerPermissions: () => ({ permissions: null }),
+    useChannelRealtime: () => ({
+      messages: [],
+      pending: [],
+      isLoading: false,
+      error: null,
+      isLoadingOlder: false,
+      olderError: null,
+      hasMore: false,
+      isConnected: true,
+      connectionError: null,
+      send: vi.fn(),
+      retry: vi.fn(),
+      reload: vi.fn(),
+      loadOlder: vi.fn(),
+      lastMessageId: mocks.lastMessageId,
+    }),
+  };
+});
+
+const auth: AuthContextValue = {
+  user: { id: 'me', name: 'Ana', email: 'ana@test.local', role: 'user', created_at: '2026-01-01T00:00:00.000Z' },
+  accessToken: 'token',
+  isAuthenticated: true,
+  login: vi.fn(),
+  logout: vi.fn(),
+  updateUser: vi.fn(),
+};
+
+const servers: ServerSummary[] = [
+  { id: 's1', name: 'Alpha', iconUrl: null, ownerId: 'other' },
+  { id: 's2', name: 'Beta', iconUrl: null, ownerId: 'other' },
+  { id: 's3', name: 'Gamma', iconUrl: null, ownerId: 'other' },
+];
+const channel = (id: string, name: string, type: 'TEXT' | 'VOICE' = 'TEXT', position = 0): Channel => ({
+  id,
+  serverId: 's1',
+  name,
+  type,
+  topic: null,
+  categoryId: null,
+  position,
+  createdAt: '2026-01-01T00:00:00.000Z',
+});
+const channels = [
+  channel('c1', 'general', 'TEXT', 0),
+  channel('c2', 'random', 'TEXT', 1),
+  channel('c3', 'charla', 'VOICE', 2),
+  channel('c4', 'tranquilo', 'TEXT', 3),
+];
+
+function unreadValue(overrides: Partial<UnreadContextValue> = {}): UnreadContextValue {
+  return {
+    isChannelUnread: () => false,
+    unreadServerIds: new Set(),
+    unreadByServer: [],
+    channelMentionCount: () => 0,
+    serverMentionCount: () => 0,
+    totalMentionCount: 0,
+    directUnreadCount: () => 0,
+    totalDirectUnreadCount: 0,
+    unreadDirects: [],
+    markChannelRead: vi.fn(),
+    markDirectRead: vi.fn(),
+    markAllRead: vi.fn(async () => undefined),
+    setActiveChannel: vi.fn(),
+    setActiveConversation: vi.fn(),
+    ...overrides,
+  };
+}
+
+const providers = (children: ReactNode, unread?: UnreadContextValue) => (
+  <AuthContext.Provider value={auth}>
+    <NavigationProvider>
+      {unread ? <UnreadContext.Provider value={unread}>{children}</UnreadContext.Provider> : children}
+    </NavigationProvider>
+  </AuthContext.Provider>
+);
+
+beforeEach(() => {
+  // El provider real de core lee la sesión del storage configurado.
+  configureDiscordia({
+    apiUrl: 'https://example.test',
+    messagingUrl: 'https://example.test',
+    storage: createMemoryStorage(),
+  });
+  mocks.list.mockResolvedValue(servers);
+  mocks.listChannels.mockResolvedValue(channels);
+  mocks.listCategories.mockResolvedValue([]);
+  mocks.lastMessageId = 'm1';
+  setAppState('active');
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('MentionBadge', () => {
+  it('is hidden at 0 and shows the count in red with a singular or plural label', () => {
+    const { rerender } = render(<MentionBadge count={0} />);
+    expect(screen.queryByRole('img')).toBeNull();
+
+    rerender(<MentionBadge count={1} />);
+    expect(screen.getByRole('img', { name: '1 mención' })).toHaveTextContent('1');
+
+    rerender(<MentionBadge count={7} />);
+    expect(screen.getByRole('img', { name: '7 menciones' })).toHaveTextContent('7');
+  });
+
+  it('caps at 99+ keeping the real number in the label', () => {
+    render(<MentionBadge count={120} />);
+    expect(screen.getByRole('img', { name: '120 menciones' })).toHaveTextContent('99+');
+    expect(formatMentionCount(99)).toBe('99');
+    expect(formatMentionCount(100)).toBe('99+');
+    expect(mentionCountLabel(2)).toBe('2 menciones');
+  });
+});
+
+describe('HomeScreen (servers)', () => {
+  const mentions: Record<string, number> = { s1: 0, s2: 3, s3: 0 };
+  const renderHome = (unread: UnreadContextValue) => render(providers(<HomeScreen />, unread));
+
+  it('31 CA2 + CA3: dot alone for activity, dot + red badge with mentions, nothing when read', async () => {
+    renderHome(
+      unreadValue({
+        unreadServerIds: new Set(['s1', 's2']),
+        serverMentionCount: (serverId) => mentions[serverId] ?? 0,
+      }),
+    );
+
+    const alpha = await screen.findByRole('button', { name: 'Alpha, Servidor, tiene mensajes sin leer' });
+    expect(within(alpha).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
+    expect(within(alpha).queryByRole('img', { name: /menci/ })).toBeNull();
+
+    const beta = screen.getByRole('button', { name: 'Beta, Servidor, tiene mensajes sin leer, 3 menciones' });
+    expect(within(beta).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
+    expect(within(beta).getByRole('img', { name: '3 menciones' })).toHaveTextContent('3');
+
+    // Leído y sin menciones: ni punto ni badge (y sin label extra).
+    const gamma = screen.getByRole('button', { name: /Gamma/ });
+    expect(gamma).not.toHaveAttribute('aria-label');
+    expect(within(gamma).queryByRole('img')).toBeNull();
+  });
+
+  it('32 CA2: "Marcar todo como leído" only with something unread, and it calls the ack-all', async () => {
+    const markAllRead = vi.fn(async () => undefined);
+    renderHome(unreadValue({ unreadServerIds: new Set(['s1']), markAllRead }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar todo como leído' }));
+
+    await waitFor(() => expect(markAllRead).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    renderHome(unreadValue());
+    await screen.findByText('Alpha');
+    expect(screen.queryByRole('button', { name: 'Marcar todo como leído' })).toBeNull();
+  });
+});
+
+describe('ServerScreen (channels)', () => {
+  const renderServer = (unread?: UnreadContextValue) =>
+    render(providers(<ServerScreen server={servers[0]!} />, unread));
+
+  it('31 CA1 + CA3: unread mark per channel, red badge only on text channels with mentions', async () => {
+    const unread = new Set(['c1', 'c2', 'c3']);
+    const mentions: Record<string, number> = { c1: 2, c3: 5 };
+    renderServer(
+      unreadValue({
+        isChannelUnread: (id) => unread.has(id),
+        channelMentionCount: (id) => mentions[id] ?? 0,
+      }),
+    );
+
+    // Las filas llevan el símbolo del canal en el nombre ("# general", "🔊 charla").
+    const general = await screen.findByRole('button', {
+      name: '# general, tiene mensajes sin leer, 2 menciones',
+    });
+    expect(within(general).getByRole('img', { name: '2 menciones' })).toHaveTextContent('2');
+    expect(within(general).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
+
+    const random = screen.getByRole('button', { name: '# random, tiene mensajes sin leer' });
+    expect(within(random).queryByRole('img', { name: /menci/ })).toBeNull();
+
+    // Voz: nunca badge de menciones (aunque el conteo no sea 0).
+    const voice = screen.getByRole('button', { name: '🔊 charla, tiene mensajes sin leer' });
+    expect(within(voice).queryByRole('img', { name: /menci/ })).toBeNull();
+
+    // Leído y sin menciones: ni marca ni badge (y sin label extra).
+    const quiet = screen.getByRole('button', { name: /tranquilo/ });
+    expect(quiet).not.toHaveAttribute('aria-label');
+    expect(within(quiet).queryByRole('img')).toBeNull();
+  });
+
+  it('hides the badge of the open channel, with the real core provider', async () => {
+    const snapshot: ReadStatesResponse = {
+      servers: [
+        {
+          serverId: 's1',
+          channels: [
+            { channelId: 'c1', lastMessageId: 'm9', lastMessageAt: '2026-10-19T12:00:00.000Z', mentionCount: 2 },
+          ],
+        },
+      ],
+      directs: [],
+    };
+    const api = {
+      list: vi.fn(async () => snapshot),
+      ack: vi.fn(async () => undefined),
+      ackAll: vi.fn(async () => undefined),
+      ackDirect: vi.fn(async () => undefined),
+    };
+    const handlers = new Map<string, (payload?: unknown) => void>();
+    const socket = {
+      active: true,
+      on: (event: string, handler: (payload?: unknown) => void) => handlers.set(event, handler),
+      off: () => socket,
+      connect: () => socket,
+      disconnect: () => socket,
+    };
+    let openChannel: (id: string | null) => void = () => undefined;
+    function ActiveChannelProbe() {
+      const { setActiveChannel } = useUnread();
+      openChannel = setActiveChannel;
+      return null;
+    }
+
+    render(
+      providers(
+        <UnreadProvider api={api} createSocket={() => socket as unknown as NotificationsSocket} isVisible={() => true}>
+          <ActiveChannelProbe />
+          <ServerScreen server={servers[0]!} />
+        </UnreadProvider>,
+      ),
+    );
+    act(() => handlers.get('connect')?.());
+
+    expect(await screen.findByRole('img', { name: '2 menciones' })).toBeInTheDocument();
+
+    // El canal queda abierto (como lo registra ChannelScreen): sin badge.
+    act(() => openChannel('c1'));
+    expect(screen.queryByRole('img', { name: '2 menciones' })).toBeNull();
+
+    act(() => openChannel(null));
+    expect(screen.getByRole('img', { name: '2 menciones' })).toBeInTheDocument();
+  });
+});
+
+describe('ChannelScreen (32 CA1)', () => {
+  const renderChannel = (unread: UnreadContextValue) =>
+    render(providers(<ChannelScreen channel={channels[0]!} server={servers[0]!} />, unread));
+
+  it('registers the open channel and acks its last message after the debounce', () => {
+    vi.useFakeTimers();
+    const unread = unreadValue();
+    const { unmount } = renderChannel(unread);
+
+    expect(unread.setActiveChannel).toHaveBeenCalledWith('c1');
+    expect(unread.markChannelRead).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(500));
+    expect(unread.markChannelRead).toHaveBeenCalledWith('c1', 'm1');
+
+    unmount();
+    expect(unread.setActiveChannel).toHaveBeenLastCalledWith(null);
+  });
+
+  it('does not ack while the app is in the background, and does when it comes back', () => {
+    vi.useFakeTimers();
+    setAppState('background');
+    const unread = unreadValue();
+    renderChannel(unread);
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(unread.markChannelRead).not.toHaveBeenCalled();
+
+    act(() => setAppState('active'));
+    act(() => vi.advanceTimersByTime(500));
+    expect(unread.markChannelRead).toHaveBeenCalledWith('c1', 'm1');
+  });
+
+  it('does not ack an empty channel', () => {
+    vi.useFakeTimers();
+    mocks.lastMessageId = null;
+    const unread = unreadValue();
+    renderChannel(unread);
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(unread.markChannelRead).not.toHaveBeenCalled();
+  });
+});

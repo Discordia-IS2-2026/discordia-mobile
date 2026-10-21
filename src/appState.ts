@@ -15,3 +15,9 @@ export function useAppActive(): boolean {
 
   return active;
 }
+
+/**
+ * Espera antes de marcar leído (canal o DM), para no mandar un ack por cada
+ * mensaje de una ráfaga. Mismo valor que ACK_DEBOUNCE_MS de la web.
+ */
+export const ACK_DEBOUNCE_MS = 500;

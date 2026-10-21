@@ -10,12 +10,14 @@
     "@livekit/react-native-expo-plugin": "^1.1.0",
     "@livekit/react-native-webrtc": "^150.1.0",
     "@react-native-async-storage/async-storage": "~2.2.0",
+    "@stomp/stompjs": "^7.5.0",
     "expo": "~57.0.25",
     "expo-status-bar": "~57.0.1",
     "livekit-client": "^2.23.0",
     "react": "19.2.3",
     "react-native": "0.86.3",
-    "react-native-safe-area-context": "~5.7.0"
+    "react-native-safe-area-context": "~5.7.0",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
@@ -29,7 +31,7 @@
     "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
     "test:mentions": "node --experimental-strip-types --test scripts/mentionDraft.test.mjs",
     "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
-    "test:editor": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs",
+    "test:editor": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs",
     "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs",
     "test:direct-messages": "npm run test --workspace discordia-web -- --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx"
   }

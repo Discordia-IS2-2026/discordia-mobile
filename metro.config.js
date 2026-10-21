@@ -23,8 +23,16 @@ config.resolver.nodeModulesPaths = [
   path.resolve(monorepoRoot, 'discordia-web/node_modules'),
 ];
 
+// Paquetes que tienen que existir UNA sola vez en el bundle (estado global o
+// contexto de React). Core solo importa react (y react/jsx-runtime por el JSX);
+// react-native va por las dudas: si alguna vez lo importa, también tiene que ser
+// el de mobile. Incluye los subpaths (react/jsx-runtime, react-native/Libraries/...).
 const SINGLETONS = ['react', 'react-native'];
 const projectOrigin = path.join(projectRoot, 'index.ts');
+const projectNodeModules = path.join(projectRoot, 'node_modules') + path.sep;
+
+const isSingleton = (moduleName) =>
+  SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
 
 // FIX crash al abrir en el celular (Hermes):
 // `disableHierarchicalLookup` hace que Metro ignore los node_modules ANIDADOS de cada paquete.
@@ -36,6 +44,24 @@ const projectOrigin = path.join(projectRoot, 'index.ts');
 // carpeta del paquete que lo pide (como haría Node), así toma la versión correcta.
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const resolve = defaultResolveRequest ?? context.resolveRequest;
+
+  // Los singletons se resuelven como si los importara index.ts de mobile, venga
+  // de donde venga el import (core, una dependencia, mobile): la búsqueda
+  // jerárquica encuentra primero discordia-mobile/node_modules, exista o no
+  // discordia-web/node_modules. Si igual quedara afuera (mobile sin instalar),
+  // falla el bundle en vez de meter una segunda copia en silencio.
+  if (isSingleton(moduleName)) {
+    const resolution = resolve({ ...context, originModulePath: projectOrigin }, moduleName, platform);
+    if (resolution.type === 'sourceFile' && !resolution.filePath.startsWith(projectNodeModules)) {
+      throw new Error(
+        `${moduleName} se resolvió fuera de discordia-mobile/node_modules (${resolution.filePath}). ` +
+          'Corré npm install en discordia-mobile.',
+      );
+    }
+    return resolution;
+  }
+
   if (
     moduleName === 'webidl-conversions' &&
     context.originModulePath.includes(`${path.sep}whatwg-url-without-unicode${path.sep}`)
@@ -49,7 +75,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       // si no está anidada, cae al resolver normal
     }
   }
-  return (defaultResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+  return resolve(context, moduleName, platform);
 };
 
 module.exports = config;

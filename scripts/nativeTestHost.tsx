@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 // rendered in jsdom. Native layout and gestures still need a device check.
 interface NativeProps {
   children?: ReactNode;
+  accessible?: boolean;
   accessibilityLabel?: string;
   accessibilityRole?: string;
   onPress?: () => void;
@@ -11,31 +12,41 @@ interface NativeProps {
   disabled?: boolean;
   [key: string]: unknown;
 }
+/** Un View `accessible` con label y sin rol es un elemento con nombre propio (badge, punto). */
 export function View({
   children,
+  accessible,
   accessibilityLabel,
   accessibilityRole,
 }: NativeProps) {
+  const role =
+    accessibilityRole ?? (accessible && accessibilityLabel ? "img" : undefined);
   return (
-    <div aria-label={accessibilityLabel} role={accessibilityRole}>
+    <div aria-label={accessibilityLabel} role={role}>
       {children}
     </div>
   );
 }
 export const KeyboardAvoidingView = View;
+export const ScrollView = View;
 export function Text({ children, accessibilityRole }: NativeProps) {
   return <span role={accessibilityRole}>{children}</span>;
 }
+/** Un botón; con accessibilityRole="tab", una pestaña (con su aria-selected). */
 export function Pressable({
   children,
   accessibilityLabel,
+  accessibilityRole,
+  accessibilityState,
   disabled,
   onPress,
   onLongPress,
-}: NativeProps) {
+}: NativeProps & { accessibilityState?: { selected?: boolean } }) {
+  const isTab = accessibilityRole === "tab";
   return (
     <div
-      role="button"
+      role={isTab ? "tab" : "button"}
+      aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : 0}
@@ -47,7 +58,9 @@ export function Pressable({
         if (!disabled) onLongPress?.();
       }}
     >
-      {children}
+      {typeof children === "function"
+        ? (children as (state: { pressed: boolean }) => ReactNode)({ pressed: false })
+        : children}
     </div>
   );
 }
@@ -77,6 +90,28 @@ export function TextInput({
     />
   );
 }
+export function Switch({
+  accessibilityLabel,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  accessibilityLabel?: string;
+  value?: boolean;
+  disabled?: boolean;
+  onValueChange?: (value: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      aria-label={accessibilityLabel}
+      checked={Boolean(value)}
+      disabled={disabled}
+      onChange={() => onValueChange?.(!value)}
+    />
+  );
+}
 export function Modal({
   children,
   visible,
@@ -90,9 +125,9 @@ export function FlatList<T>({
   ListEmptyComponent,
   ListFooterComponent,
 }: {
-  data: T[];
+  data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
-  keyExtractor: (item: T, index: number) => string;
+  keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
 }) {
@@ -100,7 +135,7 @@ export function FlatList<T>({
     <div>
       {data.length
         ? data.map((item, index) => (
-            <div key={keyExtractor(item, index)}>
+            <div key={keyExtractor?.(item, index) ?? index}>
               {renderItem({ item, index })}
             </div>
           ))
@@ -109,8 +144,8 @@ export function FlatList<T>({
     </div>
   );
 }
-export function Image({ source }: { source: { uri: string } }) {
-  return <img src={source.uri} alt="" />;
+export function Image({ source }: { source?: { uri?: string } }) {
+  return source?.uri ? <img src={source.uri} alt="" /> : null;
 }
 export function ActivityIndicator() {
   return <div role="progressbar" />;
@@ -118,8 +153,56 @@ export function ActivityIndicator() {
 export function RefreshControl() {
   return null;
 }
-export const Platform = { OS: "android" };
+export const Platform = {
+  OS: "android",
+  select: <T,>(options: { android?: T; default?: T }) =>
+    options.android ?? options.default,
+};
 export const StyleSheet = {
   create: <T,>(styles: T) => styles,
+  flatten: (style: unknown) => style,
   absoluteFill: {},
 };
+
+// Pantalla fija de un teléfono típico (dp): alcanza para los cálculos de layout.
+const WINDOW = { width: 390, height: 844, scale: 3, fontScale: 1 };
+export function useWindowDimensions() {
+  return WINDOW;
+}
+export const Dimensions = {
+  get: (_dimension: "window" | "screen") => WINDOW,
+  addEventListener: () => ({ remove: () => undefined }),
+};
+export const PixelRatio = {
+  get: () => WINDOW.scale,
+  getFontScale: () => WINDOW.fontScale,
+  roundToNearestPixel: (size: number) =>
+    Math.round(size * WINDOW.scale) / WINDOW.scale,
+};
+
+type AppStateStatus = "active" | "background" | "inactive";
+const appStateListeners = new Set<(state: AppStateStatus) => void>();
+/** AppState controlable: los tests pasan la app a segundo plano y de vuelta. */
+export const AppState = {
+  currentState: "active" as AppStateStatus,
+  addEventListener: (
+    _event: "change",
+    listener: (state: AppStateStatus) => void,
+  ) => {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  },
+};
+export function setAppState(state: AppStateStatus): void {
+  AppState.currentState = state;
+  appStateListeners.forEach((listener) => listener(state));
+}
+
+export const Alert = { alert: () => undefined };
+export const Share = { share: async () => ({ action: "dismissedAction" }) };
+export const Keyboard = { dismiss: () => undefined };
+export const BackHandler = {
+  addEventListener: () => ({ remove: () => undefined }),
+};
+export const AccessibilityInfo = { announceForAccessibility: () => undefined };
+export const PanResponder = { create: () => ({ panHandlers: {} }) };

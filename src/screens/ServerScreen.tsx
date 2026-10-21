@@ -30,6 +30,8 @@ import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 import { DragOrderList } from '../components/DragOrderList';
 import { VoiceChannelsPanel } from '../components/voice/VoiceChannelsPanel';
+import { MentionBadge } from '../components/MentionBadge';
+import { mentionCountLabel } from '../mentionCount';
 import { accessibleOrderDestination, canReorder, orderBlockEnd, reorderRows } from '../reordering';
 import { useServerOrder } from '../useServerOrder';
 import { useVoice } from '../voice/useVoice';
@@ -604,7 +606,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
-  const { isChannelUnread } = useUnread();
+  const { isChannelUnread, channelMentionCount } = useUnread();
 
   const confirmLeave = () => {
     Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
@@ -721,6 +723,14 @@ export function ServerScreen({ server }: ServerScreenProps) {
           go({ name: 'channel', channel: item.channel, server });
         }}
         isUnread={(item) => item.kind === 'channel' && isChannelUnread(item.channel.id)}
+        trailing={(item) => {
+          // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
+          if (item.kind !== 'channel' || item.channel.type === 'VOICE') return null;
+          const mentions = channelMentionCount(item.channel.id);
+          return mentions > 0
+            ? { element: <MentionBadge count={mentions} />, label: mentionCountLabel(mentions) }
+            : null;
+        }}
         onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
         bottomInset={insets.bottom + spacing.lg}
       />

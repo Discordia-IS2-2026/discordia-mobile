@@ -28,6 +28,8 @@ interface DirectMessagesValue {
   error: string | null;
   load: (cursor?: string) => Promise<void>;
   realtime: DirectMessagesRealtime;
+  /** La app está en primer plano: el chat solo marca leído así (sin otro listener de AppState). */
+  isAppActive: boolean;
 }
 
 const DirectMessagesContext = createContext<DirectMessagesValue | null>(null);
@@ -41,6 +43,7 @@ export function DirectMessagesProvider({ children }: PropsWithChildren) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumeVersion, setResumeVersion] = useState(0);
+  const [isAppActive, setIsAppActive] = useState(() => AppState.currentState === "active");
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async (cursor?: string) => {
@@ -109,6 +112,7 @@ export function DirectMessagesProvider({ children }: PropsWithChildren) {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active" && previous !== "active")
         setResumeVersion((version) => version + 1);
+      setIsAppActive(state === "active");
       previous = state;
     });
     return () => subscription.remove();
@@ -124,6 +128,7 @@ export function DirectMessagesProvider({ children }: PropsWithChildren) {
         error,
         load,
         realtime: { ...socket, syncVersion },
+        isAppActive,
       }}
     >
       {children}

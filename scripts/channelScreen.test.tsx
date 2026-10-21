@@ -40,6 +40,9 @@ vi.mock('@discordia/core', async (importOriginal) => ({
     retry: vi.fn(),
     reload: vi.fn(),
     loadOlder: vi.fn(),
+    reactionDetails: {},
+    toggleReaction: vi.fn(),
+    loadReactions: vi.fn(),
   }),
 }));
 
@@ -49,6 +52,7 @@ vi.mock('react-native', async () => {
   return {
     View: container,
     KeyboardAvoidingView: container,
+    ScrollView: container,
     Text: ({ children }: { children?: React.ReactNode }) => h('span', null, children),
     Image: ({ source }: { source: { uri: string } }) => h('img', { src: source.uri, alt: '' }),
     Pressable: ({
@@ -95,6 +99,9 @@ vi.mock('react-native', async () => {
           ? data.map((item, index) => h('div', { key: index }, renderItem({ item, index })))
           : ListEmptyComponent,
       ),
+    Modal: ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
+      visible ? h('div', { role: 'dialog' }, children) : null,
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
     Platform: { OS: 'android' },
     AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
     StyleSheet: { create: (styles: unknown) => styles },
@@ -203,7 +210,7 @@ describe('ChannelScreen con el core compartido', () => {
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '@bru' } });
     fireEvent.click(await screen.findByRole('button', { name: '@Bruno' }));
-    expect(input).toHaveValue(`<@${OTHER}> `);
+    expect(input).toHaveValue('@Bruno ');
     fireEvent.click(screen.getByRole('button', { name: '➤' }));
     await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`));
   });

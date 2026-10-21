@@ -47,7 +47,7 @@ import type {
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAppActive } from '../appState';
+import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { EmojiPicker } from '../components/EmojiPicker';
 import {
   emptyMentionDraft,
@@ -59,9 +59,6 @@ import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
 import { quickSuggestions, rememberReaction, useRecentReactions } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
-
-/** Espera antes de marcar leído, para no mandar un ack por cada mensaje de una ráfaga. */
-const ACK_DEBOUNCE_MS = 500;
 
 interface ChannelScreenProps {
   channel: Channel;
