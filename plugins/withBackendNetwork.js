@@ -6,6 +6,9 @@ module.exports = function withBackendNetwork(config) {
     const urls = [
       process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000',
       process.env.EXPO_PUBLIC_MESSAGING_URL || 'http://localhost:4030',
+      process.env.EXPO_PUBLIC_NOTIFICATIONS_SOCKET_URL ||
+        process.env.EXPO_PUBLIC_API_URL ||
+        'http://localhost:3000',
     ];
     const application = next.modResults.manifest.application[0];
     application.$['android:usesCleartextTraffic'] = String(

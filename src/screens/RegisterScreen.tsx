@@ -48,16 +48,18 @@ export function RegisterScreen() {
       login(session);
       go({ name: 'home' });
     } catch (caught) {
-      if (__DEV__) {
-        console.error('[register]', {
-          apiUrl: buildConfig().apiUrl,
-          error: caught instanceof Error ? `${caught.name}: ${caught.message}` : 'Error desconocido',
-        });
-      }
+      // También en release: permitir diagnosticar el APK con adb logcat.
+      // No registrar los datos del formulario, tokens ni el cuerpo de la respuesta.
+      console.error('[register]', {
+        apiUrl: buildConfig().apiUrl,
+        status: caught instanceof ApiError ? caught.status : undefined,
+        error: caught instanceof Error ? `${caught.name}: ${caught.message}` : 'Error desconocido',
+      });
       setError(
         caught instanceof ApiError
           ? caught.message
-          : caught instanceof Error && /network request failed|failed to fetch/i.test(caught.message)
+          : caught instanceof Error &&
+              /network request failed|failed to fetch/i.test(caught.message)
             ? 'No pudimos conectar con el servidor. Revisa la conexion y la URL de la API.'
             : 'No pudimos crear la cuenta.',
       );

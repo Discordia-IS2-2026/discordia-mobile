@@ -1,12 +1,16 @@
 import type { DiscordiaConfig } from '@discordia/core';
 
 /**
- * URLs de los servicios. En desarrollo físico (Expo Go en el celular) `localhost`
- * apunta al dispositivo, no a la máquina: definí EXPO_PUBLIC_API_URL etc. con la IP
- * de tu máquina en la red local. En el emulador Android `localhost` funciona.
+ * URLs de los servicios, horneadas al bundlear (variables EXPO_PUBLIC_*, ver
+ * .env.example). La app corre como development build: en el dispositivo
+ * `localhost` es el propio dispositivo, no tu máquina. En el emulador Android usá
+ * `10.0.2.2` (o `adb reverse` del puerto y `localhost`); en un celular físico, la
+ * IP de tu máquina en la red local.
  */
+const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+
 const settings = {
-  apiUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000',
+  apiUrl,
   messagingUrl: process.env.EXPO_PUBLIC_MESSAGING_URL ?? 'http://localhost:4030',
   notificationsUrl: process.env.EXPO_PUBLIC_NOTIFICATIONS_URL ?? 'http://localhost:4040',
 };
@@ -21,6 +25,9 @@ export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
     messagingSocketUrl: settings.messagingUrl,
     // Socket directo al servicio de notificaciones (path /notifications/socket.io).
     notificationsSocketUrl: settings.notificationsUrl,
+    // Presencia de voz (Socket.IO, path /voice-socket): va por el GATEWAY, que autentica el
+    // upgrade y lo rutea a discordia-voice. (En la web el proxy de Vite hace lo mismo.)
+    voiceSocketUrl: settings.apiUrl,
     rabbitmqWsUrl: process.env.EXPO_PUBLIC_RABBITMQ_WS_URL ?? 'ws://localhost:15674/ws',
     rabbitmqOptions: { forceBinaryWSFrames: true, appendMissingNULLonIncoming: true },
   };

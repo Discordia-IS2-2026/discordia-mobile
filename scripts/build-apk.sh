@@ -8,13 +8,17 @@
 #   3. Compila `assembleRelease` y deja el APK en dist/discordia-universal.apk.
 #
 # URLs del backend se hornean en el APK con EXPO_PUBLIC_*:
-#   EXPO_PUBLIC_API_URL, EXPO_PUBLIC_MESSAGING_URL, EXPO_PUBLIC_NOTIFICATIONS_URL
-# Si no se pasan, se detecta la IP LAN de la máquina (para que funcione en el
-# celular físico sin configuración). Para emulador, pasá 10.0.2.2 / localhost.
+#   EXPO_PUBLIC_API_URL, EXPO_PUBLIC_MESSAGING_URL, EXPO_PUBLIC_NOTIFICATIONS_URL,
+#   EXPO_PUBLIC_MEDIA_URL, EXPO_PUBLIC_RABBITMQ_WS_URL.
+# Por defecto apunta al backend desplegado (EC2 + DuckDNS, HTTPS/WSS; necesario
+# para la voz). Para red local, usá DISCORDIA_ENV=local o USE_LAN=1 y se detecta
+# la IP LAN de la máquina (para emulador, pasá 10.0.2.2 / localhost).
 #
 # Uso:
 #   ./scripts/build-apk.sh
+#   DISCORDIA_ENV=local ./scripts/build-apk.sh
 #   EXPO_PUBLIC_API_URL=http://192.168.1.10:3000 ./scripts/build-apk.sh
+#   DISCORDIA_ENV=prod ./scripts/build-apk.sh
 #
 set -euo pipefail
 
@@ -36,30 +40,42 @@ detect_lan_ip() {
   printf '%s' "$ip"
 }
 
-if [[ "${USE_LAN:-0}" == "1" ]]; then
-  LAN_IP="$(detect_lan_ip)"
-  DEFAULT_API="http://${LAN_IP}:3000"
-  DEFAULT_MESSAGING="http://${LAN_IP}:4030"
-  DEFAULT_NOTIFICATIONS="http://${LAN_IP}:4040"
-  DEFAULT_MEDIA="http://${LAN_IP}:8001"
+if [[ "${DISCORDIA_ENV:-prod}" == "prod" && "${USE_LAN:-0}" != "1" ]]; then
+  # Backend desplegado: todo por HTTPS/WSS (el micrófono y los sockets seguros lo exigen).
+  export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://discordia-api.duckdns.org}"
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-ws.duckdns.org}"
+  export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-https://discordia-notif.duckdns.org}"
+  export EXPO_PUBLIC_MEDIA_URL="${EXPO_PUBLIC_MEDIA_URL:-https://discordia-media.duckdns.org}"
+  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-wss://discordia-api.duckdns.org/ws}"
+  for variable in EXPO_PUBLIC_API_URL EXPO_PUBLIC_MESSAGING_URL EXPO_PUBLIC_NOTIFICATIONS_URL EXPO_PUBLIC_MEDIA_URL; do
+    [[ "${!variable}" == https://* ]] \
+      || fail "${variable}=${!variable}: prod requiere HTTPS. Corregí o eliminá la variable heredada de la terminal."
+  done
+  [[ "$EXPO_PUBLIC_RABBITMQ_WS_URL" == wss://* ]] \
+    || fail "EXPO_PUBLIC_RABBITMQ_WS_URL: prod requiere WSS. Corregí o eliminá la variable heredada de la terminal."
 else
-  DEFAULT_API="https://discordia-api.duckdns.org"
-  DEFAULT_MESSAGING="https://discordia-ws.duckdns.org"
-  DEFAULT_NOTIFICATIONS="https://discordia-notif.duckdns.org"
-  DEFAULT_MEDIA="https://discordia-media.duckdns.org"
+  LAN_IP="$(detect_lan_ip)"
+  export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-http://${LAN_IP}:3000}"
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-http://${LAN_IP}:4030}"
+  export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-http://${LAN_IP}:4040}"
+  export EXPO_PUBLIC_MEDIA_URL="${EXPO_PUBLIC_MEDIA_URL:-http://${LAN_IP}:8001}"
+  export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-ws://${LAN_IP}:15674/ws}"
 fi
 
-export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$DEFAULT_API}"
-export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-$DEFAULT_MESSAGING}"
-export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-$DEFAULT_NOTIFICATIONS}"
-export EXPO_PUBLIC_MEDIA_URL="${EXPO_PUBLIC_MEDIA_URL:-$DEFAULT_MEDIA}"
-
+export NODE_ENV=production
+info "Entorno: ${DISCORDIA_ENV:-prod}"
 info "Backend horneado en el APK:"
 info "  api           ${EXPO_PUBLIC_API_URL}"
 info "  messaging     ${EXPO_PUBLIC_MESSAGING_URL}"
 info "  notifications ${EXPO_PUBLIC_NOTIFICATIONS_URL}"
 info "  media         ${EXPO_PUBLIC_MEDIA_URL}"
-info "  (override con EXPO_PUBLIC_* o USE_LAN=1 para red local)"
+info "  rabbitmq ws   ${EXPO_PUBLIC_RABBITMQ_WS_URL}"
+info "  (override con EXPO_PUBLIC_*; DISCORDIA_ENV=local o USE_LAN=1 para red local)"
+
+# Metro transpila sin validar tipos: un export faltante puede compilar y cerrar el APK.
+info "comprobando compatibilidad TypeScript de mobile y @discordia/core…"
+(cd "$ROOT_DIR" && npm run typecheck >"$LOG_DIR/typecheck.log" 2>&1) \
+  || { tail -40 "$LOG_DIR/typecheck.log"; fail "TypeScript falló; corregí los errores antes de generar el APK"; }
 
 # ----------------------------------------------------------- toolchain JDK ---
 TOOLCHAIN_MARK="$JDK_DIR/.ok"
@@ -122,12 +138,17 @@ info "generando proyecto nativo con expo prebuild -p android…"
   || { tail -40 "$LOG_DIR/prebuild.log"; fail "expo prebuild falló"; }
 
 # ----------------------------------------------------------- gradle build ---
-info "compilando assembleRelease (la primera vez baja gradle + deps, tarda)…"
-(cd "$ROOT_DIR/android" && ./gradlew assembleRelease --no-daemon -q >"$LOG_DIR/gradle.log" 2>&1) \
+info "regenerando JavaScript y compilando assembleRelease (la primera vez tarda)…"
+# Gradle no registra EXPO_PUBLIC_* ni el core compartido fuera de mobile como inputs.
+# --rerun afecta SOLO al bundle: evita reutilizar URLs/código de un build anterior
+# sin recompilar todas las dependencias nativas con --rerun-tasks.
+(cd "$ROOT_DIR/android" && ./gradlew :app:createBundleReleaseJsAndAssets --rerun :app:assembleRelease --no-daemon -q >"$LOG_DIR/gradle.log" 2>&1) \
   || { tail -60 "$LOG_DIR/gradle.log"; fail "gradle assembleRelease falló"; }
 
 APK="$ROOT_DIR/android/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$APK" ]] || fail "no se encontró el APK en $APK"
+node "$ROOT_DIR/scripts/verify-apk-backend.mjs" "$APK" \
+  || fail "el APK no contiene las URLs solicitadas; no se publica en dist"
 
 mkdir -p "$ROOT_DIR/dist"
 OUT="$ROOT_DIR/dist/discordia-universal.apk"

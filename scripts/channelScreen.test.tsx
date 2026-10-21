@@ -1,0 +1,229 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Core from '@discordia/core';
+import {
+  AuthProvider,
+  clearServerMembersCache,
+  clearServerRolesCache,
+  clearServerPermissionsCache,
+  clearUserProfilesCache,
+  configureDiscordia,
+  createMemoryStorage,
+  serversApi,
+  storeSession,
+  usersApi,
+} from '@discordia/core';
+import { NavigationProvider } from '../src/navigation';
+import { ChannelScreen } from '../src/screens/ChannelScreen';
+
+const conversation = vi.hoisted(() => ({
+  messages: [] as Core.Message[],
+  send: vi.fn(async () => undefined),
+}));
+
+vi.mock('@discordia/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof Core>()),
+  // Las funciones de menciones se importan del core real: este test reproduce
+  // el cierre si una integración vuelve a omitir sus exports.
+  useChannelRealtime: () => ({
+    messages: conversation.messages,
+    pending: [],
+    isLoading: false,
+    error: null,
+    isLoadingOlder: false,
+    olderError: null,
+    hasMore: false,
+    isConnected: true,
+    connectionError: null,
+    send: conversation.send,
+    retry: vi.fn(),
+    reload: vi.fn(),
+    loadOlder: vi.fn(),
+  }),
+}));
+
+vi.mock('react-native', async () => {
+  const { createElement: h } = await import('react');
+  const container = ({ children }: { children?: React.ReactNode }) => h('div', null, children);
+  return {
+    View: container,
+    KeyboardAvoidingView: container,
+    Text: ({ children }: { children?: React.ReactNode }) => h('span', null, children),
+    Image: ({ source }: { source: { uri: string } }) => h('img', { src: source.uri, alt: '' }),
+    Pressable: ({
+      children,
+      onPress,
+      disabled,
+    }: {
+      children?: React.ReactNode;
+      onPress?: () => void;
+      disabled?: boolean;
+    }) => h('button', { type: 'button', onClick: onPress, disabled }, children),
+    TextInput: ({
+      value,
+      placeholder,
+      onChangeText,
+      onSelectionChange,
+    }: {
+      value: string;
+      placeholder: string;
+      onChangeText: (value: string) => void;
+      onSelectionChange: (event: { nativeEvent: { selection: { start: number } } }) => void;
+    }) =>
+      h('textarea', {
+        value,
+        placeholder,
+        onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+          onChangeText(event.target.value);
+          onSelectionChange({ nativeEvent: { selection: { start: event.target.value.length } } });
+        },
+      }),
+    FlatList: ({
+      data,
+      renderItem,
+      ListEmptyComponent,
+    }: {
+      data: unknown[];
+      renderItem: (row: { item: unknown; index: number }) => React.ReactNode;
+      ListEmptyComponent: React.ReactNode;
+    }) =>
+      h(
+        'div',
+        null,
+        data.length
+          ? data.map((item, index) => h('div', { key: index }, renderItem({ item, index })))
+          : ListEmptyComponent,
+      ),
+    Platform: { OS: 'android' },
+    AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
+    StyleSheet: { create: (styles: unknown) => styles },
+  };
+});
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+
+const ME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const server = { id: 'server', name: 'Servidor', ownerId: ME, iconUrl: null };
+const channel = {
+  id: 'channel',
+  serverId: server.id,
+  name: 'general',
+  type: 'TEXT' as const,
+  categoryId: null,
+  position: 0,
+  topic: null,
+  createdAt: '2026-10-20T00:00:00Z',
+};
+
+beforeEach(() => {
+  configureDiscordia({
+    apiUrl: 'https://example.test',
+    messagingUrl: 'https://example.test',
+    storage: createMemoryStorage(),
+  });
+  clearUserProfilesCache();
+  clearServerMembersCache();
+  clearServerRolesCache();
+  clearServerPermissionsCache();
+  conversation.messages = [];
+  storeSession({
+    user: { id: ME, name: 'Ana', email: 'ana@example.test', role: 'user', created_at: '' },
+    access_token: 'test-token',
+    refresh_token: 'test-refresh',
+    expires_in: 3600,
+  });
+  vi.spyOn(serversApi, 'listMembers').mockResolvedValue({
+    data: [{ userId: OTHER, membershipId: 'member', joinedAt: '' }],
+    nextCursor: null,
+  });
+  vi.spyOn(usersApi, 'getByIds').mockResolvedValue([
+    { id: OTHER, name: 'Bruno', avatar_url: null },
+  ]);
+  vi.spyOn(serversApi, 'listRoles').mockResolvedValue({
+    data: [{ id: OTHER, name: 'Equipo', serverId: server.id, permissions: [], position: 1, createdAt: '', updatedAt: '' }],
+  });
+  vi.spyOn(serversApi, 'getDefaultPermissions').mockResolvedValue({
+    serverId: server.id, permissions: [], canManage: true,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  conversation.send.mockClear();
+  clearUserProfilesCache();
+  clearServerMembersCache();
+});
+
+const openChannel = () =>
+  render(
+    <AuthProvider>
+      <NavigationProvider>
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>,
+  );
+
+describe('ChannelScreen con el core compartido', () => {
+  it('conserva el texto de roles y @everyone al usar el core actualizado', async () => {
+    conversation.messages = [
+      {
+        messageId: 'message-role',
+        channelId: channel.id,
+        authorId: OTHER,
+        content: `Hola <@&${OTHER}> @everyone`,
+        mentions: [],
+        mentionedRoles: [OTHER],
+        mentionsEveryone: true,
+        edited: false,
+        deleted: false,
+        createdAt: '2026-10-20T00:00:00Z',
+        reactionsCount: 0,
+      },
+    ];
+    openChannel();
+    expect(await screen.findByText('@Equipo')).toBeVisible();
+    expect(screen.getByText(/@everyone/)).toBeVisible();
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+  });
+
+  it('abre un canal de texto sin invocar funciones inexistentes', async () => {
+    openChannel();
+    expect(screen.getByPlaceholderText('Mandale un mensaje a #general')).toBeVisible();
+    await waitFor(() => expect(serversApi.listMembers).toHaveBeenCalledWith(server.id, undefined));
+  });
+
+  it('autocompleta una mención real y envía el token del usuario seleccionado', async () => {
+    openChannel();
+    const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+    fireEvent.change(input, { target: { value: '@bru' } });
+    fireEvent.click(await screen.findByRole('button', { name: '@Bruno' }));
+    expect(input).toHaveValue(`<@${OTHER}> `);
+    fireEvent.click(screen.getByRole('button', { name: '➤' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`));
+  });
+
+  it('muestra el nombre en las menciones de los mensajes recibidos', async () => {
+    conversation.messages = [
+      {
+        messageId: 'message',
+        channelId: channel.id,
+        authorId: OTHER,
+        content: `Hola <@${OTHER}>`,
+        mentions: [OTHER],
+        edited: false,
+        deleted: false,
+        createdAt: '2026-10-20T00:00:00Z',
+        reactionsCount: 0,
+      },
+    ];
+    openChannel();
+    expect(await screen.findByText('@Bruno')).toBeVisible();
+    expect(screen.queryByText(`<@${OTHER}>`)).not.toBeInTheDocument();
+  });
+});

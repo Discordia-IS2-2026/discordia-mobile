@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -20,6 +20,8 @@ import {
   serversApi,
   useAuth,
   useServerOrderRealtime,
+  useVoicePresence,
+  useUnread,
 } from '@discordia/core';
 import type { Category, Channel, DefaultPermissions, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,8 +29,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 import { DragOrderList } from '../components/DragOrderList';
+import { VoiceChannelsPanel } from '../components/voice/VoiceChannelsPanel';
 import { accessibleOrderDestination, canReorder, orderBlockEnd, reorderRows } from '../reordering';
 import { useServerOrder } from '../useServerOrder';
+import { useVoice } from '../voice/useVoice';
+import { decorateVoiceRows } from '../voice/voiceLogic';
 
 interface ServerScreenProps {
   server: ServerSummary;
@@ -514,6 +519,12 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const [channelType, setChannelType] = useState<'TEXT' | 'VOICE' | null>(null);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [ownerId, setOwnerId] = useState(server.ownerId);
+  const voice = useVoice();
+
+  // Presencia de los canales de voz de ESTE servidor (SCRUM-24): snapshot + deltas por socket.
+  const voiceChannels = useMemo(() => channels.filter((channel) => channel.type === 'VOICE'), [channels]);
+  const voiceChannelIds = useMemo(() => voiceChannels.map((channel) => channel.id), [voiceChannels]);
+  const { presence: voicePresence } = useVoicePresence(voiceChannelIds);
 
   const reloadChannels = useCallback(async () => {
     setIsLoading(true);
@@ -593,6 +604,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { isChannelUnread } = useUnread();
 
   const confirmLeave = () => {
     Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
@@ -631,6 +643,17 @@ export function ServerScreen({ server }: ServerScreenProps) {
           <Text style={styles.headerActionText}>Ajustes</Text>
         </Pressable>
       </View>
+
+      {!order.editing && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Buscar mensajes en este servidor"
+          onPress={() => go({ name: 'message-search', server })}
+          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
+        >
+          <Text style={styles.actionText}>Buscar mensajes</Text>
+        </Pressable>
+      )}
 
       {isOwner && !order.editing && (
         <Pressable accessibilityRole="button" disabled={isLoading || Boolean(error)}
@@ -682,12 +705,22 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {channels.length === 0 && categories.length === 0 && !order.editing && (
         <Text style={styles.empty}>{isLoading ? 'Cargando canales...' : 'Este servidor no tiene canales todavia.'}</Text>
       )}
-      <DragOrderList items={order.items} editable={order.editing && isOwner} disabled={order.saving}
+      {!order.editing && <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />}
+      <DragOrderList items={order.editing ? order.items : decorateVoiceRows(order.items, voicePresence)} editable={order.editing && isOwner} disabled={order.saving}
         reorder={reorderRows} blockEnd={orderBlockEnd} accessibleDestination={accessibleOrderDestination}
         onChange={order.change} onDragging={order.setDragging}
         onItemPress={(item) => {
-          if (!order.editing && item.kind === 'channel') go({ name: 'channel', channel: item.channel, server });
+          if (order.editing || item.kind !== 'channel') return;
+          // Canal de voz: tocar = unirse a la llamada (SCRUM-21). El texto abre el chat.
+          if (item.channel.type === 'VOICE') {
+            if (voice.status !== 'connecting') {
+              void voice.join({ id: item.channel.id, name: item.channel.name, serverId: item.channel.serverId });
+            }
+            return;
+          }
+          go({ name: 'channel', channel: item.channel, server });
         }}
+        isUnread={(item) => item.kind === 'channel' && isChannelUnread(item.channel.id)}
         onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
         bottomInset={insets.bottom + spacing.lg}
       />
