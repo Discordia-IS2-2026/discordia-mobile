@@ -77,6 +77,16 @@ info "comprobando compatibilidad TypeScript de mobile y @discordia/core…"
 (cd "$ROOT_DIR" && npm run typecheck >"$LOG_DIR/typecheck.log" 2>&1) \
   || { tail -40 "$LOG_DIR/typecheck.log"; fail "TypeScript falló; corregí los errores antes de generar el APK"; }
 
+# Dos copias de React (por ejemplo, la de discordia-web/node_modules entrando por
+# @discordia/core) compilan bien pero el APK se cierra al abrir ("useState of null").
+info "comprobando que el bundle tenga una sola copia de react y react-native…"
+(cd "$ROOT_DIR" && npx expo export:embed --platform android --dev false --entry-file index.ts \
+    --bundle-output "$LOG_DIR/singletons.android.js" --sourcemap-output "$LOG_DIR/singletons.android.js.map" \
+    --assets-dest "$LOG_DIR/singletons-assets" --reset-cache >"$LOG_DIR/singletons.log" 2>&1) \
+  || { tail -40 "$LOG_DIR/singletons.log"; fail "Metro no pudo generar el bundle de Android"; }
+node "$ROOT_DIR/scripts/check-react-singletons.mjs" "$LOG_DIR/singletons.android.js.map" \
+  || fail "el bundle tiene más de una copia de react/react-native (ver metro.config.js)"
+
 # ----------------------------------------------------------- toolchain JDK ---
 TOOLCHAIN_MARK="$JDK_DIR/.ok"
 if [[ ! -f "$TOOLCHAIN_MARK" && -x "$JDK_DIR/jdk/bin/java" ]]; then
