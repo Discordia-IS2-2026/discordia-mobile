@@ -9,9 +9,11 @@ import {
   Text,
   View,
 } from "react-native";
-import { useAuth, useUserProfiles } from "@discordia/core";
+import { useAuth, useUnread, useUserProfiles } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MentionBadge } from "../components/MentionBadge";
 import { useDirectMessages } from "../directMessages";
+import { unreadMessagesLabel } from "../mentionCount";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 
@@ -28,6 +30,7 @@ export function DirectMessagesScreen() {
     load,
     realtime,
   } = useDirectMessages();
+  const { directUnreadCount } = useUnread();
   const profiles = useUserProfiles(
     conversations.flatMap((item) =>
       item.participantIds.filter((id) => id !== user?.id),
@@ -108,10 +111,15 @@ export function DirectMessagesScreen() {
           const peer = item.participantIds.find((id) => id !== user?.id)!;
           const profile = profiles[peer];
           const name = profile?.name ?? "Usuario";
+          const unread = directUnreadCount(item.conversationId);
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Conversación con ${name}`}
+              accessibilityLabel={
+                unread > 0
+                  ? `Conversación con ${name}, ${unreadMessagesLabel(unread)}`
+                  : `Conversación con ${name}`
+              }
               onPress={() =>
                 go({
                   name: "direct-message",
@@ -133,9 +141,12 @@ export function DirectMessagesScreen() {
                 </View>
               )}
               <View style={styles.identity}>
-                <Text style={styles.name}>{name}</Text>
+                <Text style={[styles.name, unread > 0 && styles.nameUnread]}>
+                  {name}
+                </Text>
                 <Text style={styles.subtitle}>Conversación privada</Text>
               </View>
+              <MentionBadge count={unread} label={unreadMessagesLabel} />
               <Text style={styles.chevron}>›</Text>
             </Pressable>
           );
@@ -190,6 +201,7 @@ const styles = StyleSheet.create({
   initial: { color: colors.background, fontWeight: "800", fontSize: 20 },
   identity: { flex: 1 },
   name: { color: colors.text, fontWeight: "700", fontSize: 16 },
+  nameUnread: { color: colors.textStrong, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 12, marginTop: spacing.xs },
   chevron: { color: colors.textMuted, fontSize: 24 },
   empty: {

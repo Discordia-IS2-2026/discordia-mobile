@@ -18,10 +18,12 @@ import {
   useAuth,
   useDirectConversation,
   useDirectBlock,
+  useUnread,
   useUserProfiles,
 } from "@discordia/core";
 import type { Message, PendingMessage } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { useDirectRecipient } from "../useDirectRecipient";
@@ -111,7 +113,7 @@ function DirectChat({
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const { realtime, load } = useDirectMessages();
+  const { realtime, load, isAppActive } = useDirectMessages();
   const block = useDirectBlock(recipientId, user?.id);
   const [draft, setDraft] = useState("");
   const [peerActions, setPeerActions] = useState(false);
@@ -140,6 +142,25 @@ function DirectChat({
     realtime,
     sendBlocked,
   );
+  // Como ChannelScreen: mientras está abierta, la conversación no cuenta como
+  // sin leer y se marca leída con el messageId del último mensaje cargado (nunca
+  // el reloj del dispositivo), con debounce y solo en primer plano. Una
+  // conversación nueva (sin id todavía) no tiene nada que marcar.
+  const { markDirectRead, setActiveConversation } = useUnread();
+  const lastMessageId = chat.messages[chat.messages.length - 1]?.messageId;
+  useEffect(() => {
+    if (!conversationId) return;
+    setActiveConversation(conversationId);
+    return () => setActiveConversation(null);
+  }, [conversationId, setActiveConversation]);
+  useEffect(() => {
+    if (!conversationId || !lastMessageId || !isAppActive) return;
+    const timer = setTimeout(
+      () => markDirectRead(conversationId, lastMessageId),
+      ACK_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [conversationId, lastMessageId, isAppActive, markDirectRead]);
   const profiles = useUserProfiles([
     recipientId,
     ...chat.messages.map((item) => item.authorId),

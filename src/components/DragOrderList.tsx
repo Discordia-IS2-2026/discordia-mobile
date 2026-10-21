@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AccessibilityInfo, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../theme';
 import { moveItem } from '../reordering';
@@ -17,6 +18,11 @@ interface Props<T extends Item> {
   onItemPress?: (item: T) => void;
   /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
   isUnread?: (item: T) => boolean;
+  /**
+   * Algo a la derecha del nombre (no en modo edición), por ejemplo el badge de
+   * menciones, y su texto accesible: se suma al de la fila, que lo tapa.
+   */
+  trailing?: (item: T) => { element: ReactNode; label: string } | null;
   onRefresh?: () => void;
   refreshing?: boolean;
   bottomInset?: number;
@@ -24,7 +30,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, isUnread, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, isUnread, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -111,12 +117,15 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
             }
           }
           const unread = !editable && !item.heading && Boolean(isUnread?.(item));
+          const extra = !editable && !item.heading ? (trailing?.(item) ?? null) : null;
+          const label = [item.name, unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
-              accessibilityLabel={unread ? `${item.name}, tiene mensajes sin leer` : undefined}
+              accessibilityLabel={unread || extra ? label : undefined}
               style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
               {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}
               <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName]} numberOfLines={1}>{item.name}</Text>
+              {extra && <View style={styles.trailing}>{extra.element}</View>}
               {editable && !item.pinned && (
               <View {...responders[index].panHandlers} style={styles.handle} accessible
                 accessibilityRole="adjustable" accessibilityLabel={`Reordenar ${item.name}`}
@@ -154,6 +163,7 @@ const styles = StyleSheet.create({
   unreadMark: { position: 'absolute', left: 0, width: 4, height: 8, borderTopRightRadius: 4,
     borderBottomRightRadius: 4, backgroundColor: colors.text },
   unreadName: { color: colors.textStrong, fontWeight: '800' },
+  trailing: { marginLeft: spacing.sm, marginRight: spacing.md },
   heading: { backgroundColor: colors.background },
   headingText: { color: colors.textMuted, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
   handle: { width: 56, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
