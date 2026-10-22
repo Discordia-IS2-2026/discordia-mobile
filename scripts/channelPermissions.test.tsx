@@ -788,4 +788,140 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     ).toHaveAttribute("aria-disabled", "true");
     expect(serversApi.batchChannelPermissions).not.toHaveBeenCalled();
   });
+
+  it("permite revalidar autoridad tras 409 y fallas de red repetidas sin perder el borrador ni duplicar requests", async () => {
+    start();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+    );
+    vi.mocked(serversApi.batchChannelPermissions).mockRejectedValueOnce(
+      new ApiError("conflict", 409, {
+        code: "CHANNEL_PERMISSIONS_VERSION_CONFLICT",
+      }),
+    );
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" })),
+    );
+    expect(
+      await screen.findByText(/Otro administrador modificó/),
+    ).toBeInTheDocument();
+
+    const { setAppState } = await import("./nativeTestHost");
+    vi.mocked(serversApi.getDefaultPermissions).mockRejectedValueOnce(
+      new Error("network"),
+    );
+    await act(async () => {
+      setAppState("background");
+      setAppState("active");
+    });
+    expect(
+      await screen.findByText("No se pudieron cargar los permisos."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Actualizar configuración" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Guardar cambios" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // A second failed request must leave the same safe, retryable state.
+    vi.mocked(serversApi.getDefaultPermissions).mockRejectedValueOnce(
+      new Error("network again"),
+    );
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Actualizar configuración" }),
+      ),
+    );
+    expect(
+      screen.getByText("No se pudieron cargar los permisos."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Actualizar configuración" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Guardar cambios" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Once the connection returns, double taps and foreground events must not
+    // start parallel authority requests during the manual recovery.
+    const authority =
+      deferred<Awaited<ReturnType<typeof serversApi.getDefaultPermissions>>>();
+    vi.mocked(serversApi.getDefaultPermissions).mockReturnValueOnce(
+      authority.promise,
+    );
+    const callsBefore = vi.mocked(serversApi.getDefaultPermissions).mock.calls
+      .length;
+    const refresh = screen.getByRole("button", {
+      name: "Actualizar configuración",
+    });
+    act(() => {
+      fireEvent.click(refresh);
+      fireEvent.click(refresh);
+      setAppState("active");
+    });
+    expect(serversApi.getDefaultPermissions).toHaveBeenCalledTimes(
+      callsBefore + 1,
+    );
+    expect(
+      screen.getByRole("button", { name: "Actualizar configuración" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Guardar cambios" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await act(async () =>
+      authority.resolve({
+        serverId: server.id,
+        permissions: [],
+        canManage: true,
+      }),
+    );
+    expect(
+      screen.queryByText("No se pudieron cargar los permisos."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Otro administrador modificó/)).toBeInTheDocument();
+    expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+    ).toHaveTextContent("✓ Denegar");
+    expect(
+      screen.getByRole("button", { name: "Guardar cambios" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(serversApi.getChannelPermissions).toHaveBeenCalledTimes(1);
+    expect(serversApi.batchChannelPermissions).toHaveBeenCalledTimes(1);
+
+    // Restoring authority alone never resolves the version conflict. Only the
+    // explicit, confirmed refresh may adopt the new snapshot and clear drafts.
+    snapshot.version = 7;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    );
+    discard(false);
+    expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
+    expect(serversApi.getChannelPermissions).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Descartar cambios y actualizar" }),
+    );
+    await act(async () => discard());
+    expect(screen.queryByText("Cambios sin guardar")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Enviar mensajes: Heredar" }),
+    ).toHaveTextContent("✓ Heredar");
+    expect(serversApi.batchChannelPermissions).toHaveBeenCalledTimes(1);
+  });
 });

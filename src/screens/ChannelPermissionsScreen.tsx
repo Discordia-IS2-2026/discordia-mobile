@@ -61,6 +61,7 @@ export function ChannelPermissionsScreen({
   const [selecting, setSelecting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const writing = useRef(false);
+  const refreshing = useRef(false);
   const confirming = useRef(false);
   const mounted = useRef(true);
   const scope = `${server.id}:${channel.id}`;
@@ -173,7 +174,12 @@ export function ChannelPermissionsScreen({
   refreshRef.current = editor.refresh;
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active" && !writing.current && !latest.current.saving) {
+      if (
+        state === "active" &&
+        !writing.current &&
+        !refreshing.current &&
+        !latest.current.saving
+      ) {
         void refreshRef.current();
         void refreshServerPermissions(server.id);
       }
@@ -306,16 +312,22 @@ export function ChannelPermissionsScreen({
 
         {button(
           "Actualizar configuración",
-          () => {
+          async () => {
+            if (refreshing.current || writing.current) return;
+            refreshing.current = true;
             setNotice(null);
-            if (canManage) void editor.refresh();
-            else void refreshServerPermissions(server.id);
+            try {
+              if (canManage) await editor.refresh();
+              else await refreshServerPermissions(server.id);
+            } finally {
+              refreshing.current = false;
+            }
           },
           editor.loading ||
             editor.saving ||
             authority.isLoading ||
             !correctServer ||
-            editor.conflict,
+            (editor.conflict && canManage),
         )}
         {(editor.dirty || editor.conflict || editor.denied) &&
           button(
