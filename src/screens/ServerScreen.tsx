@@ -657,7 +657,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </Pressable>
       )}
 
-      {isOwner && !order.editing && (
+      {order.canManage && !order.editing && (
         <Pressable accessibilityRole="button" disabled={isLoading || Boolean(error)}
           onPress={order.start} style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}>
           <Text style={styles.actionText}>Editar orden</Text>
@@ -671,9 +671,9 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <Pressable accessibilityRole="button" disabled={order.saving || order.dragging} onPress={order.cancel} style={styles.actionButton}>
               <Text style={styles.actionText}>Cancelar</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={!order.changed || order.saving || order.dragging}
+            <Pressable accessibilityRole="button" disabled={!order.canManage || !order.changed || order.saving || order.dragging}
               onPress={order.save} style={[styles.actionButton, styles.saveOrderButton,
-                (!order.changed || order.saving || order.dragging) && { opacity: 0.45 }]}>
+                (!order.canManage || !order.changed || order.saving || order.dragging) && { opacity: 0.45 }]}>
               <Text style={styles.saveOrderText}>{order.saving ? 'Guardando...' : 'Guardar orden'}</Text>
             </Pressable>
           </View>
@@ -708,7 +708,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         <Text style={styles.empty}>{isLoading ? 'Cargando canales...' : 'Este servidor no tiene canales todavia.'}</Text>
       )}
       {!order.editing && <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />}
-      <DragOrderList items={order.editing ? order.items : decorateVoiceRows(order.items, voicePresence)} editable={order.editing && isOwner} disabled={order.saving}
+      <DragOrderList items={order.editing ? order.items : decorateVoiceRows(order.items, voicePresence)} editable={order.editing && order.canManage} disabled={order.saving}
         reorder={reorderRows} blockEnd={orderBlockEnd} accessibleDestination={accessibleOrderDestination}
         onChange={order.change} onDragging={order.setDragging}
         onItemPress={(item) => {
