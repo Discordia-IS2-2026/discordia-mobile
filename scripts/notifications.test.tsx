@@ -309,7 +309,8 @@ describe('DirectMessageScreen (32 CA1)', () => {
     render(providers(<DirectMessageScreen conversationId="d1" />, unread));
     act(() => vi.advanceTimersByTime(2000));
 
-    expect(unread.setActiveConversation).toHaveBeenCalledWith('d1');
+    // With no visible message, new activity must still count as unread.
+    expect(unread.setActiveConversation).not.toHaveBeenCalledWith('d1');
     expect(unread.markDirectRead).not.toHaveBeenCalled();
   });
 

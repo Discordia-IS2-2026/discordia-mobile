@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Alert,
   BackHandler,
   FlatList,
@@ -13,6 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import type { ViewToken } from "react-native";
 import {
   getUserErrorMessage,
   useAuth,
@@ -142,25 +144,69 @@ function DirectChat({
     realtime,
     sendBlocked,
   );
-  // Como ChannelScreen: mientras está abierta, la conversación no cuenta como
-  // sin leer y se marca leída con el messageId del último mensaje cargado (nunca
-  // el reloj del dispositivo), con debounce y solo en primer plano. Una
-  // conversación nueva (sin id todavía) no tiene nada que marcar.
   const { markDirectRead, setActiveConversation } = useUnread();
-  const lastMessageId = chat.messages[chat.messages.length - 1]?.messageId;
+  const [lastVisibleMessageId, setLastVisibleMessageId] = useState<string>();
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 50,
+    minimumViewTime: 100,
+  }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken<ChatRow>[] }) => {
+      // The list is inverted: the smallest visible index is the newest visible MD.
+      const latest = viewableItems
+        .filter(
+          (item) =>
+            item.isViewable &&
+            item.index !== null &&
+            item.item.kind === "message",
+        )
+        .sort((a, b) => a.index! - b.index!)[0]?.item;
+      setLastVisibleMessageId(
+        latest?.kind === "message" ? latest.message.messageId : undefined,
+      );
+    },
+  ).current;
+  const latestLoadedId = chat.messages[chat.messages.length - 1]?.messageId;
   useEffect(() => {
-    if (!conversationId) return;
+    // While reading older messages, newer unseen activity must remain unread.
+    if (
+      !conversationId ||
+      !isAppActive ||
+      !lastVisibleMessageId ||
+      lastVisibleMessageId !== latestLoadedId
+    )
+      return;
     setActiveConversation(conversationId);
     return () => setActiveConversation(null);
-  }, [conversationId, setActiveConversation]);
+  }, [
+    conversationId,
+    isAppActive,
+    lastVisibleMessageId,
+    latestLoadedId,
+    setActiveConversation,
+  ]);
   useEffect(() => {
-    if (!conversationId || !lastMessageId || !isAppActive) return;
-    const timer = setTimeout(
-      () => markDirectRead(conversationId, lastMessageId),
-      ACK_DEBOUNCE_MS,
-    );
+    if (
+      !conversationId ||
+      !lastVisibleMessageId ||
+      !isAppActive ||
+      chat.isLoading ||
+      chat.error
+    )
+      return;
+    const timer = setTimeout(() => {
+      if (AppState.currentState === "active")
+        markDirectRead(conversationId, lastVisibleMessageId);
+    }, ACK_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [conversationId, lastMessageId, isAppActive, markDirectRead]);
+  }, [
+    conversationId,
+    lastVisibleMessageId,
+    isAppActive,
+    chat.isLoading,
+    chat.error,
+    markDirectRead,
+  ]);
   const profiles = useUserProfiles([
     recipientId,
     ...chat.messages.map((item) => item.authorId),
@@ -350,6 +396,8 @@ function DirectChat({
       )}
       <FlatList
         data={rows}
+        viewabilityConfig={viewabilityConfig}
+        onViewableItemsChanged={onViewableItemsChanged}
         inverted
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
