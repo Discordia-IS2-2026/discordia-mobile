@@ -1,5 +1,5 @@
-import '@testing-library/jest-dom/vitest';
-import { useEffect } from 'react';
+import "@testing-library/jest-dom/vitest";
+import { useEffect } from "react";
 import {
   act,
   cleanup,
@@ -7,10 +7,9 @@ import {
   render,
   renderHook,
   screen,
-  waitFor,
   within,
-} from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   AuthContext,
@@ -18,27 +17,34 @@ import {
   UnreadContext,
   clearServerPermissionsCache,
   clearServerRolesCache,
+  clearUserProfilesCache,
   configureDiscordia,
   createMemoryStorage,
+  directMessagesApi,
   serversApi,
   storeSession,
+  useServerPermissions,
   useServerRoles,
-} from '@discordia/core';
+  usersApi,
+} from "@discordia/core";
 import type {
   AuthContextValue,
+  MemberRolesContext,
   RoleManagementCapabilities,
   RoleManagementContext,
+  ServerMember,
   ServerRole,
   ServerSummary,
   UnreadContextValue,
-} from '@discordia/core';
+} from "@discordia/core";
 
-import { NavigationProvider, useNav } from '../src/navigation';
-import type { Route } from '../src/navigation';
-import { permissionLabels } from '../src/roles/permissionLabels';
-import { RoleEditorScreen } from '../src/screens/RoleEditorScreen';
-import { ServerRolesScreen } from '../src/screens/ServerRolesScreen';
-import { ServerScreen } from '../src/screens/ServerScreen';
+import { NavigationProvider, useNav } from "../src/navigation";
+import type { Route } from "../src/navigation";
+import { permissionLabels } from "../src/roles/permissionLabels";
+import { MembersScreen } from "../src/screens/MembersScreen";
+import { RoleEditorScreen } from "../src/screens/RoleEditorScreen";
+import { ServerRolesScreen } from "../src/screens/ServerRolesScreen";
+import { ServerScreen } from "../src/screens/ServerScreen";
 
 interface AlertButton {
   text?: string;
@@ -51,8 +57,8 @@ const mocks = vi.hoisted(() => ({
   backListeners: new Set<() => boolean>(),
 }));
 
-vi.mock('react-native', async () => ({
-  ...(await import('./nativeTestHost')),
+vi.mock("react-native", async () => ({
+  ...(await import("./nativeTestHost")),
   Alert: { alert: mocks.alert },
   BackHandler: {
     addEventListener: (_event: string, listener: () => boolean) => {
@@ -62,13 +68,13 @@ vi.mock('react-native', async () => ({
   },
 }));
 
-vi.mock('react-native-safe-area-context', () => ({
+vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 
-vi.mock('../src/voice/useVoice', () => ({
+vi.mock("../src/voice/useVoice", () => ({
   useVoice: () => ({
-    status: 'idle',
+    status: "idle",
     activeChannel: null,
     muted: false,
     speakingIds: new Set<string>(),
@@ -81,8 +87,8 @@ vi.mock('../src/voice/useVoice', () => ({
   }),
 }));
 
-vi.mock('@discordia/core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@discordia/core')>();
+vi.mock("@discordia/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@discordia/core")>();
   return {
     ...actual,
     useServerOrderRealtime: () => undefined,
@@ -90,12 +96,15 @@ vi.mock('@discordia/core', async (importOriginal) => {
   };
 });
 
-const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const OWNER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const USER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const OWNER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const OTHER_USER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const SELF_MEMBERSHIP_ID = "membership-self-111";
+const OTHER_MEMBERSHIP_ID = "membership-other-222";
 
 const server: ServerSummary = {
-  id: 'server-a',
-  name: 'Comunidad A',
+  id: "server-a",
+  name: "Comunidad A",
   ownerId: OWNER_ID,
   iconUrl: null,
 };
@@ -103,12 +112,12 @@ const server: ServerSummary = {
 const authValue: AuthContextValue = {
   user: {
     id: USER_ID,
-    name: 'Ana',
-    email: 'ana@test.local',
-    role: 'user',
-    created_at: '2026-10-01T00:00:00.000Z',
+    name: "Ana",
+    email: "ana@test.local",
+    role: "user",
+    created_at: "2026-10-01T00:00:00.000Z",
   },
-  accessToken: 'test-token',
+  accessToken: "test-token",
   isAuthenticated: true,
   login: vi.fn(),
   logout: vi.fn(),
@@ -144,8 +153,8 @@ function makeRole(
     name,
     position,
     permissions,
-    createdAt: '2026-10-15T00:00:00.000Z',
-    updatedAt: '2026-10-15T00:00:00.000Z',
+    createdAt: "2026-10-15T00:00:00.000Z",
+    updatedAt: "2026-10-15T00:00:00.000Z",
   };
 }
 
@@ -153,7 +162,7 @@ function makeContext(serverId = server.id): RoleManagementContext {
   const managerCaps: RoleManagementCapabilities = {
     canEditPermissions: false,
     selectablePermissions: [],
-    requiredPermissions: ['MANAGE_ROLES'],
+    requiredPermissions: ["MANAGE_ROLES"],
     canAssignToEligibleMembers: false,
     canRemoveFromEligibleMembers: false,
     canReorder: false,
@@ -168,8 +177,13 @@ function makeContext(serverId = server.id): RoleManagementContext {
   };
   const memberCaps: RoleManagementCapabilities = {
     canEditPermissions: true,
-    selectablePermissions: ['VIEW_CHANNEL', 'SEND_MESSAGES', 'CREATE_INVITES', 'MANAGE_ROLES'],
-    requiredPermissions: ['MANAGE_ROLES'],
+    selectablePermissions: [
+      "VIEW_CHANNEL",
+      "SEND_MESSAGES",
+      "CREATE_INVITES",
+      "MANAGE_ROLES",
+    ],
+    requiredPermissions: ["MANAGE_ROLES"],
     canAssignToEligibleMembers: true,
     canRemoveFromEligibleMembers: true,
     canReorder: true,
@@ -177,31 +191,167 @@ function makeContext(serverId = server.id): RoleManagementContext {
 
   return {
     serverId,
-    defaultRoleId: 'members',
+    defaultRoleId: "members",
     actor: {
       isOwner: false,
       hasAdministratorRole: false,
       hasManageRolesPermission: true,
       highestRolePosition: 2,
       canCreateRoles: true,
-      grantablePermissions: ['VIEW_CHANNEL', 'SEND_MESSAGES', 'CREATE_INVITES', 'MANAGE_ROLES'],
+      grantablePermissions: [
+        "VIEW_CHANNEL",
+        "SEND_MESSAGES",
+        "CREATE_INVITES",
+        "MANAGE_ROLES",
+      ],
       reorderablePositions: [0],
     },
     roles: [
       {
-        ...makeRole('managers', 'Gestores', 2, ['VIEW_CHANNEL', 'MANAGE_ROLES'], serverId),
+        ...makeRole(
+          "managers",
+          "Gestores",
+          2,
+          ["VIEW_CHANNEL", "MANAGE_ROLES"],
+          serverId,
+        ),
         assignedToActor: true,
         capabilities: managerCaps,
       },
       {
-        ...makeRole('privileged', 'Privilegiado', 1, ['VIEW_CHANNEL', 'CONNECT_VOICE'], serverId),
+        ...makeRole(
+          "privileged",
+          "Privilegiado",
+          1,
+          ["VIEW_CHANNEL", "CONNECT_VOICE"],
+          serverId,
+        ),
         assignedToActor: false,
         capabilities: privilegedCaps,
       },
       {
-        ...makeRole('members', 'Miembros', 0, ['VIEW_CHANNEL', 'MANAGE_ROLES'], serverId),
+        ...makeRole(
+          "members",
+          "Miembros",
+          0,
+          ["VIEW_CHANNEL", "MANAGE_ROLES"],
+          serverId,
+        ),
         assignedToActor: false,
         capabilities: memberCaps,
+      },
+    ],
+  };
+}
+
+function makeReorderableContext(serverId = server.id): RoleManagementContext {
+  const reorderableCaps: RoleManagementCapabilities = {
+    canEditPermissions: true,
+    selectablePermissions: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+    requiredPermissions: [],
+    canAssignToEligibleMembers: true,
+    canRemoveFromEligibleMembers: true,
+    canReorder: true,
+  };
+  const protectedCaps: RoleManagementCapabilities = {
+    canEditPermissions: false,
+    selectablePermissions: [],
+    requiredPermissions: [],
+    canAssignToEligibleMembers: false,
+    canRemoveFromEligibleMembers: false,
+    canReorder: false,
+  };
+
+  return {
+    serverId,
+    defaultRoleId: "members",
+    actor: {
+      isOwner: false,
+      hasAdministratorRole: false,
+      hasManageRolesPermission: true,
+      highestRolePosition: 4,
+      canCreateRoles: true,
+      grantablePermissions: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+      reorderablePositions: [0, 2, 3],
+    },
+    roles: [
+      {
+        ...makeRole(
+          "mod",
+          "Moderadores",
+          3,
+          ["VIEW_CHANNEL", "SEND_MESSAGES"],
+          serverId,
+        ),
+        assignedToActor: false,
+        capabilities: reorderableCaps,
+      },
+      {
+        ...makeRole("helper", "Soporte", 2, ["VIEW_CHANNEL"], serverId),
+        assignedToActor: false,
+        capabilities: reorderableCaps,
+      },
+      {
+        ...makeRole("bot", "Bot Protegido", 1, ["VIEW_CHANNEL"], serverId),
+        assignedToActor: false,
+        capabilities: protectedCaps,
+      },
+      {
+        ...makeRole("members", "Miembros", 0, ["VIEW_CHANNEL"], serverId),
+        assignedToActor: false,
+        capabilities: reorderableCaps,
+      },
+    ],
+  };
+}
+
+function makeMemberRolesContext(
+  membershipId = OTHER_MEMBERSHIP_ID,
+  serverId = server.id,
+): MemberRolesContext {
+  return {
+    serverId,
+    membershipId,
+    roles: [
+      {
+        roleId: "admin",
+        name: "Admin",
+        position: 3,
+        assigned: false,
+        canAssign: false,
+        assignUnavailableReason: "INSUFFICIENT_ROLE_HIERARCHY",
+        canRemove: false,
+        removeUnavailableReason: "ROLE_NOT_ASSIGNED",
+      },
+      {
+        roleId: "audit",
+        name: "Auditor",
+        position: 2,
+        assigned: false,
+        canAssign: false,
+        assignUnavailableReason: "ROLE_PERMISSIONS_OUT_OF_SCOPE",
+        canRemove: false,
+        removeUnavailableReason: "ROLE_NOT_ASSIGNED",
+      },
+      {
+        roleId: "mod",
+        name: "Moderador",
+        position: 1,
+        assigned: false,
+        canAssign: true,
+        assignUnavailableReason: null,
+        canRemove: false,
+        removeUnavailableReason: "ROLE_NOT_ASSIGNED",
+      },
+      {
+        roleId: "member",
+        name: "Miembro",
+        position: 0,
+        assigned: true,
+        canAssign: false,
+        assignUnavailableReason: "ROLE_ALREADY_ASSIGNED",
+        canRemove: true,
+        removeUnavailableReason: null,
       },
     ],
   };
@@ -226,25 +376,35 @@ function TestApp({ initialRoute }: { initialRoute: Route }) {
   return (
     <>
       <span data-testid="current-route">
-        {route.name === 'role-editor' ? `${route.name}:${route.roleId}` : route.name}
+        {route.name === "role-editor"
+          ? `${route.name}:${route.roleId}`
+          : route.name}
       </span>
-      {route.name === 'server' ? (
+      {route.name === "server" ? (
         <ServerScreen key={route.key ?? 0} server={route.server} />
-      ) : route.name === 'roles' ? (
-        <ServerRolesScreen key={`roles:${route.server.id}`} server={route.server} />
-      ) : route.name === 'role-editor' ? (
+      ) : route.name === "roles" ? (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+        />
+      ) : route.name === "role-editor" ? (
         <ServerRolesScreen
           key={`roles:${route.server.id}`}
           server={route.server}
           roleId={route.roleId}
           initialTab={route.tab}
         />
+      ) : route.name === "members" ? (
+        <MembersScreen
+          key={`members:${route.server.id}`}
+          server={route.server}
+        />
       ) : null}
     </>
   );
 }
 
-function renderWithProviders(initialRoute: Route = { name: 'roles', server }) {
+function renderWithProviders(initialRoute: Route = { name: "roles", server }) {
   return render(
     <NavigationProvider>
       <AuthContext.Provider value={authValue}>
@@ -257,57 +417,148 @@ function renderWithProviders(initialRoute: Route = { name: 'roles', server }) {
 }
 
 let context: RoleManagementContext;
+let memberRolesByMembership: Record<string, MemberRolesContext>;
+let serverMembers: ServerMember[];
 
 beforeEach(() => {
   configureDiscordia({
-    apiUrl: 'https://example.invalid',
-    messagingUrl: 'https://example.invalid',
+    apiUrl: "https://example.invalid",
+    messagingUrl: "https://example.invalid",
     storage: createMemoryStorage(),
   });
   storeSession({
     user: authValue.user!,
-    access_token: 'test-token',
-    refresh_token: 'test-refresh',
+    access_token: "test-token",
+    refresh_token: "test-refresh",
     expires_in: 3600,
   });
   clearServerRolesCache();
   clearServerPermissionsCache();
+  clearUserProfilesCache();
   mocks.alert.mockReset();
   mocks.backListeners.clear();
   context = makeContext();
+  memberRolesByMembership = {
+    [OTHER_MEMBERSHIP_ID]: makeMemberRolesContext(OTHER_MEMBERSHIP_ID),
+    [SELF_MEMBERSHIP_ID]: makeMemberRolesContext(SELF_MEMBERSHIP_ID),
+  };
+  serverMembers = [
+    {
+      membershipId: SELF_MEMBERSHIP_ID,
+      userId: USER_ID,
+      joinedAt: "2026-10-01T00:00:00.000Z",
+    },
+    {
+      membershipId: OTHER_MEMBERSHIP_ID,
+      userId: OTHER_USER_ID,
+      joinedAt: "2026-10-02T00:00:00.000Z",
+    },
+  ];
 
-  vi.spyOn(serversApi, 'listChannels').mockResolvedValue([]);
-  vi.spyOn(serversApi, 'listCategories').mockResolvedValue([]);
-  vi.spyOn(serversApi, 'list').mockResolvedValue([server]);
-  vi.spyOn(serversApi, 'getDefaultPermissions').mockResolvedValue({
+  vi.spyOn(serversApi, "listChannels").mockResolvedValue([]);
+  vi.spyOn(serversApi, "listCategories").mockResolvedValue([]);
+  vi.spyOn(serversApi, "list").mockResolvedValue([server]);
+  vi.spyOn(serversApi, "listMembers").mockImplementation(async () => ({
+    data: structuredClone(serverMembers),
+    nextCursor: null,
+  }));
+  vi.spyOn(usersApi, "getByIds").mockResolvedValue([
+    { id: USER_ID, name: "Ana", avatar_url: null },
+    { id: OTHER_USER_ID, name: "Bruno", avatar_url: null },
+  ]);
+  vi.spyOn(directMessagesApi, "getBlock").mockResolvedValue({
+    blocked: false,
+    canSend: true,
+  });
+  vi.spyOn(serversApi, "getDefaultPermissions").mockResolvedValue({
     serverId: server.id,
-    permissions: ['VIEW_CHANNEL'],
+    permissions: ["VIEW_CHANNEL"],
     canManage: false,
   });
-  vi.spyOn(serversApi, 'getRoleManagementContext').mockImplementation(async () =>
-    structuredClone(context),
+  vi.spyOn(serversApi, "getRoleManagementContext").mockImplementation(
+    async () => structuredClone(context),
   );
-  vi.spyOn(serversApi, 'updateRolePermissions').mockImplementation(
+  vi.spyOn(serversApi, "updateRolePermissions").mockImplementation(
     async (_serverId, roleId, permissions) => {
       const target = context.roles.find((item) => item.id === roleId)!;
       target.permissions = permissions;
-      target.updatedAt = '2026-10-20T01:00:00.000Z';
+      target.updatedAt = "2026-10-20T01:00:00.000Z";
       return structuredClone(target);
     },
   );
-  vi.spyOn(serversApi, 'createRole').mockImplementation(async (_serverId, roleName) => {
-    context.roles[0]!.position += 1;
-    const created = makeRole('created-role', roleName, 2, []);
-    context.roles.push({
-      ...created,
-      assignedToActor: false,
-      capabilities: {
-        ...context.roles[2]!.capabilities,
-        requiredPermissions: [],
-      },
-    });
-    return created;
-  });
+  vi.spyOn(serversApi, "createRole").mockImplementation(
+    async (_serverId, roleName) => {
+      context.roles[0]!.position += 1;
+      const created = makeRole("created-role", roleName, 2, []);
+      context.roles.push({
+        ...created,
+        assignedToActor: false,
+        capabilities: {
+          ...context.roles[2]!.capabilities,
+          requiredPermissions: [],
+        },
+      });
+      return created;
+    },
+  );
+  vi.spyOn(serversApi, "reorderRoles").mockImplementation(
+    async (_serverId, roleIds) => {
+      const byId = new Map(context.roles.map((role) => [role.id, role]));
+      context.roles = roleIds.map((id, index) => ({
+        ...byId.get(id)!,
+        position: roleIds.length - index - 1,
+        updatedAt: "2026-10-21T00:00:00.000Z",
+      }));
+      return {
+        data: context.roles.map((role) => ({
+          id: role.id,
+          serverId: role.serverId,
+          name: role.name,
+          position: role.position,
+          permissions: role.permissions,
+          createdAt: role.createdAt,
+          updatedAt: role.updatedAt,
+        })),
+      };
+    },
+  );
+  vi.spyOn(serversApi, "getMemberRoles").mockImplementation(
+    async (_serverId, membershipId) => {
+      const target = memberRolesByMembership[membershipId];
+      if (!target) throw new ApiError("member not found", 404, null);
+      return structuredClone(target);
+    },
+  );
+  vi.spyOn(serversApi, "assignMemberRole").mockImplementation(
+    async (_serverId, membershipId, roleId) => {
+      const target = memberRolesByMembership[membershipId];
+      if (!target) throw new ApiError("member not found", 404, null);
+      const role = target.roles.find((item) => item.roleId === roleId);
+      if (!role || !role.canAssign) {
+        throw new ApiError("forbidden", 403, null);
+      }
+      role.assigned = true;
+      role.canAssign = false;
+      role.assignUnavailableReason = "ROLE_ALREADY_ASSIGNED";
+      role.canRemove = true;
+      role.removeUnavailableReason = null;
+    },
+  );
+  vi.spyOn(serversApi, "removeMemberRole").mockImplementation(
+    async (_serverId, membershipId, roleId) => {
+      const target = memberRolesByMembership[membershipId];
+      if (!target) throw new ApiError("member not found", 404, null);
+      const role = target.roles.find((item) => item.roleId === roleId);
+      if (!role || !role.canRemove) {
+        throw new ApiError("forbidden", 403, null);
+      }
+      role.assigned = false;
+      role.canRemove = false;
+      role.removeUnavailableReason = "ROLE_NOT_ASSIGNED";
+      role.canAssign = true;
+      role.assignUnavailableReason = null;
+    },
+  );
 });
 
 afterEach(() => {
@@ -316,330 +567,887 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Etapa 1 — Administración de roles en discordia-mobile', () => {
-  it('permite acceder a Roles desde Ajustes en ServerScreen sin exigir ser owner y volver al servidor', async () => {
-    renderWithProviders({ name: 'server', server });
+describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
+  it("permite acceder a Roles desde Ajustes en ServerScreen sin exigir ser owner y volver al servidor", async () => {
+    renderWithProviders({ name: "server", server });
 
-    await screen.findByText('Este servidor no tiene canales todavia.');
-    fireEvent.click(screen.getByRole('button', { name: 'Ajustes' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Roles del servidor')).toBeInTheDocument();
+    await screen.findByText("Este servidor no tiene canales todavia.");
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Roles del servidor")).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Roles' }));
-    expect(screen.getByTestId('current-route')).toHaveTextContent('roles');
-    expect(await screen.findByText(`Roles · ${server.name}`)).toBeInTheDocument();
-    expect(await screen.findByText('Gestores')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Roles" }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
+    expect(
+      await screen.findByText(`Roles · ${server.name}`),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Gestores")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al servidor' }));
-    expect(screen.getByTestId('current-route')).toHaveTextContent('server');
-    await screen.findByText('Este servidor no tiene canales todavia.');
+    fireEvent.click(screen.getByRole("button", { name: "Volver al servidor" }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent("server");
+    await screen.findByText("Este servidor no tiene canales todavia.");
   });
 
-  it('lista los roles en orden jerárquico descendente mostrando nombre, jerarquía, Predeterminado y Solo lectura', async () => {
+  it("lista los roles en orden jerárquico descendente mostrando nombre, jerarquía, Predeterminado y Solo lectura", async () => {
     const delayed = deferred<RoleManagementContext>();
-    vi.mocked(serversApi.getRoleManagementContext).mockReturnValueOnce(delayed.promise);
+    vi.mocked(serversApi.getRoleManagementContext).mockReturnValueOnce(
+      delayed.promise,
+    );
 
-    renderWithProviders({ name: 'roles', server });
-    expect(screen.getByText('Cargando roles...')).toBeInTheDocument();
+    renderWithProviders({ name: "roles", server });
+    expect(screen.getByText("Cargando roles...")).toBeInTheDocument();
 
     await act(async () => {
       delayed.resolve(structuredClone(context));
     });
 
     const roleButtons = screen
-      .getAllByRole('button')
+      .getAllByRole("button")
       .filter((button) =>
-        ['Gestores', 'Privilegiado', 'Miembros'].some((name) =>
+        ["Gestores", "Privilegiado", "Miembros"].some((name) =>
           button.textContent?.includes(name),
         ),
       );
     expect(roleButtons).toHaveLength(3);
-    expect(roleButtons[0]).toHaveTextContent('Gestores');
-    expect(roleButtons[0]).toHaveTextContent('Jerarquía #1 · Posición 2');
-    expect(roleButtons[0]).toHaveTextContent('Solo lectura');
+    expect(roleButtons[0]).toHaveTextContent("Gestores");
+    expect(roleButtons[0]).toHaveTextContent("Jerarquía #1 · Posición 2");
+    expect(roleButtons[0]).toHaveTextContent("Solo lectura");
 
-    expect(roleButtons[1]).toHaveTextContent('Privilegiado');
-    expect(roleButtons[1]).toHaveTextContent('Jerarquía #2 · Posición 1');
-    expect(roleButtons[1]).toHaveTextContent('Solo lectura');
+    expect(roleButtons[1]).toHaveTextContent("Privilegiado");
+    expect(roleButtons[1]).toHaveTextContent("Jerarquía #2 · Posición 1");
+    expect(roleButtons[1]).toHaveTextContent("Solo lectura");
 
-    expect(roleButtons[2]).toHaveTextContent('Miembros');
-    expect(roleButtons[2]).toHaveTextContent('Jerarquía #3 · Posición 0');
-    expect(roleButtons[2]).toHaveTextContent('Predeterminado');
-    expect(roleButtons[2]).not.toHaveTextContent('Solo lectura');
+    expect(roleButtons[2]).toHaveTextContent("Miembros");
+    expect(roleButtons[2]).toHaveTextContent("Jerarquía #3 · Posición 0");
+    expect(roleButtons[2]).toHaveTextContent("Predeterminado");
+    expect(roleButtons[2]).not.toHaveTextContent("Solo lectura");
   });
 
-  it('muestra estado vacío y oculta Crear rol cuando el actor no tiene capacidad de creación', async () => {
+  it("muestra estado vacío y oculta Crear rol cuando el actor no tiene capacidad de creación", async () => {
     context.actor.canCreateRoles = false;
     context.roles = [];
 
-    renderWithProviders({ name: 'roles', server });
+    renderWithProviders({ name: "roles", server });
 
-    expect(await screen.findByText('No hay roles en este servidor.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Crear rol' })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("No hay roles en este servidor."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Crear rol" }),
+    ).not.toBeInTheDocument();
   });
 
-  it('valida el nombre al crear un rol, actualiza la caché de menciones y abre el editor del nuevo rol con feedback', async () => {
-    renderWithProviders({ name: 'roles', server });
+  it("valida el nombre al crear un rol, actualiza la caché de menciones y abre el editor del nuevo rol con feedback", async () => {
+    renderWithProviders({ name: "roles", server });
     const mentions = renderHook(() => useServerRoles(server.id));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Crear rol' }));
-    const input = screen.getByLabelText('Nombre del nuevo rol');
+    fireEvent.click(await screen.findByRole("button", { name: "Crear rol" }));
+    const input = screen.getByLabelText("Nombre del nuevo rol");
 
-    for (const invalid of ['   ', 'x'.repeat(101)]) {
+    for (const invalid of ["   ", "x".repeat(101)]) {
       fireEvent.change(input, { target: { value: invalid } });
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar creación' }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar creación" }),
+      );
       expect(
-        screen.getByText('El nombre debe tener entre 1 y 100 caracteres.'),
+        screen.getByText("El nombre debe tener entre 1 y 100 caracteres."),
       ).toBeInTheDocument();
       expect(serversApi.createRole).not.toHaveBeenCalled();
     }
 
     vi.useFakeTimers();
-    fireEvent.change(input, { target: { value: '  Moderadores  ' } });
+    fireEvent.change(input, { target: { value: "  Moderadores  " } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar creación' }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar creación" }),
+      );
     });
 
-    expect(serversApi.createRole).toHaveBeenCalledWith(server.id, 'Moderadores');
-    expect(screen.getByTestId('current-route')).toHaveTextContent('role-editor:created-role');
-    expect(screen.getByText('Rol creado')).toBeInTheDocument();
-    expect(mentions.result.current.roles.find((role) => role.id === 'created-role')?.name).toBe(
-      'Moderadores',
+    expect(serversApi.createRole).toHaveBeenCalledWith(
+      server.id,
+      "Moderadores",
     );
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:created-role",
+    );
+    expect(screen.getByText("Rol creado")).toBeInTheDocument();
+    expect(
+      mentions.result.current.roles.find((role) => role.id === "created-role")
+        ?.name,
+    ).toBe("Moderadores");
 
     act(() => {
       vi.advanceTimersByTime(4000);
     });
-    expect(screen.queryByText('Rol creado')).not.toBeInTheDocument();
+    expect(screen.queryByText("Rol creado")).not.toBeInTheDocument();
   });
 
-  it('solicita confirmación antes de descartar un borrador de creación de rol no vacío', async () => {
-    renderWithProviders({ name: 'roles', server });
+  it("solicita confirmación antes de descartar un borrador de creación de rol no vacío", async () => {
+    renderWithProviders({ name: "roles", server });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Crear rol' }));
-    // Sin texto, cancelar cierra directo sin alerta.
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar creación' }));
+    fireEvent.click(await screen.findByRole("button", { name: "Crear rol" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar creación" }));
     expect(mocks.alert).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText('Nombre del nuevo rol')).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Nombre del nuevo rol"),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Crear rol' }));
-    fireEvent.change(screen.getByLabelText('Nombre del nuevo rol'), {
-      target: { value: 'Soporte' },
+    fireEvent.click(screen.getByRole("button", { name: "Crear rol" }));
+    fireEvent.change(screen.getByLabelText("Nombre del nuevo rol"), {
+      target: { value: "Soporte" },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar creación' }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar creación" }));
     expect(mocks.alert).toHaveBeenCalledTimes(1);
-    const [, , cancelButtons] = mocks.alert.mock.calls[0] as [string, string, AlertButton[]];
+    const [, , cancelButtons] = mocks.alert.mock.calls[0] as [
+      string,
+      string,
+      AlertButton[],
+    ];
     act(() => {
-      cancelButtons.find((btn) => btn.text === 'Cancelar')?.onPress?.();
+      cancelButtons.find((btn) => btn.text === "Cancelar")?.onPress?.();
     });
-    expect(screen.getByLabelText('Nombre del nuevo rol')).toHaveValue('Soporte');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al servidor' }));
-    expect(mocks.alert).toHaveBeenCalledTimes(2);
-    const [, , leaveButtons] = mocks.alert.mock.calls[1] as [string, string, AlertButton[]];
-    act(() => {
-      leaveButtons.find((btn) => btn.text === 'Descartar')?.onPress?.();
-    });
-    expect(screen.getByTestId('current-route')).toHaveTextContent('server');
-    await screen.findByText('Este servidor no tiene canales todavia.');
-  });
-
-  it('respeta capacidades en el editor de permisos, permite descartar el borrador o guardar el conjunto completo', async () => {
-    renderWithProviders({ name: 'roles', server });
-
-    fireEvent.click(await screen.findByRole('button', { name: /Privilegiado/ }));
-    expect(screen.getByTestId('current-route')).toHaveTextContent('role-editor:privileged');
-    expect(screen.getByText(/Este rol está en modo lectura/)).toBeInTheDocument();
-    for (const toggle of screen.getAllByRole('switch')) {
-      expect(toggle).toBeDisabled();
-    }
-    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(screen.getByLabelText("Nombre del nuevo rol")).toHaveValue(
+      "Soporte",
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a roles' }));
-    expect(screen.getByTestId('current-route')).toHaveTextContent('roles');
+    fireEvent.click(screen.getByRole("button", { name: "Volver al servidor" }));
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    const [, , leaveButtons] = mocks.alert.mock.calls[1] as [
+      string,
+      string,
+      AlertButton[],
+    ];
+    act(() => {
+      leaveButtons.find((btn) => btn.text === "Descartar")?.onPress?.();
+    });
+    expect(screen.getByTestId("current-route")).toHaveTextContent("server");
+    await screen.findByText("Este servidor no tiene canales todavia.");
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /Miembros/ }));
-    expect(screen.getByTestId('current-route')).toHaveTextContent('role-editor:members');
-    expect(screen.getByText('Predeterminado')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Permisos' })).toHaveAttribute('aria-selected', 'true');
+  it("respeta capacidades en el editor de permisos, permite descartar el borrador o guardar el conjunto completo", async () => {
+    renderWithProviders({ name: "roles", server });
 
-    // Todos los permisos del catálogo real deben figurar.
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Privilegiado/ }),
+    );
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:privileged",
+    );
+    expect(
+      screen.getByText(/Este rol está en modo lectura/),
+    ).toBeInTheDocument();
+    for (const toggle of screen.getAllByRole("switch")) {
+      expect(toggle).toBeDisabled();
+    }
+    expect(screen.getByRole("button", { name: "Guardar" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Volver a roles" }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
+
+    fireEvent.click(screen.getByRole("button", { name: /Miembros/ }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:members",
+    );
+    expect(screen.getByText("Predeterminado")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Permisos" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
     for (const permission of SERVER_PERMISSIONS) {
       expect(
-        screen.getByRole('switch', { name: permissionLabels[permission].title }),
+        screen.getByRole("switch", {
+          name: permissionLabels[permission].title,
+        }),
       ).toBeInTheDocument();
     }
 
-    // MANAGE_ROLES es obligatorio para este rol; ADMINISTRATOR y CONNECT_VOICE no son seleccionables.
-    expect(screen.getByText('Obligatorio')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Gestionar roles' })).toBeChecked();
-    expect(screen.getByRole('switch', { name: 'Gestionar roles' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Administrador' })).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Conectarse a voz' })).toBeDisabled();
+    expect(screen.getByText("Obligatorio")).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "Gestionar roles" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Gestionar roles" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("switch", { name: "Administrador" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("switch", { name: "Conectarse a voz" }),
+    ).toBeDisabled();
 
-    const sendSwitch = screen.getByRole('switch', { name: 'Enviar mensajes' });
+    const sendSwitch = screen.getByRole("switch", { name: "Enviar mensajes" });
     expect(sendSwitch).not.toBeChecked();
     expect(sendSwitch).not.toBeDisabled();
 
-    // Modificar borrador y luego descartar cambios sin escribir al servidor.
     fireEvent.click(sendSwitch);
     expect(sendSwitch).toBeChecked();
-    expect(screen.getByText('Tenés cambios sin guardar.')).toBeInTheDocument();
+    expect(screen.getByText("Tenés cambios sin guardar.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }));
+    fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
     expect(sendSwitch).not.toBeChecked();
-    expect(screen.queryByText('Tenés cambios sin guardar.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Tenés cambios sin guardar."),
+    ).not.toBeInTheDocument();
     expect(serversApi.updateRolePermissions).not.toHaveBeenCalled();
 
-    // Volver a modificar y guardar el reemplazo completo ordenado.
     fireEvent.click(sendSwitch);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     });
 
-    expect(serversApi.updateRolePermissions).toHaveBeenCalledWith(server.id, 'members', [
-      'MANAGE_ROLES',
-      'SEND_MESSAGES',
-      'VIEW_CHANNEL',
-    ]);
-    expect(screen.getByText('Permisos guardados')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(serversApi.updateRolePermissions).toHaveBeenCalledWith(
+      server.id,
+      "members",
+      ["MANAGE_ROLES", "SEND_MESSAGES", "VIEW_CHANNEL"],
+    );
+    expect(screen.getByText("Permisos guardados")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
   });
 
-  it('pide confirmación al intentar salir del editor con cambios pendientes (botón Volver y BackHandler)', async () => {
-    renderWithProviders({ name: 'role-editor', server, roleId: 'members' });
+  it("pide confirmación al intentar salir del editor con cambios pendientes (botón Volver y BackHandler)", async () => {
+    renderWithProviders({ name: "role-editor", server, roleId: "members" });
 
-    const sendSwitch = await screen.findByRole('switch', { name: 'Enviar mensajes' });
-    fireEvent.click(sendSwitch);
-    expect(screen.getByText('Tenés cambios sin guardar.')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Volver a roles' }));
-    expect(mocks.alert).toHaveBeenCalledTimes(1);
-    const [, , cancelButtons] = mocks.alert.mock.calls[0] as [string, string, AlertButton[]];
-    act(() => {
-      cancelButtons.find((btn) => btn.text === 'Cancelar')?.onPress?.();
+    const sendSwitch = await screen.findByRole("switch", {
+      name: "Enviar mensajes",
     });
-    expect(screen.getByTestId('current-route')).toHaveTextContent('role-editor:members');
+    fireEvent.click(sendSwitch);
+    expect(screen.getByText("Tenés cambios sin guardar.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Volver a roles" }));
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    const [, , cancelButtons] = mocks.alert.mock.calls[0] as [
+      string,
+      string,
+      AlertButton[],
+    ];
+    act(() => {
+      cancelButtons.find((btn) => btn.text === "Cancelar")?.onPress?.();
+    });
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:members",
+    );
     expect(sendSwitch).toBeChecked();
 
-    // Hardware back en Android también solicita confirmación.
     act(() => {
       mocks.backListeners.forEach((listener) => listener());
     });
     expect(mocks.alert).toHaveBeenCalledTimes(2);
-    const [, , discardButtons] = mocks.alert.mock.calls[1] as [string, string, AlertButton[]];
+    const [, , discardButtons] = mocks.alert.mock.calls[1] as [
+      string,
+      string,
+      AlertButton[],
+    ];
     act(() => {
-      discardButtons.find((btn) => btn.text === 'Descartar')?.onPress?.();
+      discardButtons.find((btn) => btn.text === "Descartar")?.onPress?.();
     });
-    expect(screen.getByTestId('current-route')).toHaveTextContent('roles');
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
   });
 
-  it('preserva permisos desconocidos, detecta cambios remotos y maneja errores de carga, creación y guardado', async () => {
-    // 1. Error inicial de carga y reintento exitoso.
-    vi.mocked(serversApi.getRoleManagementContext).mockRejectedValueOnce(new Error('network'));
-    renderWithProviders({ name: 'roles', server });
+  it("preserva permisos desconocidos, detecta cambios remotos y maneja errores de carga, creación y guardado", async () => {
+    vi.mocked(serversApi.getRoleManagementContext).mockRejectedValueOnce(
+      new Error("network"),
+    );
+    renderWithProviders({ name: "roles", server });
 
     expect(
-      await screen.findByText('No pudimos cargar la administración de roles.'),
+      await screen.findByText("No pudimos cargar la administración de roles."),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reintentar carga de roles' }));
-    expect(await screen.findByText('Miembros')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reintentar carga de roles" }),
+    );
+    expect(await screen.findByText("Miembros")).toBeInTheDocument();
 
-    // 2. Error 403 al crear un rol refresca capacidades y conserva el borrador del nombre.
     vi.mocked(serversApi.createRole).mockImplementationOnce(async () => {
       context.actor.canCreateRoles = false;
-      throw new ApiError('forbidden', 403, null);
+      throw new ApiError("forbidden", 403, null);
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear rol' }));
-    fireEvent.change(screen.getByLabelText('Nombre del nuevo rol'), {
-      target: { value: 'Temporal' },
+    fireEvent.click(screen.getByRole("button", { name: "Crear rol" }));
+    fireEvent.change(screen.getByLabelText("Nombre del nuevo rol"), {
+      target: { value: "Temporal" },
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirmar creación' }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar creación" }),
+      );
     });
     expect(
       await screen.findByText(
-        'No podés hacer este cambio. El rol está protegido o tus permisos cambiaron.',
+        "No podés hacer este cambio. El rol está protegido o tus permisos cambiaron.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Nombre del nuevo rol')).toHaveValue('Temporal');
-    expect(screen.getByRole('button', { name: 'Confirmar creación' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(screen.getByLabelText("Nombre del nuevo rol")).toHaveValue(
+      "Temporal",
     );
+    expect(
+      screen.getByRole("button", { name: "Confirmar creación" }),
+    ).toHaveAttribute("aria-disabled", "true");
 
-    // Limpiar borrador de creación y abrir editor de Miembros.
-    fireEvent.change(screen.getByLabelText('Nombre del nuevo rol'), { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar creación' }));
-    fireEvent.click(screen.getByRole('button', { name: /Miembros/ }));
+    fireEvent.change(screen.getByLabelText("Nombre del nuevo rol"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar creación" }));
+    fireEvent.click(screen.getByRole("button", { name: /Miembros/ }));
 
-    // 3. Error al guardar permisos conserva el borrador local y muestra alerta segura.
     vi.mocked(serversApi.updateRolePermissions).mockRejectedValueOnce(
-      new ApiError('internal', 500, { detail: 'secret stack' }),
+      new ApiError("internal", 500, { detail: "secret stack" }),
     );
-    const sendSwitch = screen.getByRole('switch', { name: 'Enviar mensajes' });
+    const sendSwitch = screen.getByRole("switch", { name: "Enviar mensajes" });
     fireEvent.click(sendSwitch);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     });
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/secret stack/)).not.toBeInTheDocument();
     expect(sendSwitch).toBeChecked();
 
-    // 4. Cambio remoto mientras hay borrador bloquea Guardar hasta Descartar cambios.
-    context.roles[2]!.permissions = ['VIEW_CHANNEL', 'MANAGE_ROLES', 'CREATE_INVITES'];
+    context.roles[2]!.permissions = [
+      "VIEW_CHANNEL",
+      "MANAGE_ROLES",
+      "CREATE_INVITES",
+    ];
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     });
-    // Si cambia la versión remota con borrador sucio:
     vi.mocked(serversApi.updateRolePermissions).mockRejectedValueOnce(
-      new ApiError('conflict', 409, null),
+      new ApiError("conflict", 409, null),
     );
-    fireEvent.click(screen.getByRole('switch', { name: 'Ver canales' }));
-    context.roles[2]!.permissions = ['MANAGE_ROLES', 'CREATE_INVITES'];
+    fireEvent.click(screen.getByRole("switch", { name: "Ver canales" }));
+    context.roles[2]!.permissions = ["MANAGE_ROLES", "CREATE_INVITES"];
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
     });
     expect(
-      await screen.findByText(/Los permisos de este rol cambiaron en el servidor/),
+      await screen.findByText(
+        /Los permisos de este rol cambiaron en el servidor/,
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(screen.getByRole("button", { name: "Guardar" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Descartar cambios' }));
-    expect(screen.getByRole('switch', { name: 'Crear invitaciones' })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar cambios" }));
+    expect(
+      screen.getByRole("switch", { name: "Crear invitaciones" }),
+    ).toBeChecked();
 
-    // 5. Permiso desconocido del servidor impide guardado destructivo.
-    context.roles[2]!.permissions = ['MANAGE_ROLES', 'FUTURE_PERMISSION'];
+    context.roles[2]!.permissions = ["MANAGE_ROLES", "FUTURE_PERMISSION"];
     cleanup();
     render(
       <NavigationProvider>
         <RoleEditorScreen
-          administrationActions={<span data-testid="ext-admin">Acciones futuras</span>}
-          membersTabContent={<span data-testid="ext-members">Panel miembros</span>}
+          administrationActions={
+            <span data-testid="ext-admin">Acciones futuras</span>
+          }
+          membersTabContent={
+            <span data-testid="ext-members">Panel miembros</span>
+          }
           roleId="members"
           server={server}
         />
       </NavigationProvider>,
     );
     expect(
-      await screen.findByRole('switch', { name: 'Permiso no reconocido: FUTURE_PERMISSION' }),
+      await screen.findByRole("switch", {
+        name: "Permiso no reconocido: FUTURE_PERMISSION",
+      }),
     ).toBeChecked();
-    expect(screen.getByText(/No se eliminarán automáticamente/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(
+      screen.getByText(/No se eliminarán automáticamente/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guardar" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
-    expect(screen.getByTestId('ext-admin')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Miembros' }));
-    expect(screen.getByTestId('ext-members')).toBeInTheDocument();
+    expect(screen.getByTestId("ext-admin")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+    expect(screen.getByTestId("ext-members")).toBeInTheDocument();
+  });
+});
+
+describe("Etapa 2 — Reordenamiento de roles en ServerRolesScreen", () => {
+  it("oculta Reordenar cuando el actor tiene menos de dos posiciones reordenables y muestra flechas solo en modo Reordenar", async () => {
+    // Contexto por defecto tiene reorderablePositions: [0] (solo 1 slot).
+    renderWithProviders({ name: "roles", server });
+    await screen.findByText("Gestores");
+    expect(
+      screen.queryByRole("button", { name: "Reordenar" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Subir / }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Bajar / }),
+    ).not.toBeInTheDocument();
+
+    cleanup();
+    context = makeReorderableContext();
+    renderWithProviders({ name: "roles", server });
+
+    const reorderBtn = await screen.findByRole("button", { name: "Reordenar" });
+    // En modo normal no hay flechas visibles.
+    expect(
+      screen.queryByRole("button", { name: /Subir / }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(reorderBtn);
+
+    // En modo Reordenar aparecen las flechas y se deshabilita navegar al editor.
+    expect(
+      screen.getByRole("button", { name: "Subir Soporte" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Bajar Moderadores" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Moderadores"));
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
+
+    // Salir con Cancelar oculta las flechas y reactiva navegación al editor.
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(
+      screen.queryByRole("button", { name: "Subir Soporte" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Moderadores/ }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:mod",
+    );
+  });
+
+  it("mueve roles localmente preservando posiciones protegidas, permite cancelar sin llamadas HTTP y guarda en una única operación", async () => {
+    context = makeReorderableContext();
+    renderWithProviders({ name: "roles", server });
+    const mentions = renderHook(() => useServerRoles(server.id));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reordenar" }));
+
+    // Sin cambios, Guardar orden está deshabilitado.
+    expect(
+      screen.getByRole("button", { name: "Guardar orden" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Bot Protegido está en posición 1 (Jerarquía #3) y no se puede mover.
+    expect(screen.getByText("Posición protegida")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Subir Bot Protegido" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Bajar Bot Protegido" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Moderadores está al tope (#1), no puede subir más; Miembros al fondo (#4), no puede bajar más.
+    expect(
+      screen.getByRole("button", { name: "Subir Moderadores" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Bajar Miembros" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Bajar Soporte (estaba en #2, posición 2): salta sobre Bot Protegido (#3, posición 1) y pasa a #4 (posición 0), mientras Miembros sube a #2 (posición 2).
+    fireEvent.click(screen.getByRole("button", { name: "Bajar Soporte" }));
+    expect(
+      screen.getByText("Tenés cambios de orden sin guardar."),
+    ).toBeInTheDocument();
+    expect(serversApi.reorderRoles).not.toHaveBeenCalled();
+
+    // Cancelar restaura el orden confirmado sin enviar requests.
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(serversApi.reorderRoles).not.toHaveBeenCalled();
+    const normalButtons = screen
+      .getAllByRole("button")
+      .filter((btn) =>
+        ["Moderadores", "Soporte", "Bot Protegido", "Miembros"].some((n) =>
+          btn.textContent?.includes(n),
+        ),
+      );
+    expect(normalButtons.map((btn) => btn.textContent)).toEqual([
+      expect.stringContaining("Moderadores"),
+      expect.stringContaining("Soporte"),
+      expect.stringContaining("Bot Protegido"),
+      expect.stringContaining("Miembros"),
+    ]);
+
+    // Volver a entrar, realizar dos movimientos locales y guardar en una única llamada HTTP.
+    fireEvent.click(screen.getByRole("button", { name: "Reordenar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bajar Moderadores" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bajar Moderadores" }));
+    expect(serversApi.reorderRoles).not.toHaveBeenCalled();
+
+    const saveDeferred = deferred<{ data: ServerRole[] }>();
+    vi.mocked(serversApi.reorderRoles).mockImplementationOnce(
+      async (_serverId, roleIds) => {
+        const res = await saveDeferred.promise;
+        const byId = new Map(context.roles.map((role) => [role.id, role]));
+        context.roles = roleIds.map((id, index) => ({
+          ...byId.get(id)!,
+          position: roleIds.length - index - 1,
+        }));
+        return res;
+      },
+    );
+
+    const saveBtn = screen.getByRole("button", { name: "Guardar orden" });
+    await act(async () => {
+      fireEvent.click(saveBtn);
+      // Segundo clic mientras guarda debe bloquearse.
+      fireEvent.click(saveBtn);
+    });
+    expect(serversApi.reorderRoles).toHaveBeenCalledTimes(1);
+    expect(serversApi.reorderRoles).toHaveBeenCalledWith(
+      server.id,
+      ["helper", "members", "bot", "mod"],
+      expect.any(AbortSignal),
+    );
+
+    await act(async () => {
+      saveDeferred.resolve({
+        data: ["helper", "members", "bot", "mod"].map((id, idx) =>
+          makeRole(id, id, 3 - idx, ["VIEW_CHANNEL"]),
+        ),
+      });
+    });
+
+    expect(
+      await screen.findByText("Orden de roles guardado"),
+    ).toBeInTheDocument();
+    expect(
+      mentions.result.current.roles.find((role) => role.id === "helper")
+        ?.position,
+    ).toBe(3);
+    expect(
+      mentions.result.current.roles.find((role) => role.id === "bot")?.position,
+    ).toBe(1);
+  });
+
+  it("pide confirmación al navegar o presionar Atrás con cambios de orden pendientes", async () => {
+    context = makeReorderableContext();
+    renderWithProviders({ name: "roles", server });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reordenar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Subir Soporte" }));
+    expect(
+      screen.getByText("Tenés cambios de orden sin guardar."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Volver al servidor" }));
+    expect(mocks.alert).toHaveBeenCalledTimes(1);
+    const [, , cancelButtons] = mocks.alert.mock.calls[0] as [
+      string,
+      string,
+      AlertButton[],
+    ];
+    act(() => {
+      cancelButtons.find((btn) => btn.text === "Cancelar")?.onPress?.();
+    });
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
+    expect(
+      screen.getByText("Tenés cambios de orden sin guardar."),
+    ).toBeInTheDocument();
+
+    // Hardware Back también solicita confirmación antes de descartar.
+    act(() => {
+      mocks.backListeners.forEach((listener) => listener());
+    });
+    expect(mocks.alert).toHaveBeenCalledTimes(2);
+    const [, , discardButtons] = mocks.alert.mock.calls[1] as [
+      string,
+      string,
+      AlertButton[],
+    ];
+    act(() => {
+      discardButtons.find((btn) => btn.text === "Descartar")?.onPress?.();
+    });
+    expect(screen.getByTestId("current-route")).toHaveTextContent("server");
+    await screen.findByText("Este servidor no tiene canales todavia.");
+  });
+
+  it("detecta conflictos por cambio remoto y pérdida de autoridad durante la edición sin sobrescribir cambios", async () => {
+    context = makeReorderableContext();
+    renderWithProviders({ name: "roles", server });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reordenar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Subir Soporte" }));
+
+    // Otro administrador cambia el orden remotamente antes de guardar.
+    context.roles = [
+      context.roles[1]!,
+      context.roles[0]!,
+      context.roles[2]!,
+      context.roles[3]!,
+    ].map((role, index) => ({ ...role, position: 3 - index }));
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Guardar orden" }));
+    });
+
+    // Core detecta que la revisión cambió antes de hacer el PUT.
+    expect(serversApi.reorderRoles).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "La configuración cambió. Actualizá los roles antes de reintentar.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar orden" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Recuperar carga el estado actualizado.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cargar orden actualizado" }),
+      );
+    });
+    expect(
+      screen.queryByText("Tenés cambios de orden sin guardar."),
+    ).not.toBeInTheDocument();
+
+    // Si ahora el actor pierde autoridad durante la edición (403 o reducción de reorderablePositions):
+    fireEvent.click(screen.getByRole("button", { name: "Bajar Soporte" }));
+    context.actor.reorderablePositions = [];
+    context.roles.forEach((role) => {
+      role.capabilities.canReorder = false;
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Guardar orden" }));
+    });
+    expect(serversApi.reorderRoles).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Guardar orden" }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("Etapa 2 — Asignación y quita de roles en MembersScreen", () => {
+  it("consulta los roles de un miembro por membershipId, muestra asignados/no administrables y permite asignar y quitar roles", async () => {
+    renderWithProviders({ name: "members", server });
+
+    const brunoButton = await screen.findByRole("button", {
+      name: "Acciones para Bruno",
+    });
+    fireEvent.click(brunoButton);
+
+    const dialog = screen.getByRole("dialog");
+    expect(serversApi.getMemberRoles).toHaveBeenCalledWith(
+      server.id,
+      OTHER_MEMBERSHIP_ID,
+      expect.any(AbortSignal),
+    );
+    expect(serversApi.getMemberRoles).not.toHaveBeenCalledWith(
+      server.id,
+      OTHER_USER_ID,
+      expect.anything(),
+    );
+
+    // Muestra rol asignado actual y razones de indisponibilidad de roles fuera de alcance/jerarquía.
+    expect(
+      await within(dialog).findByText("El rol está fuera de tu jerarquía"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "El rol contiene permisos que no podés administrar",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Asignar rol Admin" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Asignar rol Auditor" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Asignar rol Moderador (evitando solicitudes duplicadas).
+    const assignDeferred = deferred<void>();
+    vi.mocked(serversApi.assignMemberRole).mockImplementationOnce(
+      async (_serverId, membershipId, roleId) => {
+        await assignDeferred.promise;
+        const target = memberRolesByMembership[membershipId]!;
+        const role = target.roles.find((item) => item.roleId === roleId)!;
+        role.assigned = true;
+        role.canAssign = false;
+        role.assignUnavailableReason = "ROLE_ALREADY_ASSIGNED";
+        role.canRemove = true;
+        role.removeUnavailableReason = null;
+      },
+    );
+
+    const assignModBtn = within(dialog).getByRole("button", {
+      name: "Asignar rol Moderador",
+    });
+    fireEvent.click(assignModBtn);
+    fireEvent.click(assignModBtn);
+    expect(serversApi.assignMemberRole).toHaveBeenCalledTimes(1);
+    expect(serversApi.assignMemberRole).toHaveBeenCalledWith(
+      server.id,
+      OTHER_MEMBERSHIP_ID,
+      "mod",
+      expect.any(AbortSignal),
+    );
+
+    await act(async () => {
+      assignDeferred.resolve();
+    });
+
+    expect(
+      await within(dialog).findByText("Rol asignado."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Quitar rol Moderador" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+
+    // Quitar rol Miembro.
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Quitar rol Miembro" }),
+      );
+    });
+    expect(serversApi.removeMemberRole).toHaveBeenCalledWith(
+      server.id,
+      OTHER_MEMBERSHIP_ID,
+      "member",
+      expect.any(AbortSignal),
+    );
+    expect(await within(dialog).findByText("Rol quitado.")).toBeInTheDocument();
+  });
+
+  it("muestra vista de solo lectura para un actor no autorizado", async () => {
+    memberRolesByMembership[OTHER_MEMBERSHIP_ID] = {
+      serverId: server.id,
+      membershipId: OTHER_MEMBERSHIP_ID,
+      roles: [
+        {
+          roleId: "mod",
+          name: "Moderador",
+          position: 1,
+          assigned: true,
+          canAssign: false,
+          assignUnavailableReason: "ROLE_ALREADY_ASSIGNED",
+          canRemove: false,
+          removeUnavailableReason: "MISSING_MANAGE_ROLES_PERMISSION",
+        },
+      ],
+    };
+
+    renderWithProviders({ name: "members", server });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Acciones para Bruno" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "No podés cambiar los roles de este miembro.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("No tenés permiso para gestionar roles"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Quitar rol Moderador" }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("maneja errores de carga, errores de autorización y miembro que abandonó el servidor sin mostrar éxito falso", async () => {
+    vi.mocked(serversApi.getMemberRoles).mockRejectedValueOnce(
+      new Error("network"),
+    );
+
+    renderWithProviders({ name: "members", server });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Acciones para Bruno" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "No pudimos cargar los roles del miembro.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Reintentar roles" }),
+    );
+    expect(
+      await within(dialog).findByRole("button", {
+        name: "Asignar rol Moderador",
+      }),
+    ).toBeInTheDocument();
+
+    // Si el miembro abandonó el servidor (404 al asignar):
+    vi.mocked(serversApi.assignMemberRole).mockRejectedValueOnce(
+      new ApiError("not found", 404, null),
+    );
+    delete memberRolesByMembership[OTHER_MEMBERSHIP_ID];
+
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Asignar rol Moderador" }),
+      );
+    });
+
+    expect(within(dialog).queryByText("Rol asignado.")).not.toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(
+        "El servidor o el rol ya no está disponible.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("permite autoadministración de roles sobre el propio miembro sin ofrecer MD ni transferencia y refresca permisos del servidor", async () => {
+    const perms = renderHook(() => useServerPermissions(server.id), {
+      wrapper: ({ children }) => (
+        <AuthContext.Provider value={authValue}>
+          {children}
+        </AuthContext.Provider>
+      ),
+    });
+    await act(async () => {});
+    const initialCalls = vi.mocked(serversApi.getDefaultPermissions).mock.calls
+      .length;
+
+    renderWithProviders({ name: "members", server });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Acciones para Ana" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).queryByRole("button", { name: "Mandar MD" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Transferir propiedad" }),
+    ).not.toBeInTheDocument();
+
+    const assignSelfMod = await within(dialog).findByRole("button", {
+      name: "Asignar rol Moderador",
+    });
+
+    vi.mocked(serversApi.getDefaultPermissions).mockResolvedValue({
+      serverId: server.id,
+      permissions: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+      canManage: true,
+    });
+
+    await act(async () => {
+      fireEvent.click(assignSelfMod);
+    });
+
+    expect(serversApi.assignMemberRole).toHaveBeenCalledWith(
+      server.id,
+      SELF_MEMBERSHIP_ID,
+      "mod",
+      expect.any(AbortSignal),
+    );
+    expect(
+      vi.mocked(serversApi.getDefaultPermissions).mock.calls.length,
+    ).toBeGreaterThan(initialCalls);
+    expect(perms.result.current.permissions?.permissions).toContain(
+      "SEND_MESSAGES",
+    );
   });
 });
