@@ -402,6 +402,7 @@ export function ServerRolesScreen({
           blocked={isLoading || Boolean(error)}
           dirty={order.dirty}
           error={order.error}
+          loading={isLoading}
           onCancel={order.cancel}
           onRecover={() => void order.recover()}
           onSave={() => void order.save()}

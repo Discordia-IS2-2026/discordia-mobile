@@ -41,6 +41,7 @@ import type {
 import { NavigationProvider, useNav } from "../src/navigation";
 import type { Route } from "../src/navigation";
 import { permissionLabels } from "../src/roles/permissionLabels";
+import { useRoleOrder } from "../src/roles/useRoleOrder";
 import { MembersScreen } from "../src/screens/MembersScreen";
 import { RoleEditorScreen } from "../src/screens/RoleEditorScreen";
 import { ServerRolesScreen } from "../src/screens/ServerRolesScreen";
@@ -1193,6 +1194,130 @@ describe("Etapa 2 — Reordenamiento de roles en ServerRolesScreen", () => {
     expect(screen.getByTestId("current-route")).toHaveTextContent("server");
     await screen.findByText("Este servidor no tiene canales todavia.");
   });
+
+  it("conserva el borrador si fallan guardado y recuperación, y lo reemplaza solo después de una recarga exitosa", async () => {
+    context = makeReorderableContext();
+    renderWithProviders({ name: "roles", server });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Reordenar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Subir Soporte" }));
+    const displayedOrder = () =>
+      screen
+        .getAllByRole("button", { name: /^Subir / })
+        .map((button) => button.getAttribute("aria-label"));
+    const draftOrder = displayedOrder();
+
+    vi.mocked(serversApi.reorderRoles).mockRejectedValueOnce(
+      new Error("network"),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Guardar orden" }));
+    });
+    expect(
+      await screen.findByText("No pudimos guardar el orden de roles."),
+    ).toBeInTheDocument();
+
+    vi.mocked(serversApi.getRoleManagementContext).mockRejectedValueOnce(
+      new Error("network"),
+    );
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cargar orden actualizado" }),
+      );
+    });
+    expect(
+      await screen.findByText(
+        "No pudimos cargar el orden actualizado. Tus cambios se conservaron. Intentá de nuevo.",
+      ),
+    ).toBeInTheDocument();
+    expect(displayedOrder()).toEqual(draftOrder);
+    expect(
+      screen.getByText("Tenés cambios de orden sin guardar."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar orden" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Cargar orden actualizado" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+
+    // A retry must keep the draft visible until the new snapshot arrives.
+    const recovery = deferred<RoleManagementContext>();
+    vi.mocked(serversApi.getRoleManagementContext).mockReturnValueOnce(
+      recovery.promise,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cargar orden actualizado" }),
+    );
+    expect(displayedOrder()).toEqual(draftOrder);
+    expect(
+      screen.getByText("Tenés cambios de orden sin guardar."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Cargar orden actualizado" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    const byId = new Map(context.roles.map((role) => [role.id, role]));
+    context.roles = ["mod", "members", "bot", "helper"].map((id, index) => ({
+      ...byId.get(id)!,
+      position: 3 - index,
+    }));
+    await act(async () => {
+      recovery.resolve(structuredClone(context));
+    });
+    expect(displayedOrder()).toEqual([
+      "Subir Moderadores",
+      "Subir Miembros",
+      "Subir Bot Protegido",
+      "Subir Soporte",
+    ]);
+    expect(
+      screen.queryByText("Tenés cambios de orden sin guardar."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Tus cambios se conservaron/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Guardar orden" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Subir Bot Protegido" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(serversApi.reorderRoles).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["otro servidor", "IDs duplicados"])(
+    "conserva dirty y el borrador si el contexto recuperado tiene %s",
+    async (invalidContext) => {
+      const original = makeReorderableContext();
+      const fresh = structuredClone(original);
+      if (invalidContext === "otro servidor") fresh.serverId = "server-b";
+      else fresh.roles[1] = { ...fresh.roles[0]! };
+      const { result } = renderHook(() =>
+        useRoleOrder({
+          serverId: server.id,
+          context: original,
+          isLoading: false,
+          loadError: null,
+          reload: async () => fresh,
+          reorderRoles: vi.fn(),
+          onSaved: vi.fn(),
+        }),
+      );
+      act(() => result.current.start());
+      act(() => result.current.move("helper", "up"));
+      const draftIds = result.current.ids;
+      expect(result.current.dirty).toBe(true);
+
+      await act(async () => result.current.recover());
+
+      expect(result.current.ids).toBe(draftIds);
+      expect(result.current.base).toBe(original);
+      expect(result.current.editing).toBe(true);
+      expect(result.current.dirty).toBe(true);
+      expect(result.current.error).toContain("Tus cambios se conservaron");
+    },
+  );
 
   it("detecta conflictos por cambio remoto y pérdida de autoridad durante la edición sin sobrescribir cambios", async () => {
     context = makeReorderableContext();

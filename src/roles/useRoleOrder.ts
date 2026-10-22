@@ -167,17 +167,26 @@ export function useRoleOrder({
     const expectedServerId = scopeRef.current;
     const fresh = await reload();
     if (!mountedRef.current || scopeRef.current !== expectedServerId) return;
+    if (
+      !fresh ||
+      fresh.serverId !== expectedServerId ||
+      fresh.roles.some((role) => role.serverId !== expectedServerId) ||
+      !isRoleOrderAllowed(
+        fresh,
+        fresh.roles.map((role) => role.id),
+      )
+    ) {
+      setError(
+        "No pudimos cargar el orden actualizado. Tus cambios se conservaron. Intentá de nuevo.",
+      );
+      return;
+    }
+    setDraft({
+      base: fresh,
+      ids: fresh.roles.map((role) => role.id),
+    });
     setError(null);
     setAnnouncement("");
-    if (fresh) {
-      setDraft({
-        base: fresh,
-        ids: fresh.roles.map((role) => role.id),
-      });
-    } else {
-      setEditing(false);
-      setDraft(null);
-    }
   }, [reload]);
 
   const save = useCallback(async () => {

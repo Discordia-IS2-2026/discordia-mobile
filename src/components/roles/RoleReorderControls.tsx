@@ -6,6 +6,7 @@ export interface RoleReorderToolbarProps {
   dirty: boolean;
   stale: boolean;
   saving: boolean;
+  loading: boolean;
   blocked: boolean;
   error: string | null;
   announcement: string;
@@ -18,6 +19,7 @@ export function RoleReorderToolbar({
   dirty,
   stale,
   saving,
+  loading,
   blocked,
   error,
   announcement,
@@ -26,7 +28,7 @@ export function RoleReorderToolbar({
   onRecover,
 }: RoleReorderToolbarProps) {
   const saveDisabled = !dirty || saving || stale || blocked;
-  const recoverDisabled = saving || blocked;
+  const recoverDisabled = saving || loading;
 
   return (
     <View style={styles.toolbarCard}>
