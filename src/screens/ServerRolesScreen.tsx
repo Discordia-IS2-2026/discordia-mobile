@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,17 +9,25 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { getRoleManagementErrorMessage, useRoleManagement } from '@discordia/core';
-import type { ServerSummary } from '@discordia/core';
+import {
+  getRoleManagementErrorMessage,
+  useRoleManagement,
+} from "@discordia/core";
+import type { ServerSummary } from "@discordia/core";
 
-import { useNav } from '../navigation';
-import type { RoleEditorTab } from '../navigation';
-import { permissionSummary } from '../roles/permissionLabels';
-import { colors, radius, spacing } from '../theme';
-import { RoleEditorScreen } from './RoleEditorScreen';
+import {
+  RoleReorderButtons,
+  RoleReorderToolbar,
+} from "../components/roles/RoleReorderControls";
+import { useNav } from "../navigation";
+import type { RoleEditorTab } from "../navigation";
+import { permissionSummary } from "../roles/permissionLabels";
+import { useRoleOrder } from "../roles/useRoleOrder";
+import { colors, radius, spacing } from "../theme";
+import { RoleEditorScreen } from "./RoleEditorScreen";
 
 export interface ServerRolesScreenProps {
   server: ServerSummary;
@@ -30,18 +38,33 @@ export interface ServerRolesScreenProps {
 export function ServerRolesScreen({
   server,
   roleId,
-  initialTab = 'permissions',
+  initialTab = "permissions",
 }: ServerRolesScreenProps) {
   const { route, go } = useNav();
   const insets = useSafeAreaInsets();
   const management = useRoleManagement(server.id);
-  const { context, roles, isLoading, error, reload, createRole } = management;
+  const { context, roles, isLoading, error, reload, createRole, reorderRoles } =
+    management;
 
   const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState('');
+  const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const handleOrderSaved = useCallback(() => {
+    setNotice("Orden de roles guardado");
+  }, []);
+
+  const order = useRoleOrder({
+    serverId: server.id,
+    context,
+    isLoading,
+    loadError: error,
+    reload,
+    reorderRoles,
+    onSaved: handleOrderSaved,
+  });
 
   const creatingRef = useRef(false);
   const confirmingRef = useRef(false);
@@ -50,21 +73,28 @@ export function ServerRolesScreen({
   scopeRef.current = server.id;
 
   const routeRoleId =
-    route.name === 'role-editor' && route.server.id === server.id ? route.roleId : undefined;
+    route.name === "role-editor" && route.server.id === server.id
+      ? route.roleId
+      : undefined;
   const routeTab =
-    route.name === 'role-editor' && route.server.id === server.id ? route.tab : undefined;
+    route.name === "role-editor" && route.server.id === server.id
+      ? route.tab
+      : undefined;
   const activeRoleId = roleId ?? routeRoleId;
 
   const createDirty = showCreate && name.length > 0;
+  const busy = creating || order.saving;
+  const hasUnsavedChanges = createDirty || order.dirty;
+
   const latestRef = useRef({
     serverId: server.id,
-    creating,
-    createDirty,
+    busy,
+    hasUnsavedChanges,
   });
   latestRef.current = {
     serverId: server.id,
-    creating,
-    createDirty,
+    busy,
+    hasUnsavedChanges,
   };
 
   useEffect(() => {
@@ -76,7 +106,7 @@ export function ServerRolesScreen({
 
   useEffect(() => {
     setShowCreate(false);
-    setName('');
+    setName("");
     setCreating(false);
     setCreateError(null);
     setNotice(null);
@@ -98,74 +128,99 @@ export function ServerRolesScreen({
     [roles, server.id],
   );
 
-  const confirmIfDirty = useCallback(
-    (onConfirm: () => void) => {
-      const current = latestRef.current;
-      if (current.creating || confirmingRef.current) return;
-      if (!current.createDirty) {
-        onConfirm();
-        return;
-      }
-      const expectedServerId = current.serverId;
-      confirmingRef.current = true;
-      Alert.alert(
-        'Cambios sin guardar',
-        'Tenés cambios sin guardar. ¿Querés descartarlos?',
-        [
-          {
-            text: 'Cancelar',
-            style: 'cancel',
-            onPress: () => {
-              confirmingRef.current = false;
-            },
-          },
-          {
-            text: 'Descartar',
-            style: 'destructive',
-            onPress: () => {
-              confirmingRef.current = false;
-              if (!mountedRef.current || scopeRef.current !== expectedServerId) return;
-              onConfirm();
-            },
-          },
-        ],
+  const activeContext = order.editing ? order.base : context;
+
+  const displayRoles = useMemo(() => {
+    if (!order.editing) return orderedRoles;
+    const sourceRoles = order.base?.roles ?? orderedRoles;
+    const byId = new Map(sourceRoles.map((role) => [role.id, role]));
+    return order.ids
+      .map((id) => byId.get(id))
+      .filter((role): role is NonNullable<typeof role> => Boolean(role));
+  }, [order.base, order.editing, order.ids, orderedRoles]);
+
+  const confirmIfDirty = useCallback((onConfirm: () => void) => {
+    const current = latestRef.current;
+    if (current.busy || confirmingRef.current) return;
+    if (!current.hasUnsavedChanges) {
+      onConfirm();
+      return;
+    }
+    const expectedServerId = current.serverId;
+    confirmingRef.current = true;
+    Alert.alert(
+      "Cambios sin guardar",
+      "Tenés cambios sin guardar. ¿Querés descartarlos?",
+      [
         {
-          cancelable: true,
-          onDismiss: () => {
+          text: "Cancelar",
+          style: "cancel",
+          onPress: () => {
             confirmingRef.current = false;
           },
         },
-      );
-    },
-    [],
-  );
+        {
+          text: "Descartar",
+          style: "destructive",
+          onPress: () => {
+            confirmingRef.current = false;
+            if (!mountedRef.current || scopeRef.current !== expectedServerId)
+              return;
+            onConfirm();
+          },
+        },
+      ],
+      {
+        cancelable: true,
+        onDismiss: () => {
+          confirmingRef.current = false;
+        },
+      },
+    );
+  }, []);
 
   const handleBackToServer = useCallback(() => {
     confirmIfDirty(() => {
+      order.cancel();
       setShowCreate(false);
-      setName('');
+      setName("");
       setCreateError(null);
       setNotice(null);
-      go({ name: 'server', server, key: Date.now() });
+      go({ name: "server", server, key: Date.now() });
     });
-  }, [confirmIfDirty, go, server]);
+  }, [confirmIfDirty, go, order, server]);
 
   useEffect(() => {
     if (activeRoleId) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      handleBackToServer();
-      return true;
-    });
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        handleBackToServer();
+        return true;
+      },
+    );
     return () => subscription.remove();
   }, [activeRoleId, handleBackToServer]);
 
   const handleSelectRole = (selectedRoleId: string) => {
+    if (order.editing || busy) return;
     confirmIfDirty(() => {
       setShowCreate(false);
-      setName('');
+      setName("");
       setCreateError(null);
       setNotice(null);
-      go({ name: 'role-editor', server, roleId: selectedRoleId });
+      go({ name: "role-editor", server, roleId: selectedRoleId });
+    });
+  };
+
+  const handleStartReorder = () => {
+    if (!order.canStart || busy) return;
+    confirmIfDirty(() => {
+      setShowCreate(false);
+      setName("");
+      setCreateError(null);
+      setNotice(null);
+      order.start();
     });
   };
 
@@ -173,11 +228,12 @@ export function ServerRolesScreen({
     setNotice(null);
     const trimmed = name.trim();
     if (!trimmed || trimmed.length > 100) {
-      setCreateError('El nombre debe tener entre 1 y 100 caracteres.');
+      setCreateError("El nombre debe tener entre 1 y 100 caracteres.");
       return;
     }
     if (
       creatingRef.current ||
+      order.editing ||
       !context?.actor.canCreateRoles ||
       isLoading ||
       Boolean(error)
@@ -191,14 +247,14 @@ export function ServerRolesScreen({
     try {
       const created = await createRole(trimmed);
       if (!mountedRef.current || scopeRef.current !== expectedServerId) return;
-      setName('');
+      setName("");
       setShowCreate(false);
-      setNotice('Rol creado');
-      go({ name: 'role-editor', server, roleId: created.id });
+      setNotice("Rol creado");
+      go({ name: "role-editor", server, roleId: created.id });
     } catch (caught) {
       if (mountedRef.current && scopeRef.current === expectedServerId) {
         setCreateError(
-          getRoleManagementErrorMessage(caught, 'No pudimos crear el rol.'),
+          getRoleManagementErrorMessage(caught, "No pudimos crear el rol."),
         );
       }
     } finally {
@@ -215,7 +271,7 @@ export function ServerRolesScreen({
         initialNotice={notice}
         initialTab={routeTab ?? initialTab}
         management={management}
-        onBack={() => go({ name: 'roles', server })}
+        onBack={() => go({ name: "roles", server })}
         onClearNotice={() => setNotice(null)}
         roleId={activeRoleId}
         server={server}
@@ -224,9 +280,9 @@ export function ServerRolesScreen({
   }
 
   const canCreate = context?.actor.canCreateRoles === true;
-  const createButtonDisabled = creating || isLoading || Boolean(error);
+  const createButtonDisabled = busy || isLoading || Boolean(error);
   const confirmCreateDisabled =
-    creating || isLoading || Boolean(error) || !canCreate;
+    busy || isLoading || Boolean(error) || !canCreate;
   const refreshing = isLoading && context !== null;
 
   return (
@@ -235,9 +291,9 @@ export function ServerRolesScreen({
         <Pressable
           accessibilityLabel="Volver al servidor"
           accessibilityRole="button"
-          disabled={creating}
+          disabled={busy}
           onPress={handleBackToServer}
-          style={[styles.backButton, creating && styles.disabled]}
+          style={[styles.backButton, busy && styles.disabled]}
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
@@ -249,41 +305,54 @@ export function ServerRolesScreen({
             Jerarquía de mayor a menor posición
           </Text>
         </View>
-        {canCreate && !showCreate && (
-          <Pressable
-            accessibilityLabel="Crear rol"
-            accessibilityRole="button"
-            disabled={createButtonDisabled}
-            onPress={() => {
-              setShowCreate(true);
-              setName('');
-              setCreateError(null);
-              setNotice(null);
-            }}
-            style={({ pressed }) => [
-              styles.createTrigger,
-              createButtonDisabled && styles.disabled,
-              pressed && !createButtonDisabled && styles.pressed,
-            ]}
-          >
-            <Text style={styles.createTriggerText}>Crear rol</Text>
-          </Pressable>
-        )}
+        <View style={styles.headerActions}>
+          {!order.editing && order.canStart && (
+            <Pressable
+              accessibilityLabel="Reordenar"
+              accessibilityRole="button"
+              disabled={createButtonDisabled}
+              onPress={handleStartReorder}
+              style={({ pressed }) => [
+                styles.reorderTrigger,
+                createButtonDisabled && styles.disabled,
+                pressed && !createButtonDisabled && styles.pressed,
+              ]}
+            >
+              <Text style={styles.reorderTriggerText}>Reordenar</Text>
+            </Pressable>
+          )}
+          {!order.editing && canCreate && !showCreate && (
+            <Pressable
+              accessibilityLabel="Crear rol"
+              accessibilityRole="button"
+              disabled={createButtonDisabled}
+              onPress={() => {
+                setShowCreate(true);
+                setName("");
+                setCreateError(null);
+                setNotice(null);
+              }}
+              style={({ pressed }) => [
+                styles.createTrigger,
+                createButtonDisabled && styles.disabled,
+                pressed && !createButtonDisabled && styles.pressed,
+              ]}
+            >
+              <Text style={styles.createTriggerText}>Crear rol</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
 
       {refreshing && (
         <View accessibilityLiveRegion="polite" style={styles.statusBanner}>
-          <Text style={styles.statusText}>
-            Actualizando capacidades...
-          </Text>
+          <Text style={styles.statusText}>Actualizando capacidades...</Text>
         </View>
       )}
 
       {notice && (
         <View accessibilityLiveRegion="polite" style={styles.successBanner}>
-          <Text style={styles.successText}>
-            {notice}
-          </Text>
+          <Text style={styles.successText}>{notice}</Text>
         </View>
       )}
 
@@ -295,7 +364,7 @@ export function ServerRolesScreen({
           <Pressable
             accessibilityLabel="Reintentar carga de roles"
             accessibilityRole="button"
-            disabled={creating || isLoading}
+            disabled={busy || isLoading}
             onPress={() => void reload()}
             style={styles.retryButton}
           >
@@ -304,7 +373,21 @@ export function ServerRolesScreen({
         </View>
       )}
 
-      {showCreate && (
+      {order.editing && (
+        <RoleReorderToolbar
+          announcement={order.announcement}
+          blocked={isLoading || Boolean(error)}
+          dirty={order.dirty}
+          error={order.error}
+          onCancel={order.cancel}
+          onRecover={() => void order.recover()}
+          onSave={() => void order.save()}
+          saving={order.saving}
+          stale={order.stale}
+        />
+      )}
+
+      {!order.editing && showCreate && (
         <View style={styles.createCard}>
           <Text style={styles.createLabel}>Nombre del nuevo rol</Text>
           <TextInput
@@ -334,7 +417,7 @@ export function ServerRolesScreen({
               onPress={() => {
                 confirmIfDirty(() => {
                   setShowCreate(false);
-                  setName('');
+                  setName("");
                   setCreateError(null);
                 });
               }}
@@ -347,10 +430,13 @@ export function ServerRolesScreen({
               accessibilityRole="button"
               disabled={confirmCreateDisabled}
               onPress={() => void handleCreateRole()}
-              style={[styles.primaryButton, confirmCreateDisabled && styles.disabled]}
+              style={[
+                styles.primaryButton,
+                confirmCreateDisabled && styles.disabled,
+              ]}
             >
               <Text style={styles.primaryButtonText}>
-                {creating ? 'Creando...' : 'Confirmar creación'}
+                {creating ? "Creando..." : "Confirmar creación"}
               </Text>
             </Pressable>
           </View>
@@ -362,24 +448,83 @@ export function ServerRolesScreen({
           styles.list,
           { paddingBottom: insets.bottom + spacing.lg },
         ]}
-        data={orderedRoles}
+        data={displayRoles}
         keyExtractor={(role) => role.id}
         ListEmptyComponent={
           isLoading && !context ? (
             <View style={styles.emptyBox}>
               <ActivityIndicator color={colors.accent} size="small" />
-              <Text style={styles.empty}>
-                Cargando roles...
-              </Text>
+              <Text style={styles.empty}>Cargando roles...</Text>
             </View>
           ) : !error ? (
             <Text style={styles.empty}>No hay roles en este servidor.</Text>
           ) : null
         }
         renderItem={({ item, index }) => {
-          const isDefault = context?.defaultRoleId === item.id;
-          const capabilities = context?.roles.find((role) => role.id === item.id)?.capabilities;
-          const readOnly = Boolean(capabilities && !capabilities.canEditPermissions);
+          const isDefault = activeContext?.defaultRoleId === item.id;
+          const capabilities = activeContext?.roles.find(
+            (role) => role.id === item.id,
+          )?.capabilities;
+          const readOnly = Boolean(
+            capabilities && !capabilities.canEditPermissions,
+          );
+          const protectedPosition = Boolean(
+            order.editing && capabilities && !capabilities.canReorder,
+          );
+          const effectivePosition = order.editing
+            ? displayRoles.length - index - 1
+            : item.position;
+
+          const rowContent = (
+            <View style={styles.roleInfo}>
+              <View style={styles.roleHeader}>
+                <Text style={styles.roleName}>{item.name}</Text>
+                {isDefault && (
+                  <View style={styles.defaultBadge}>
+                    <Text style={styles.defaultBadgeText}>Predeterminado</Text>
+                  </View>
+                )}
+                {readOnly && (
+                  <View style={styles.readOnlyBadge}>
+                    <Text style={styles.readOnlyBadgeText}>Solo lectura</Text>
+                  </View>
+                )}
+                {protectedPosition && (
+                  <View style={styles.protectedBadge}>
+                    <Text style={styles.protectedBadgeText}>
+                      Posición protegida
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <Text style={styles.roleHierarchy}>
+                Jerarquía #{index + 1} · Posición {effectivePosition}
+              </Text>
+              <Text numberOfLines={2} style={styles.rolePermissions}>
+                {permissionSummary(item)}
+              </Text>
+            </View>
+          );
+
+          if (order.editing) {
+            return (
+              <View
+                style={[
+                  styles.roleRow,
+                  protectedPosition && styles.roleRowProtected,
+                ]}
+              >
+                {rowContent}
+                <RoleReorderButtons
+                  canMoveDown={order.canMove(item.id, "down")}
+                  canMoveUp={order.canMove(item.id, "up")}
+                  onMoveDown={() => order.move(item.id, "down")}
+                  onMoveUp={() => order.move(item.id, "up")}
+                  roleName={item.name}
+                />
+              </View>
+            );
+          }
 
           return (
             <Pressable
@@ -392,27 +537,7 @@ export function ServerRolesScreen({
                 creating && styles.disabled,
               ]}
             >
-              <View style={styles.roleInfo}>
-                <View style={styles.roleHeader}>
-                  <Text style={styles.roleName}>{item.name}</Text>
-                  {isDefault && (
-                    <View style={styles.defaultBadge}>
-                      <Text style={styles.defaultBadgeText}>Predeterminado</Text>
-                    </View>
-                  )}
-                  {readOnly && (
-                    <View style={styles.readOnlyBadge}>
-                      <Text style={styles.readOnlyBadgeText}>Solo lectura</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.roleHierarchy}>
-                  Jerarquía #{index + 1} · Posición {item.position}
-                </Text>
-                <Text numberOfLines={2} style={styles.rolePermissions}>
-                  {permissionSummary(item)}
-                </Text>
-              </View>
+              {rowContent}
               <Text style={styles.chevron}>›</Text>
             </Pressable>
           );
@@ -428,8 +553,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -441,8 +566,8 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
@@ -457,11 +582,29 @@ const styles = StyleSheet.create({
   headerTitle: {
     color: colors.textStrong,
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   headerSubtitle: {
     color: colors.textMuted,
     fontSize: 12,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  reorderTrigger: {
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  reorderTriggerText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: "700",
   },
   createTrigger: {
     borderRadius: radius.sm,
@@ -470,9 +613,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accent,
   },
   createTriggerText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   statusBanner: {
     marginHorizontal: spacing.lg,
@@ -490,34 +633,34 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    backgroundColor: 'rgba(35, 165, 90, 0.14)',
+    backgroundColor: "rgba(35, 165, 90, 0.14)",
   },
   successText: {
     color: colors.textStrong,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   errorBox: {
     marginHorizontal: spacing.lg,
     marginTop: spacing.md,
     borderWidth: 1,
-    borderColor: '#58383d',
+    borderColor: "#58383d",
     borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.sm,
-    backgroundColor: '#24191d',
+    backgroundColor: "#24191d",
   },
   errorText: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 13,
   },
   retryButton: {
-    alignSelf: 'flex-start',
+    alignSelf: "flex-start",
   },
   retryText: {
     color: colors.accent,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   createCard: {
     marginHorizontal: spacing.lg,
@@ -532,7 +675,7 @@ const styles = StyleSheet.create({
   createLabel: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   input: {
     borderWidth: 1,
@@ -544,11 +687,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.input,
   },
   createError: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 13,
   },
   createActions: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
@@ -556,8 +699,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.panelElevated,
@@ -566,29 +709,29 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   primaryButton: {
     flex: 1,
     minHeight: 40,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.accent,
     paddingHorizontal: spacing.md,
   },
   primaryButtonText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   list: {
     padding: spacing.lg,
     gap: spacing.sm,
   },
   roleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     borderWidth: 1,
     borderColor: colors.borderStrong,
@@ -596,20 +739,23 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     backgroundColor: colors.panel,
   },
+  roleRowProtected: {
+    borderColor: colors.border,
+  },
   roleInfo: {
     flex: 1,
     gap: 4,
   },
   roleHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: spacing.sm,
   },
   roleName: {
     color: colors.textStrong,
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   defaultBadge: {
     borderWidth: 1,
@@ -617,12 +763,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
     paddingVertical: 2,
-    backgroundColor: 'rgba(98, 102, 232, 0.16)',
+    backgroundColor: "rgba(98, 102, 232, 0.16)",
   },
   defaultBadgeText: {
     color: colors.textStrong,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   readOnlyBadge: {
     borderWidth: 1,
@@ -635,12 +781,25 @@ const styles = StyleSheet.create({
   readOnlyBadgeText: {
     color: colors.textMuted,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
+  },
+  protectedBadge: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+    backgroundColor: colors.panelElevated,
+  },
+  protectedBadgeText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
   },
   roleHierarchy: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   rolePermissions: {
     color: colors.text,
@@ -649,18 +808,18 @@ const styles = StyleSheet.create({
   chevron: {
     color: colors.textMuted,
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   emptyBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     gap: spacing.sm,
     marginTop: spacing.xl,
   },
   empty: {
     color: colors.textMuted,
     fontSize: 13,
-    textAlign: 'center',
+    textAlign: "center",
     marginTop: spacing.xl,
   },
   pressed: {
