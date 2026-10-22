@@ -19,6 +19,7 @@ import {
   invitesApi,
   serversApi,
   useAuth,
+  useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
   useUnread,
@@ -29,6 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 import { DragOrderList } from '../components/DragOrderList';
+import { ActionSheet } from '../components/ActionSheet';
 import { VoiceChannelsPanel } from '../components/voice/VoiceChannelsPanel';
 import { MentionBadge } from '../components/MentionBadge';
 import { mentionCountLabel } from '../mentionCount';
@@ -526,6 +528,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const [channels, setChannels] = useState<Channel[]>([]);
+  const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
+  useEffect(() => setOptionsChannel(null), [server.id]);
+  const permissionContext = useServerPermissions(server.id);
+  const canManageChannelPermissions = permissionContext.permissions?.canManage === true && !permissionContext.isLoading && !permissionContext.error;
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -722,9 +728,13 @@ export function ServerScreen({ server }: ServerScreenProps) {
         <Text style={styles.empty}>{isLoading ? 'Cargando canales...' : 'Este servidor no tiene canales todavia.'}</Text>
       )}
       {!order.editing && <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />}
+      {!order.editing && canManageChannelPermissions && <Text style={styles.sectionHint}>Mantené presionado un canal para editar sus permisos.</Text>}
       <DragOrderList items={order.editing ? order.items : decorateVoiceRows(order.items, voicePresence)} editable={order.editing && isOwner} disabled={order.saving}
         reorder={reorderRows} blockEnd={orderBlockEnd} accessibleDestination={accessibleOrderDestination}
         onChange={order.change} onDragging={order.setDragging}
+        onItemLongPress={canManageChannelPermissions && !order.editing ? (item) => {
+          if (item.kind === 'channel') setOptionsChannel(item.channel);
+        } : undefined}
         onItemPress={(item) => {
           if (order.editing || item.kind !== 'channel') return;
           // Canal de voz: tocar = unirse a la llamada (SCRUM-21). El texto abre el chat.
@@ -749,6 +759,20 @@ export function ServerScreen({ server }: ServerScreenProps) {
         bottomInset={insets.bottom + spacing.lg}
       />
 
+      {optionsChannel && optionsChannel.serverId === server.id && channels.some((item) => item.id === optionsChannel.id) && canManageChannelPermissions && (
+        <ActionSheet title={`Opciones de ${optionsChannel.name}`} visible onClose={() => setOptionsChannel(null)}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Editar permisos" style={[styles.secondaryButton, { minHeight: 48 }]} onPress={() => {
+            const channel = optionsChannel;
+            setOptionsChannel(null);
+            go({ name: 'channel-permissions', channel, server });
+          }}>
+            <Text style={styles.secondaryButtonText}>Editar permisos</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setOptionsChannel(null)} style={[styles.secondaryButton, { minHeight: 48 }]}>
+            <Text style={styles.secondaryButtonText}>Cerrar</Text>
+          </Pressable>
+        </ActionSheet>
+      )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}

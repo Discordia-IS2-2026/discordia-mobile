@@ -16,6 +16,7 @@ interface Props<T extends Item> {
   blockEnd?: (items: readonly T[], from: number) => number;
   accessibleDestination?: (items: readonly T[], from: number, direction: number) => number;
   onItemPress?: (item: T) => void;
+  onItemLongPress?: (item: T) => void;
   /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
   isUnread?: (item: T) => boolean;
   /**
@@ -30,7 +31,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, isUnread, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, isUnread, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -121,6 +122,12 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
           const label = [item.name, unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
+              onLongPress={!editable && !item.heading && onItemLongPress ? () => onItemLongPress(item) : undefined}
+              accessibilityHint={!editable && !item.heading && onItemLongPress ? 'Mantené presionado para abrir las opciones del canal' : undefined}
+              accessibilityActions={!editable && !item.heading && onItemLongPress ? [{ name: 'longpress', label: 'Opciones del canal' }] : undefined}
+              onAccessibilityAction={(event) => {
+                if (!editable && !item.heading && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
+              }}
               accessibilityLabel={unread || extra ? label : undefined}
               style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
               {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}

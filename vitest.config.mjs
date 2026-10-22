@@ -53,6 +53,7 @@ export default {
     include: [
       "scripts/coreRoles.test.ts",
       "scripts/roles.test.tsx",
+      "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",

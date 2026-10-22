@@ -30,6 +30,7 @@ import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ServerRolesScreen } from './src/screens/ServerRolesScreen';
+import { ChannelPermissionsScreen } from './src/screens/ChannelPermissionsScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
 import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -111,6 +112,8 @@ function AuthenticatedContent() {
       );
     case "channel":
       return <ChannelScreen channel={route.channel} server={route.server} />;
+    case "channel-permissions":
+      return <ChannelPermissionsScreen key={`${route.server.id}:${route.channel.id}`} channel={route.channel} server={route.server} />;
     case "channel-link":
       return (
         <ChannelLinkScreen
