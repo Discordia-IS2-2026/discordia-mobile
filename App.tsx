@@ -29,6 +29,7 @@ import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
+import { ServerRolesScreen } from './src/screens/ServerRolesScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
 import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -90,6 +91,17 @@ function AuthenticatedContent() {
       );
     case "members":
       return <MembersScreen server={route.server} />;
+    case "roles":
+      return <ServerRolesScreen key={`roles:${route.server.id}`} server={route.server} />;
+    case "role-editor":
+      return (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+          roleId={route.roleId}
+          initialTab={route.tab}
+        />
+      );
     case "transfers":
       return (
         <OwnershipTransfersScreen

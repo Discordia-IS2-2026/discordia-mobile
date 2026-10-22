@@ -6,6 +6,9 @@ import type { PropsWithChildren } from 'react';
 /** Pestañas del centro de notificaciones. */
 export type NotificationsTab = 'unread' | 'history';
 
+/** Pestañas del editor de un rol (preparado para Permisos y Miembros). */
+export type RoleEditorTab = 'permissions' | 'members';
+
 export type Route =
   | { name: 'login' }
   | { name: 'register' }
@@ -22,6 +25,8 @@ export type Route =
   | { name: 'direct-message'; conversationId: string; recipientId?: never }
   | { name: 'direct-message'; recipientId: string; conversationId?: never }
   | { name: 'members'; server: ServerSummary }
+  | { name: 'roles'; server: ServerSummary }
+  | { name: 'role-editor'; server: ServerSummary; roleId: string; tab?: RoleEditorTab }
   | { name: 'transfers'; serverId?: string; server?: ServerSummary };
 
 interface NavigationValue {

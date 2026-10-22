@@ -47,6 +47,7 @@ function SettingsModal({
   onClose,
   onDelete,
   onLeave,
+  onOpenRoles,
   onOpenTransfers,
 }: {
   server: ServerSummary;
@@ -54,6 +55,7 @@ function SettingsModal({
   onClose: () => void;
   onDelete: () => void;
   onLeave: () => void;
+  onOpenRoles: () => void;
   onOpenTransfers: () => void;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(null);
@@ -164,6 +166,18 @@ function SettingsModal({
               />
             </View>
           )}
+
+          <Text style={styles.sectionTitle}>Roles del servidor</Text>
+          <Text style={styles.sectionHint}>
+            Consulta la jerarquía de roles y administra sus permisos generales.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenRoles}
+            style={styles.secondaryButton}
+          >
+            <Text style={styles.secondaryButtonText}>Roles</Text>
+          </Pressable>
 
           <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
           <Text style={styles.sectionHint}>Revisa las solicitudes pendientes enviadas o recibidas.</Text>
@@ -746,6 +760,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
           onLeave={() => {
             setIsSettingsOpen(false);
             confirmLeave();
+          }}
+          onOpenRoles={() => {
+            setIsSettingsOpen(false);
+            go({ name: 'roles', server });
           }}
           onOpenTransfers={() => {
             setIsSettingsOpen(false);
