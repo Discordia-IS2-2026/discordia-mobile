@@ -559,6 +559,33 @@ beforeEach(() => {
       role.assignUnavailableReason = null;
     },
   );
+  vi.spyOn(serversApi, "setDefaultRole").mockImplementation(
+    async (serverId, defaultRoleId) => {
+      context.defaultRoleId = defaultRoleId;
+      return { serverId, defaultRoleId };
+    },
+  );
+  vi.spyOn(serversApi, "deleteRole").mockImplementation(
+    async (_serverId, id) => {
+      context.roles = context.roles
+        .filter((role) => role.id !== id)
+        .map((role, index, all) => ({
+          ...role,
+          position: all.length - index - 1,
+        }));
+    },
+  );
+  vi.spyOn(serversApi, "listRoleMembers").mockResolvedValue({
+    data: [
+      {
+        membershipId: SELF_MEMBERSHIP_ID,
+        userId: USER_ID,
+        joinedAt: "2026-10-01T00:00:00.000Z",
+      },
+    ],
+    nextCursor: null,
+    total: 1,
+  });
 });
 
 afterEach(() => {
@@ -1449,5 +1476,435 @@ describe("Etapa 2 — Asignación y quita de roles en MembersScreen", () => {
     expect(perms.result.current.permissions?.permissions).toContain(
       "SEND_MESSAGES",
     );
+  });
+});
+
+describe("Etapa 3 — Rol predeterminado, eliminación y miembros por rol", () => {
+  it("permite al owner establecer, reemplazar directamente y quitar el rol predeterminado reflejando la etiqueta en editor y listado", async () => {
+    context.actor.isOwner = true;
+    context.defaultRoleId = null;
+    context.roles.forEach((role) => {
+      role.capabilities.canEditPermissions = true;
+      role.capabilities.requiredPermissions = [];
+    });
+
+    renderWithProviders({ name: "roles", server });
+
+    // Ningún rol es predeterminado inicialmente.
+    await screen.findByText("Miembros");
+    expect(screen.queryByText("Predeterminado")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Miembros/ }));
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "role-editor:members",
+    );
+    expect(screen.queryByText("Predeterminado")).not.toBeInTheDocument();
+
+    // Establecer Miembros como predeterminado.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Establecer como predeterminado" }),
+      );
+    });
+    expect(
+      await screen.findByText("Miembros es ahora el rol predeterminado"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Predeterminado")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Quitar como predeterminado" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Eliminar rol" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Volver al listado y elegir Gestores para reemplazar directamente el predeterminado.
+    fireEvent.click(screen.getByRole("button", { name: "Volver a roles" }));
+    expect(screen.getByText("Predeterminado")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Gestores/ }));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Establecer como predeterminado" }),
+      );
+    });
+    expect(context.defaultRoleId).toBe("managers");
+    expect(
+      await screen.findByText("Gestores es ahora el rol predeterminado"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Quitar como predeterminado" }),
+    ).toBeInTheDocument();
+
+    // Quitar el predeterminado dejando el servidor sin rol predeterminado.
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Quitar como predeterminado" }),
+      );
+    });
+    expect(context.defaultRoleId).toBeNull();
+    expect(
+      await screen.findByText("Gestores ya no es el rol predeterminado"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Predeterminado")).not.toBeInTheDocument();
+    expect(
+      vi
+        .mocked(serversApi.setDefaultRole)
+        .mock.calls.map((call) => call.slice(0, 2)),
+    ).toEqual([
+      [server.id, "members"],
+      [server.id, "managers"],
+      [server.id, null],
+    ]);
+  });
+
+  it("permite a administradores no owner ver el estado predeterminado y auditar miembros de roles superiores sin poder modificar el predeterminado", async () => {
+    context.actor.isOwner = false;
+    context.actor.hasAdministratorRole = true;
+    context.actor.hasManageRolesPermission = false;
+    context.defaultRoleId = "managers";
+    context.roles[0]!.capabilities.canEditPermissions = false;
+
+    renderWithProviders({ name: "role-editor", server, roleId: "managers" });
+
+    expect(await screen.findByText("Predeterminado")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /como predeterminado/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Eliminar rol" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+    expect(await screen.findByText("Ana")).toBeInTheDocument();
+    expect(screen.getByText("Total: 1")).toBeInTheDocument();
+
+    // Un miembro común sin permisos administrativos no ve la pestaña Miembros ni ejecuta consultas.
+    cleanup();
+    vi.mocked(serversApi.listRoleMembers).mockClear();
+    context.actor.isOwner = false;
+    context.actor.hasAdministratorRole = false;
+    context.actor.hasManageRolesPermission = false;
+
+    renderWithProviders({ name: "role-editor", server, roleId: "managers" });
+    await screen.findByText("Rol predeterminado");
+    expect(
+      screen.queryByRole("tab", { name: "Miembros" }),
+    ).not.toBeInTheDocument();
+    expect(serversApi.listRoleMembers).not.toHaveBeenCalled();
+  });
+
+  it("muestra errores al actualizar el rol predeterminado sin crear etiquetas ni éxito falso, y bloquea acciones mientras hay borradores pendientes", async () => {
+    context.actor.isOwner = true;
+    context.defaultRoleId = null;
+    vi.mocked(serversApi.setDefaultRole).mockRejectedValueOnce(
+      new ApiError("forbidden", 403, null),
+    );
+
+    renderWithProviders({ name: "role-editor", server, roleId: "members" });
+
+    const setDefaultBtn = await screen.findByRole("button", {
+      name: "Establecer como predeterminado",
+    });
+    await act(async () => {
+      fireEvent.click(setDefaultBtn);
+    });
+
+    expect(
+      await screen.findByText(
+        "No podés hacer este cambio. El rol está protegido o tus permisos cambiaron.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Predeterminado")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/es ahora el rol predeterminado/),
+    ).not.toBeInTheDocument();
+
+    // Si hay cambios de permisos pendientes, se bloquean Establecer como predeterminado y Eliminar rol, y el borrador persiste al cambiar de pestaña.
+    const sendSwitch = screen.getByRole("switch", { name: "Enviar mensajes" });
+    fireEvent.click(sendSwitch);
+    expect(sendSwitch).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Establecer como predeterminado" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Eliminar rol" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByText(
+        "Guardá o cancelá los cambios pendientes antes de cambiar el predeterminado.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+    expect(await screen.findByText("Ana")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Permisos" }));
+    expect(
+      screen.getByRole("switch", { name: "Enviar mensajes" }),
+    ).toBeChecked();
+    expect(mocks.alert).not.toHaveBeenCalled();
+  });
+
+  it("consulta el total con limit=1 al confirmar eliminación, permite cancelar sin DELETE, y al confirmar elimina una sola vez actualizando cachés y navegando al listado", async () => {
+    context.actor.isOwner = true;
+    context.defaultRoleId = null;
+    vi.mocked(serversApi.listRoleMembers).mockResolvedValueOnce({
+      data: [
+        {
+          membershipId: SELF_MEMBERSHIP_ID,
+          userId: USER_ID,
+          joinedAt: "2026-10-01T00:00:00.000Z",
+        },
+      ],
+      nextCursor: "cursor-2",
+      total: 32,
+    });
+
+    renderWithProviders({ name: "roles", server });
+    const mentions = renderHook(() => useServerRoles(server.id));
+
+    fireEvent.click(await screen.findByRole("button", { name: /Miembros/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar rol" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("Eliminar rol «Miembros»"),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("32 miembros")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/no se puede deshacer/),
+    ).toBeInTheDocument();
+    expect(serversApi.listRoleMembers).toHaveBeenCalledWith(
+      server.id,
+      "members",
+      undefined,
+      expect.any(AbortSignal),
+      1,
+    );
+    expect(serversApi.listRoleMembers).toHaveBeenCalledTimes(1);
+
+    // No tiene botón de cierre por toque en el fondo (backdrop).
+    expect(
+      within(dialog).queryByRole("button", { name: "Cerrar menú" }),
+    ).not.toBeInTheDocument();
+
+    // Cancelar cierra el diálogo sin llamar a deleteRole.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(serversApi.deleteRole).not.toHaveBeenCalled();
+
+    // Volver a abrir y confirmar eliminación bloqueando duplicados.
+    const deleteDeferred = deferred<void>();
+    vi.mocked(serversApi.deleteRole).mockImplementationOnce(
+      async (_serverId, id) => {
+        await deleteDeferred.promise;
+        context.roles = context.roles
+          .filter((role) => role.id !== id)
+          .map((role, index, all) => ({
+            ...role,
+            position: all.length - index - 1,
+          }));
+      },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar rol" }));
+    const confirmDialog = await screen.findByRole("dialog");
+    await within(confirmDialog).findByText("1 miembro");
+
+    const confirmBtn = within(confirmDialog).getByRole("button", {
+      name: "Eliminar rol",
+    });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+    expect(serversApi.deleteRole).toHaveBeenCalledTimes(1);
+    expect(
+      within(confirmDialog).getByRole("button", { name: "Cancelar" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await act(async () => {
+      deleteDeferred.resolve();
+    });
+
+    expect(screen.getByTestId("current-route")).toHaveTextContent("roles");
+    expect(await screen.findByText("Rol eliminado")).toBeInTheDocument();
+    expect(
+      mentions.result.current.roles.some((role) => role.id === "members"),
+    ).toBe(false);
+    expect(screen.getByText("Gestores")).toBeInTheDocument();
+    expect(screen.getByText("Privilegiado")).toBeInTheDocument();
+  });
+
+  it.each([403, 404, 409])(
+    "maneja error %s al eliminar un rol y refresca el contexto sin mostrar éxito",
+    async (status) => {
+      context.actor.isOwner = true;
+      context.defaultRoleId = null;
+      vi.mocked(serversApi.deleteRole).mockImplementationOnce(
+        async (_serverId, id) => {
+          if (status === 404) {
+            context.roles = context.roles.filter((role) => role.id !== id);
+          }
+          if (status === 409) {
+            context.defaultRoleId = id;
+          }
+          throw new ApiError(
+            "backend detail",
+            status,
+            status === 409 ? { code: "DEFAULT_ROLE_CANNOT_BE_DELETED" } : null,
+          );
+        },
+      );
+
+      renderWithProviders({ name: "roles", server });
+      fireEvent.click(await screen.findByRole("button", { name: /Miembros/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar rol" }));
+
+      const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByText("1 miembro");
+
+      await act(async () => {
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Eliminar rol" }),
+        );
+      });
+
+      expect(
+        await screen.findByText(
+          status === 409
+            ? /Este rol es el predeterminado/
+            : status === 404
+              ? /El servidor o el rol ya no está disponible/
+              : /No podés hacer este cambio/,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Rol eliminado")).not.toBeInTheDocument();
+    },
+  );
+
+  it("pagina miembros del rol, resuelve perfiles con avatar o fallback, recupera errores, ignora cargas obsoletas al cambiar de rol y preserva páginas entre pestañas", async () => {
+    vi.mocked(serversApi.listRoleMembers)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        data: [
+          {
+            membershipId: SELF_MEMBERSHIP_ID,
+            userId: USER_ID,
+            joinedAt: "2026-10-01T00:00:00.000Z",
+          },
+        ],
+        nextCursor: "cursor-page-2",
+        total: 2,
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            membershipId: "m-missing",
+            userId: "u-missing",
+            joinedAt: "2026-10-02T00:00:00.000Z",
+          },
+        ],
+        nextCursor: null,
+        total: 2,
+      });
+
+    vi.mocked(usersApi.getByIds)
+      .mockResolvedValueOnce([
+        {
+          id: USER_ID,
+          name: "Ana",
+          avatar_url: "https://example.invalid/ana.png",
+        },
+      ])
+      .mockRejectedValueOnce(new Error("Users service down"));
+
+    renderWithProviders({ name: "roles", server });
+    fireEvent.click(await screen.findByRole("button", { name: /Miembros/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+
+    // Error inicial recuperable.
+    expect(
+      await screen.findByText(
+        "No pudimos cargar los miembros del rol. Intentá de nuevo.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reintentar miembros" }),
+    );
+
+    expect(await screen.findByText("Ana")).toBeInTheDocument();
+    expect(screen.getByText("Total: 2")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Miembros de Miembros").querySelector("img"),
+    ).toHaveAttribute("src", "https://example.invalid/ana.png");
+
+    // Pestaña solo lectura: no ofrece controles de asignar o quitar.
+    expect(
+      within(screen.getByLabelText("Miembros de Miembros")).queryByRole(
+        "button",
+        { name: /Asignar|Quitar/ },
+      ),
+    ).not.toBeInTheDocument();
+
+    // Cargar más muestra el segundo miembro con fallback cuando falla Users.
+    fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    expect(await screen.findByText("Usuario u-missing")).toBeInTheDocument();
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Cargar más" }),
+    ).not.toBeInTheDocument();
+
+    // Cambiar a Permisos y volver a Miembros conserva las páginas cargadas sin repetir queries.
+    const callsBeforeSwitch = vi.mocked(serversApi.listRoleMembers).mock.calls
+      .length;
+    fireEvent.click(screen.getByRole("tab", { name: "Permisos" }));
+    expect(screen.queryByText("Usuario u-missing")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.getByText("Usuario u-missing")).toBeInTheDocument();
+    expect(vi.mocked(serversApi.listRoleMembers).mock.calls.length).toBe(
+      callsBeforeSwitch,
+    );
+
+    // Cambio de rol durante una carga pendiente ignora la respuesta obsoleta y muestra lista vacía del nuevo rol.
+    const slowRoleMembers = deferred<{
+      data: ServerMember[];
+      nextCursor: string | null;
+      total: number;
+    }>();
+    vi.mocked(serversApi.listRoleMembers).mockReturnValueOnce(
+      slowRoleMembers.promise,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Volver a roles" }));
+    fireEvent.click(screen.getByRole("button", { name: /Privilegiado/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+    expect(screen.getByText("Cargando miembros...")).toBeInTheDocument();
+
+    vi.mocked(serversApi.listRoleMembers).mockResolvedValueOnce({
+      data: [],
+      nextCursor: null,
+      total: 0,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Volver a roles" }));
+    fireEvent.click(screen.getByRole("button", { name: /Gestores/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Miembros" }));
+
+    await act(async () => {
+      slowRoleMembers.resolve({
+        data: [
+          {
+            membershipId: OTHER_MEMBERSHIP_ID,
+            userId: OTHER_USER_ID,
+            joinedAt: "2026-10-02T00:00:00.000Z",
+          },
+        ],
+        nextCursor: null,
+        total: 1,
+      });
+    });
+
+    expect(
+      await screen.findByText("Este rol no tiene miembros asignados."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Bruno")).not.toBeInTheDocument();
   });
 });

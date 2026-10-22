@@ -50,6 +50,9 @@ export function ServerRolesScreen({
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [administrationError, setAdministrationError] = useState<string | null>(
+    null,
+  );
   const [notice, setNotice] = useState<string | null>(null);
 
   const handleOrderSaved = useCallback(() => {
@@ -109,6 +112,7 @@ export function ServerRolesScreen({
     setName("");
     setCreating(false);
     setCreateError(null);
+    setAdministrationError(null);
     setNotice(null);
   }, [server.id]);
 
@@ -208,6 +212,7 @@ export function ServerRolesScreen({
       setShowCreate(false);
       setName("");
       setCreateError(null);
+      setAdministrationError(null);
       setNotice(null);
       go({ name: "role-editor", server, roleId: selectedRoleId });
     });
@@ -273,6 +278,16 @@ export function ServerRolesScreen({
         management={management}
         onBack={() => go({ name: "roles", server })}
         onClearNotice={() => setNotice(null)}
+        onDeleted={() => {
+          setAdministrationError(null);
+          setNotice("Rol eliminado");
+          go({ name: "roles", server });
+        }}
+        onDeleteNotFound={(message) => {
+          if (!mountedRef.current || scopeRef.current !== server.id) return;
+          setNotice(null);
+          setAdministrationError(message);
+        }}
         roleId={activeRoleId}
         server={server}
       />
@@ -370,6 +385,14 @@ export function ServerRolesScreen({
           >
             <Text style={styles.retryText}>Reintentar carga de roles</Text>
           </Pressable>
+        </View>
+      )}
+
+      {administrationError && !error && (
+        <View style={styles.errorBox}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {administrationError}
+          </Text>
         </View>
       )}
 

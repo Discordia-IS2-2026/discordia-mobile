@@ -1,20 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
-import { SERVER_PERMISSIONS, getRoleManagementErrorMessage } from '@discordia/core';
-import type { RoleManagementCapabilities, ServerRole } from '@discordia/core';
+import {
+  SERVER_PERMISSIONS,
+  getRoleManagementErrorMessage,
+} from "@discordia/core";
+import type { RoleManagementCapabilities, ServerRole } from "@discordia/core";
 
 import {
   equalPermissions,
   isKnownServerPermission,
   permissionLabels,
-} from '../../roles/permissionLabels';
-import { colors, radius, spacing } from '../../theme';
+} from "../../roles/permissionLabels";
+import { colors, radius, spacing } from "../../theme";
 
 export interface RolePermissionsEditorProps {
   role: ServerRole;
   capabilities?: RoleManagementCapabilities;
   unavailable?: boolean;
+  hidden?: boolean;
   onSave: (permissions: string[]) => Promise<ServerRole>;
   onStatusChange?: (status: { dirty: boolean; busy: boolean }) => void;
   onSuccess?: (message: string) => void;
@@ -25,6 +29,7 @@ export function RolePermissionsEditor({
   role,
   capabilities,
   unavailable = false,
+  hidden = false,
   onSave,
   onStatusChange,
   onSuccess,
@@ -39,10 +44,14 @@ export function RolePermissionsEditor({
 
   const dirty = !equalPermissions(draft, baseline);
   const remoteChanged = !equalPermissions(role.permissions, baseline);
-  const unknown = role.permissions.filter((permission) => !isKnownServerPermission(permission));
+  const unknown = role.permissions.filter(
+    (permission) => !isKnownServerPermission(permission),
+  );
   const editable = capabilities?.canEditPermissions === true;
   const requiredMissing =
-    capabilities?.requiredPermissions.some((permission) => !draft.includes(permission)) ?? false;
+    capabilities?.requiredPermissions.some(
+      (permission) => !draft.includes(permission),
+    ) ?? false;
 
   useEffect(() => {
     mounted.current = true;
@@ -64,8 +73,10 @@ export function RolePermissionsEditor({
 
   function togglePermission(permission: string, nextValue: boolean) {
     if (savingRef.current || saving || unavailable || !editable) return;
-    const required = capabilities?.requiredPermissions.includes(permission) ?? false;
-    const selectable = capabilities?.selectablePermissions.includes(permission) ?? false;
+    const required =
+      capabilities?.requiredPermissions.includes(permission) ?? false;
+    const selectable =
+      capabilities?.selectablePermissions.includes(permission) ?? false;
     if (required || !selectable) return;
 
     setDraft((current) =>
@@ -106,13 +117,13 @@ export function RolePermissionsEditor({
       if (!mounted.current) return;
       setBaseline(updated.permissions);
       setDraft(updated.permissions);
-      onSuccess?.('Permisos guardados');
+      onSuccess?.("Permisos guardados");
     } catch (caught) {
       if (mounted.current) {
         setError(
           getRoleManagementErrorMessage(
             caught,
-            'No pudimos guardar los permisos. Tus cambios siguen en el editor.',
+            "No pudimos guardar los permisos. Tus cambios siguen en el editor.",
           ),
         );
       }
@@ -132,35 +143,37 @@ export function RolePermissionsEditor({
     unknown.length > 0;
   const discardDisabled = saving || !dirty;
 
+  if (hidden) {
+    return null;
+  }
+
   return (
     <View style={styles.container}>
       <Text style={styles.intro}>
-        Permisos generales del rol. Los permisos específicos de cada canal pueden cambiar el acceso
-        final.
+        Permisos generales del rol. Los permisos específicos de cada canal
+        pueden cambiar el acceso final.
       </Text>
 
       {!editable && (
         <View style={styles.noticeBox}>
           <Text style={styles.noticeText}>
-            Este rol está en modo lectura. No tenés autorización para editarlo o sus capacidades aún
-            no están disponibles.
+            Este rol está en modo lectura. No tenés autorización para editarlo o
+            sus capacidades aún no están disponibles.
           </Text>
         </View>
       )}
 
       {dirty && (
         <View accessibilityLiveRegion="polite" style={styles.dirtyBanner}>
-          <Text style={styles.dirtyText}>
-            Tenés cambios sin guardar.
-          </Text>
+          <Text style={styles.dirtyText}>Tenés cambios sin guardar.</Text>
         </View>
       )}
 
       {dirty && remoteChanged && !saving && (
         <View style={styles.errorBox}>
           <Text accessibilityRole="alert" style={styles.errorText}>
-            Los permisos de este rol cambiaron en el servidor. Descartá los cambios para cargar la
-            versión actual antes de editarla.
+            Los permisos de este rol cambiaron en el servidor. Descartá los
+            cambios para cargar la versión actual antes de editarla.
           </Text>
         </View>
       )}
@@ -168,29 +181,36 @@ export function RolePermissionsEditor({
       {unknown.length > 0 && (
         <View style={styles.errorBox}>
           <Text accessibilityRole="alert" style={styles.errorText}>
-            Este rol tiene permisos que esta versión no reconoce. No se eliminarán automáticamente;
-            actualizá la aplicación antes de guardar.
+            Este rol tiene permisos que esta versión no reconoce. No se
+            eliminarán automáticamente; actualizá la aplicación antes de
+            guardar.
           </Text>
         </View>
       )}
 
       <View style={styles.permissionsList}>
         {SERVER_PERMISSIONS.map((permission) => {
-          const required = capabilities?.requiredPermissions.includes(permission) ?? false;
-          const selectable = capabilities?.selectablePermissions.includes(permission) ?? false;
+          const required =
+            capabilities?.requiredPermissions.includes(permission) ?? false;
+          const selectable =
+            capabilities?.selectablePermissions.includes(permission) ?? false;
           const checked = draft.includes(permission);
-          const disabled = saving || unavailable || !editable || required || !selectable;
+          const disabled =
+            saving || unavailable || !editable || required || !selectable;
           const info = permissionLabels[permission];
           const extraNote = required
-            ? ' Este permiso debe permanecer en tu rol.'
+            ? " Este permiso debe permanecer en tu rol."
             : !selectable && editable
-              ? ' No podés conceder este permiso.'
-              : '';
+              ? " No podés conceder este permiso."
+              : "";
 
           return (
             <View
               key={permission}
-              style={[styles.permissionRow, disabled && styles.permissionRowDisabled]}
+              style={[
+                styles.permissionRow,
+                disabled && styles.permissionRowDisabled,
+              ]}
             >
               <View style={styles.permissionCopy}>
                 <View style={styles.permissionHeader}>
@@ -210,7 +230,10 @@ export function RolePermissionsEditor({
                 accessibilityLabel={info.title}
                 disabled={disabled}
                 onValueChange={(value) => togglePermission(permission, value)}
-                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                trackColor={{
+                  false: colors.borderStrong,
+                  true: "rgba(98, 102, 232, 0.6)",
+                }}
                 value={checked}
               />
             </View>
@@ -218,17 +241,26 @@ export function RolePermissionsEditor({
         })}
 
         {unknown.map((permission) => (
-          <View key={permission} style={[styles.permissionRow, styles.permissionRowDisabled]}>
+          <View
+            key={permission}
+            style={[styles.permissionRow, styles.permissionRowDisabled]}
+          >
             <View style={styles.permissionCopy}>
-              <Text style={styles.permissionTitle}>Permiso no reconocido: {permission}</Text>
+              <Text style={styles.permissionTitle}>
+                Permiso no reconocido: {permission}
+              </Text>
               <Text style={styles.permissionDescription}>
-                Conservado en el servidor; requiere una versión más reciente de la app para editarse.
+                Conservado en el servidor; requiere una versión más reciente de
+                la app para editarse.
               </Text>
             </View>
             <Switch
               accessibilityLabel={`Permiso no reconocido: ${permission}`}
               disabled
-              trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+              trackColor={{
+                false: colors.borderStrong,
+                true: "rgba(98, 102, 232, 0.6)",
+              }}
               value
             />
           </View>
@@ -268,7 +300,9 @@ export function RolePermissionsEditor({
             pressed && !saveDisabled && styles.pressed,
           ]}
         >
-          <Text style={styles.primaryButtonText}>{saving ? 'Guardando...' : 'Guardar'}</Text>
+          <Text style={styles.primaryButtonText}>
+            {saving ? "Guardando..." : "Guardar"}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -302,20 +336,20 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    backgroundColor: 'rgba(98, 102, 232, 0.14)',
+    backgroundColor: "rgba(98, 102, 232, 0.14)",
   },
   dirtyText: {
     color: colors.textStrong,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   permissionsList: {
     gap: spacing.sm,
   },
   permissionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -331,15 +365,15 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   permissionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: spacing.sm,
   },
   permissionTitle: {
     color: colors.textStrong,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   requiredBadge: {
     borderWidth: 1,
@@ -347,12 +381,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
     paddingVertical: 2,
-    backgroundColor: 'rgba(98, 102, 232, 0.16)',
+    backgroundColor: "rgba(98, 102, 232, 0.16)",
   },
   requiredBadgeText: {
     color: colors.textStrong,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   permissionDescription: {
     color: colors.textMuted,
@@ -361,18 +395,18 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     borderWidth: 1,
-    borderColor: '#58383d',
+    borderColor: "#58383d",
     borderRadius: radius.md,
     padding: spacing.md,
-    backgroundColor: '#24191d',
+    backgroundColor: "#24191d",
   },
   errorText: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 13,
     lineHeight: 18,
   },
   actions: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: spacing.sm,
     marginTop: spacing.xs,
   },
@@ -380,8 +414,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.panelElevated,
@@ -390,21 +424,21 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.text,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   primaryButton: {
     flex: 1,
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.accent,
     paddingHorizontal: spacing.md,
   },
   primaryButtonText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   buttonDisabled: {
     opacity: 0.45,

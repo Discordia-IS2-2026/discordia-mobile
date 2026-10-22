@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,16 +9,22 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useRoleManagement } from '@discordia/core';
-import type { ServerSummary } from '@discordia/core';
+import {
+  ApiError,
+  getRoleManagementErrorMessage,
+  useRoleManagement,
+} from "@discordia/core";
+import type { ServerSummary } from "@discordia/core";
 
-import { RolePermissionsEditor } from '../components/roles/RolePermissionsEditor';
-import { useNav } from '../navigation';
-import type { RoleEditorTab } from '../navigation';
-import { colors, radius, spacing } from '../theme';
+import { RoleAdministrationActions } from "../components/roles/RoleAdministrationActions";
+import { RoleMembersPanel } from "../components/roles/RoleMembersPanel";
+import { RolePermissionsEditor } from "../components/roles/RolePermissionsEditor";
+import { useNav } from "../navigation";
+import type { RoleEditorTab } from "../navigation";
+import { colors, radius, spacing } from "../theme";
 
 export type RoleManagementState = ReturnType<typeof useRoleManagement>;
 
@@ -30,9 +36,11 @@ export interface RoleEditorScreenProps {
   initialNotice?: string | null;
   onClearNotice?: () => void;
   onBack?: () => void;
-  /** Punto de extensión para Etapa futura: rol predeterminado y eliminación. */
+  onDeleted?: () => void;
+  onDeleteNotFound?: (message: string) => void;
+  /** Punto de extensión opcional para acciones adicionales de administración. */
   administrationActions?: ReactNode;
-  /** Punto de extensión para Etapa futura: pestaña de miembros del rol. */
+  /** Punto de extensión opcional para reemplazar el contenido de la pestaña Miembros. */
   membersTabContent?: ReactNode;
 }
 
@@ -51,34 +59,54 @@ function StandaloneRoleEditor(props: RoleEditorScreenProps) {
 function RoleEditorContent({
   server,
   roleId,
-  initialTab = 'permissions',
+  initialTab = "permissions",
   management,
   initialNotice = null,
   onClearNotice,
   onBack,
+  onDeleted,
+  onDeleteNotFound,
   administrationActions,
   membersTabContent,
 }: RoleEditorScreenProps & { management: RoleManagementState }) {
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const { context, roles, isLoading, error, reload, updatePermissions } = management;
+  const {
+    context,
+    roles,
+    isLoading,
+    error,
+    reload,
+    updatePermissions,
+    setDefaultRole,
+    deleteRole,
+  } = management;
 
   const [tab, setTab] = useState<RoleEditorTab>(initialTab);
-  const [editorStatus, setEditorStatus] = useState({ dirty: false, busy: false });
+  const [membersVisited, setMembersVisited] = useState(
+    initialTab === "members",
+  );
+  const [editorStatus, setEditorStatus] = useState({
+    dirty: false,
+    busy: false,
+  });
+  const [administrationBusy, setAdministrationBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(initialNotice);
 
   const confirmingRef = useRef(false);
   const mountedRef = useRef(true);
   const scopeKey = `${server.id}:${roleId}`;
+  const busy = editorStatus.busy || administrationBusy;
+
   const latestRef = useRef({
     scopeKey,
     dirty: editorStatus.dirty,
-    busy: editorStatus.busy,
+    busy,
   });
   latestRef.current = {
     scopeKey,
     dirty: editorStatus.dirty,
-    busy: editorStatus.busy,
+    busy,
   };
 
   useEffect(() => {
@@ -91,6 +119,17 @@ function RoleEditorContent({
   useEffect(() => {
     setNotice(initialNotice);
   }, [initialNotice, scopeKey]);
+
+  useEffect(() => {
+    setTab(initialTab);
+    setMembersVisited(initialTab === "members");
+  }, [initialTab, scopeKey]);
+
+  useEffect(() => {
+    if (tab === "members") {
+      setMembersVisited(true);
+    }
+  }, [tab]);
 
   useEffect(() => {
     if (!notice) return;
@@ -129,13 +168,27 @@ function RoleEditorContent({
             .findIndex((item) => item.id === roleId) + 1
         : 0;
 
+  const canReadMembers = Boolean(
+    context &&
+    (context.actor.isOwner ||
+      context.actor.hasAdministratorRole ||
+      context.actor.hasManageRolesPermission),
+  );
+  const showMembersTab = Boolean(membersTabContent) || canReadMembers;
+
+  useEffect(() => {
+    if (!showMembersTab && tab === "members") {
+      setTab("permissions");
+    }
+  }, [showMembersTab, tab]);
+
   const leaveNow = useCallback(() => {
     clearNotice();
     if (onBack) {
       onBack();
       return;
     }
-    go({ name: 'roles', server });
+    go({ name: "roles", server });
   }, [clearNotice, go, onBack, server]);
 
   // Si el rol desaparece externamente (ej. 404 al recargar), volver al listado sin quedar colgado.
@@ -154,22 +207,27 @@ function RoleEditorContent({
     }
     confirmingRef.current = true;
     Alert.alert(
-      'Cambios sin guardar',
-      'Tenés cambios sin guardar. ¿Querés descartarlos?',
+      "Cambios sin guardar",
+      "Tenés cambios sin guardar. ¿Querés descartarlos?",
       [
         {
-          text: 'Cancelar',
-          style: 'cancel',
+          text: "Cancelar",
+          style: "cancel",
           onPress: () => {
             confirmingRef.current = false;
           },
         },
         {
-          text: 'Descartar',
-          style: 'destructive',
+          text: "Descartar",
+          style: "destructive",
           onPress: () => {
             confirmingRef.current = false;
-            if (!mountedRef.current || latestRef.current.scopeKey !== scopeKey) return;
+            if (
+              !mountedRef.current ||
+              latestRef.current.scopeKey !== scopeKey
+            ) {
+              return;
+            }
             leaveNow();
           },
         },
@@ -184,30 +242,74 @@ function RoleEditorContent({
   }, [leaveNow, scopeKey]);
 
   useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      requestLeave();
-      return true;
-    });
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        requestLeave();
+        return true;
+      },
+    );
     return () => subscription.remove();
   }, [requestLeave]);
 
-  const handleStatusChange = useCallback((status: { dirty: boolean; busy: boolean }) => {
-    setEditorStatus(status);
-  }, []);
+  const handleStatusChange = useCallback(
+    (status: { dirty: boolean; busy: boolean }) => {
+      setEditorStatus(status);
+    },
+    [],
+  );
+
+  const handleDeleteRole = useCallback(
+    async (id: string) => {
+      try {
+        await deleteRole(id);
+        if (!mountedRef.current || latestRef.current.scopeKey !== scopeKey) {
+          return;
+        }
+        setEditorStatus({ dirty: false, busy: false });
+        setTab("permissions");
+        if (onDeleted) {
+          onDeleted();
+        } else {
+          leaveNow();
+        }
+      } catch (caught) {
+        if (
+          latestRef.current.scopeKey === scopeKey &&
+          caught instanceof ApiError &&
+          caught.status === 404
+        ) {
+          onDeleteNotFound?.(
+            getRoleManagementErrorMessage(
+              caught,
+              "No pudimos eliminar el rol.",
+            ),
+          );
+        }
+        throw caught;
+      }
+    },
+    [deleteRole, leaveNow, onDeleteNotFound, onDeleted, scopeKey],
+  );
 
   const isDefault = Boolean(role && context?.defaultRoleId === role.id);
-  const isReadOnly = Boolean(managed && !managed.capabilities.canEditPermissions);
-  const refreshing = isLoading && context !== null;
-  const availableTabs: ReadonlyArray<{ id: RoleEditorTab; label: string }> = useMemo(
-    () =>
-      membersTabContent
-        ? [
-            { id: 'permissions', label: 'Permisos' },
-            { id: 'members', label: 'Miembros' },
-          ]
-        : [{ id: 'permissions', label: 'Permisos' }],
-    [membersTabContent],
+  const isOwner = context?.actor.isOwner === true;
+  const canDelete = managed?.capabilities.canEditPermissions === true;
+  const isReadOnly = Boolean(
+    managed && !managed.capabilities.canEditPermissions,
   );
+  const refreshing = isLoading && context !== null;
+  const availableTabs: ReadonlyArray<{ id: RoleEditorTab; label: string }> =
+    useMemo(
+      () =>
+        showMembersTab
+          ? [
+              { id: "permissions", label: "Permisos" },
+              { id: "members", label: "Miembros" },
+            ]
+          : [{ id: "permissions", label: "Permisos" }],
+      [showMembersTab],
+    );
 
   return (
     <View style={styles.container}>
@@ -215,16 +317,16 @@ function RoleEditorContent({
         <Pressable
           accessibilityLabel="Volver a roles"
           accessibilityRole="button"
-          disabled={editorStatus.busy}
+          disabled={busy}
           onPress={requestLeave}
-          style={[styles.backButton, editorStatus.busy && styles.disabled]}
+          style={[styles.backButton, busy && styles.disabled]}
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <View style={styles.headerInfo}>
           <View style={styles.titleRow}>
             <Text numberOfLines={1} style={styles.headerTitle}>
-              {role ? role.name : 'Rol'}
+              {role ? role.name : "Rol"}
             </Text>
             {isDefault && (
               <View style={styles.defaultBadge}>
@@ -239,30 +341,10 @@ function RoleEditorContent({
           </View>
           <Text numberOfLines={1} style={styles.headerMeta}>
             {role
-              ? `${hierarchyRank > 0 ? `Jerarquía #${hierarchyRank} · ` : ''}Posición ${role.position} · ${server.name}`
+              ? `${hierarchyRank > 0 ? `Jerarquía #${hierarchyRank} · ` : ""}Posición ${role.position} · ${server.name}`
               : server.name}
           </Text>
         </View>
-      </View>
-
-      <View style={styles.tabs}>
-        {availableTabs.map((candidate) => {
-          const selectedTab = tab === candidate.id;
-          return (
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: selectedTab }}
-              disabled={editorStatus.busy}
-              key={candidate.id}
-              onPress={() => setTab(candidate.id)}
-              style={[styles.tab, selectedTab && styles.tabSelected]}
-            >
-              <Text style={[styles.tabText, selectedTab && styles.tabTextSelected]}>
-                {candidate.label}
-              </Text>
-            </Pressable>
-          );
-        })}
       </View>
 
       <ScrollView
@@ -279,9 +361,7 @@ function RoleEditorContent({
 
         {notice && (
           <View accessibilityLiveRegion="polite" style={styles.successBanner}>
-            <Text style={styles.successText}>
-              {notice}
-            </Text>
+            <Text style={styles.successText}>{notice}</Text>
           </View>
         )}
 
@@ -293,7 +373,7 @@ function RoleEditorContent({
             <Pressable
               accessibilityLabel="Reintentar carga de roles"
               accessibilityRole="button"
-              disabled={editorStatus.busy || isLoading}
+              disabled={busy || isLoading}
               onPress={() => void reload()}
               style={styles.retryButton}
             >
@@ -311,21 +391,79 @@ function RoleEditorContent({
               <Text style={styles.emptyText}>Cargando rol...</Text>
             </View>
           ) : (
-            <Text style={styles.emptyText}>El rol seleccionado no está disponible.</Text>
+            <Text style={styles.emptyText}>
+              El rol seleccionado no está disponible.
+            </Text>
           )
-        ) : tab === 'members' && membersTabContent ? (
-          membersTabContent
         ) : (
-          <RolePermissionsEditor
-            capabilities={managed?.capabilities}
-            key={`${server.id}:${role.id}`}
+          <RoleAdministrationActions
+            canDelete={canDelete}
+            deleteRole={handleDeleteRole}
+            isDefault={isDefault}
+            isOwner={isOwner}
+            onBusyChange={setAdministrationBusy}
             onInteraction={clearNotice}
-            onSave={(permissions) => updatePermissions(role.id, permissions)}
-            onStatusChange={handleStatusChange}
             onSuccess={(message) => setNotice(message)}
+            pendingChanges={editorStatus.dirty}
             role={role}
-            unavailable={isLoading || Boolean(error)}
-          />
+            setDefaultRole={setDefaultRole}
+            unavailable={isLoading || Boolean(error) || editorStatus.busy}
+          >
+            <View
+              accessibilityLabel="Secciones del rol"
+              accessibilityRole="tablist"
+              style={styles.tabs}
+            >
+              {availableTabs.map((candidate) => {
+                const selectedTab = tab === candidate.id;
+                return (
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: selectedTab }}
+                    disabled={busy}
+                    key={candidate.id}
+                    onPress={() => setTab(candidate.id)}
+                    style={[styles.tab, selectedTab && styles.tabSelected]}
+                  >
+                    <Text
+                      style={[
+                        styles.tabText,
+                        selectedTab && styles.tabTextSelected,
+                      ]}
+                    >
+                      {candidate.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <RolePermissionsEditor
+              capabilities={managed?.capabilities}
+              hidden={tab !== "permissions"}
+              key={`${server.id}:${role.id}`}
+              onInteraction={clearNotice}
+              onSave={(permissions) => updatePermissions(role.id, permissions)}
+              onStatusChange={handleStatusChange}
+              onSuccess={(message) => setNotice(message)}
+              role={role}
+              unavailable={isLoading || Boolean(error) || administrationBusy}
+            />
+
+            {membersTabContent ? (
+              tab === "members" ? (
+                membersTabContent
+              ) : null
+            ) : canReadMembers && (tab === "members" || membersVisited) ? (
+              <RoleMembersPanel
+                hidden={tab !== "members"}
+                key={`members:${server.id}:${role.id}`}
+                name={role.name}
+                roleId={role.id}
+                serverId={server.id}
+              />
+            ) : null}
+          </RoleAdministrationActions>
         )}
       </ScrollView>
     </View>
@@ -338,8 +476,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -351,8 +489,8 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
@@ -365,15 +503,15 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: spacing.sm,
   },
   headerTitle: {
     color: colors.textStrong,
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   headerMeta: {
     color: colors.textMuted,
@@ -385,12 +523,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: spacing.xs,
     paddingVertical: 2,
-    backgroundColor: 'rgba(98, 102, 232, 0.16)',
+    backgroundColor: "rgba(98, 102, 232, 0.16)",
   },
   defaultBadgeText: {
     color: colors.textStrong,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   readOnlyBadge: {
     borderWidth: 1,
@@ -403,20 +541,21 @@ const styles = StyleSheet.create({
   readOnlyBadgeText: {
     color: colors.textMuted,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   tabs: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    flexDirection: "row",
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
     backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
   tab: {
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    borderBottomColor: "transparent",
   },
   tabSelected: {
     borderBottomColor: colors.accent,
@@ -424,7 +563,7 @@ const styles = StyleSheet.create({
   tabText: {
     color: colors.textMuted,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   tabTextSelected: {
     color: colors.textStrong,
@@ -443,44 +582,44 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    backgroundColor: 'rgba(35, 165, 90, 0.14)',
+    backgroundColor: "rgba(35, 165, 90, 0.14)",
   },
   successText: {
     color: colors.textStrong,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   errorBox: {
     borderWidth: 1,
-    borderColor: '#58383d',
+    borderColor: "#58383d",
     borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.sm,
-    backgroundColor: '#24191d',
+    backgroundColor: "#24191d",
   },
   errorText: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 13,
   },
   retryButton: {
-    alignSelf: 'flex-start',
+    alignSelf: "flex-start",
     paddingVertical: spacing.xs,
   },
   retryText: {
     color: colors.accent,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   centered: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     gap: spacing.sm,
     marginTop: spacing.xl,
   },
   emptyText: {
     color: colors.textMuted,
     fontSize: 13,
-    textAlign: 'center',
+    textAlign: "center",
   },
   disabled: {
     opacity: 0.45,
