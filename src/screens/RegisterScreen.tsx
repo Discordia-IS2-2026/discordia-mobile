@@ -5,14 +5,15 @@ import { ApiError, authApi, useAuth } from '@discordia/core';
 
 import { AuthShell, authFormStyles as form } from '../components/AuthShell';
 import { useNav } from '../navigation';
+import { buildConfig } from '../config';
 import { colors, spacing } from '../theme';
 
 function passwordErrors(password: string): string[] {
   const errors: string[] = [];
   if (password.length < 8) errors.push('Al menos 8 caracteres');
-  if (!/[A-Z]/.test(password)) errors.push('Una mayuscula');
-  if (!/[a-z]/.test(password)) errors.push('Una minuscula');
-  if (!/[0-9]/.test(password)) errors.push('Un numero');
+  if (!/[A-Z]/.test(password)) errors.push('Una mayúscula');
+  if (!/[a-z]/.test(password)) errors.push('Una minúscula');
+  if (!/[0-9]/.test(password)) errors.push('Un número');
   return errors;
 }
 
@@ -47,7 +48,21 @@ export function RegisterScreen() {
       login(session);
       go({ name: 'home' });
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'No pudimos crear la cuenta.');
+      // También en release: permitir diagnosticar el APK con adb logcat.
+      // No registrar los datos del formulario, tokens ni el cuerpo de la respuesta.
+      console.error('[register]', {
+        apiUrl: buildConfig().apiUrl,
+        status: caught instanceof ApiError ? caught.status : undefined,
+        error: caught instanceof Error ? `${caught.name}: ${caught.message}` : 'Error desconocido',
+      });
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : caught instanceof Error &&
+              /network request failed|failed to fetch/i.test(caught.message)
+            ? 'No pudimos conectar con el servidor. Revisa la conexion y la URL de la API.'
+            : 'No pudimos crear la cuenta.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -59,12 +74,12 @@ export function RegisterScreen() {
         <Text style={form.help}>
           Ya tenes una cuenta?{' '}
           <Text style={form.link} onPress={() => go({ name: 'login' })}>
-            Iniciar sesion
+            Iniciar sesión
           </Text>
         </Text>
       }
       title="Crear una cuenta"
-      description="Unite a servidores, canales y conversaciones."
+      description="Únete a servidores, canales y conversaciones."
     >
       <Text style={form.label}>Nombre</Text>
       <TextInput
@@ -72,14 +87,14 @@ export function RegisterScreen() {
         autoComplete="name"
         onChangeText={setName}
         onSubmitEditing={() => emailRef.current?.focus()}
-        placeholder="Como te van a ver los demas"
+        placeholder="Cómo te van a ver los demás"
         placeholderTextColor={colors.textMuted}
         returnKeyType="next"
         style={form.input}
         value={name}
       />
 
-      <Text style={form.label}>Email</Text>
+      <Text style={form.label}>Correo electrónico</Text>
       <TextInput
         autoCapitalize="none"
         autoComplete="email"
@@ -95,14 +110,14 @@ export function RegisterScreen() {
         value={email}
       />
 
-      <Text style={form.label}>Contrasena</Text>
+      <Text style={form.label}>Contraseña</Text>
       <View>
         <TextInput
           autoCapitalize="none"
           autoComplete="new-password"
           onChangeText={setPassword}
           onSubmitEditing={handleSubmit}
-          placeholder="Crea una contrasena segura"
+          placeholder="Crea una contraseña segura"
           placeholderTextColor={colors.textMuted}
           ref={passwordRef}
           secureTextEntry={!showPassword}
@@ -122,7 +137,7 @@ export function RegisterScreen() {
             </Text>
           ))}
           {requirements.length === 0 && (
-            <Text style={[styles.rule, styles.ruleOk]}>Contrasena valida</Text>
+            <Text style={[styles.rule, styles.ruleOk]}>Contraseña válida</Text>
           )}
         </View>
       )}

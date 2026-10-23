@@ -14,6 +14,8 @@ export const colors = {
   rail: '#0a0c10',
   avatar: '#b7b9fa',
   green: '#4ccc88',
+  // Badge de menciones, como en la web: 4,5:1 con texto blanco (WCAG AA).
+  mention: '#d83c3e',
 } as const;
 
 export const spacing = {

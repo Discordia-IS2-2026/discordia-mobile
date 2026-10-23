@@ -1,22 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 
-import { AuthProvider, configureDiscordia, getUserErrorMessage, useAuth } from '@discordia/core';
+import {
+  AuthProvider,
+  configureDiscordia,
+  getUserErrorMessage,
+  useAuth,
+} from '@discordia/core';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { VoiceBar } from './src/components/voice/VoiceBar';
+import { DirectMessagesProvider } from './src/directMessages';
+import { DirectMessagesScreen } from './src/screens/DirectMessagesScreen';
+import { DirectMessageScreen } from './src/screens/DirectMessageScreen';
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
 import { createMobileStorage } from './src/storage';
 import { colors, spacing } from './src/theme';
+import { VoiceProvider } from './src/voice/VoiceProvider';
+import { ChannelLinkScreen } from './src/screens/ChannelLinkScreen';
 import { ChannelScreen } from './src/screens/ChannelScreen';
+import { MessageSearchScreen } from './src/screens/MessageSearchScreen';
 import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { MembersScreen } from './src/screens/MembersScreen';
+import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
+import { ServerRolesScreen } from './src/screens/ServerRolesScreen';
+import { ChannelPermissionsScreen } from './src/screens/ChannelPermissionsScreen';
 import { ServerScreen } from './src/screens/ServerScreen';
+import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 function Splash() {
@@ -28,45 +44,112 @@ function Splash() {
   );
 }
 
-function Content() {
+function Screens() {
   const { user } = useAuth();
   const { route, go } = useNav();
 
   useEffect(() => {
     if (!user) {
-      go({ name: 'login' });
+      go({ name: "login" });
     }
   }, [user, go]);
 
   if (!user) {
     switch (route.name) {
-      case 'register':
+      case "register":
         return <RegisterScreen />;
-      case 'forgot':
+      case "forgot":
         return <ForgotPasswordScreen />;
       default:
         return <LoginScreen />;
     }
   }
 
+  return (
+    <DirectMessagesProvider key={user.id}>
+      <AuthenticatedContent />
+    </DirectMessagesProvider>
+  );
+}
+
+function AuthenticatedContent() {
+  const { route } = useNav();
   switch (route.name) {
-    case 'register':
-    case 'forgot':
+    case "register":
+    case "forgot":
       return <LoginScreen />;
-    case 'profile':
+    case "profile":
       return <ProfileScreen />;
-    case 'members':
+    case "direct-messages":
+      return <DirectMessagesScreen />;
+    case "direct-message":
+      return (
+        <DirectMessageScreen
+          key={route.conversationId ?? route.recipientId}
+          conversationId={route.conversationId}
+          recipientId={route.recipientId}
+        />
+      );
+    case "members":
       return <MembersScreen server={route.server} />;
-    case 'transfers':
-      return <OwnershipTransfersScreen serverId={route.serverId} server={route.server} />;
-    case 'channel':
+    case "roles":
+      return <ServerRolesScreen key={`roles:${route.server.id}`} server={route.server} />;
+    case "role-editor":
+      return (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+          roleId={route.roleId}
+          initialTab={route.tab}
+        />
+      );
+    case "transfers":
+      return (
+        <OwnershipTransfersScreen
+          serverId={route.serverId}
+          server={route.server}
+        />
+      );
+    case "channel":
       return <ChannelScreen channel={route.channel} server={route.server} />;
-    case 'server':
+    case "channel-permissions":
+      return <ChannelPermissionsScreen key={`${route.server.id}:${route.channel.id}`} channel={route.channel} server={route.server} />;
+    case "channel-link":
+      return (
+        <ChannelLinkScreen
+          key={`${route.serverId}:${route.channelId}`}
+          serverId={route.serverId}
+          channelId={route.channelId}
+          back={route.back}
+        />
+      );
+    case "notifications":
+      return <NotificationsScreen initialTab={route.tab} />;
+    case "message-search":
+      return <MessageSearchScreen server={route.server} />;
+    case "server":
       return <ServerScreen key={route.key ?? 0} server={route.server} />;
-    case 'home':
+    case "home":
     default:
       return <HomeScreen />;
   }
+}
+
+// La llamada de voz vive POR ENCIMA de las pantallas: seguir en el canal al navegar (SCRUM-21/22).
+// La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
+function Content() {
+  return (
+    <MobileUnreadProvider>
+      <VoiceProvider>
+        <View style={styles.root}>
+          <View style={styles.screen}>
+            <Screens />
+          </View>
+          <VoiceBar />
+        </View>
+      </VoiceProvider>
+    </MobileUnreadProvider>
+  );
 }
 
 export default function App() {
@@ -91,7 +174,10 @@ function AppRoot() {
         configureDiscordia({ ...buildConfig(), storage });
         if (!cancelled) setReady(true);
       } catch (caught) {
-        if (!cancelled) setError(getUserErrorMessage(caught, 'No pudimos inicializar la app.'));
+        if (!cancelled)
+          setError(
+            getUserErrorMessage(caught, "No pudimos inicializar la app."),
+          );
       }
     }
 
@@ -123,10 +209,12 @@ function AppRoot() {
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   splash: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     gap: spacing.lg,
     backgroundColor: colors.background,
   },
@@ -137,7 +225,7 @@ const styles = StyleSheet.create({
   splashError: {
     color: colors.danger,
     fontSize: 14,
-    textAlign: 'center',
+    textAlign: "center",
     marginHorizontal: spacing.xl,
   },
 });

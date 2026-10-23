@@ -1,6 +1,10 @@
+import { registerGlobals } from '@livekit/react-native';
 import { registerRootComponent } from 'expo';
 
 import App from './App';
+
+// WebRTC/LiveKit necesita sus globals registrados antes de conectar a una sala de voz.
+registerGlobals();
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);
 // It also ensures that whether you load the app in Expo Go or in a native build,

@@ -1,0 +1,13 @@
+[1;34m[apk][0m Backend horneado en el APK:
+[1;34m[apk][0m   api           http://192.168.1.4:3000
+[1;34m[apk][0m   messaging     http://192.168.1.4:4030
+[1;34m[apk][0m   notifications http://192.168.1.4:4040
+[1;34m[apk][0m   rabbitmq ws   ws://localhost:15674/ws (default)
+[1;34m[apk][0m   (override con EXPO_PUBLIC_* si usás otra IP)
+[1;34m[apk][0m JDK 17 listo: openjdk version "17.0.20.1" 2026-08-18
+[1;34m[apk][0m Android SDK listo en /home/franco/.cache/discordia-android
+[1;34m[apk][0m generando proyecto nativo con expo prebuild -p android…
+[1;34m[apk][0m compilando assembleRelease (la primera vez baja gradle + deps, tarda)…
+[1;34m[apk][0m APK listo:
+[1;34m[apk][0m   /home/franco/Escritorio/IS2/TP-DISCORDIA/discordia-mobile/dist/discordia-universal.apk  (115M)
+[1;34m[apk][0m Instalar en un celular:  adb install /home/franco/Escritorio/IS2/TP-DISCORDIA/discordia-mobile/dist/discordia-universal.apk

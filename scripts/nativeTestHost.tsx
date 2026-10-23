@@ -1,0 +1,243 @@
+import { useEffect } from "react";
+import type { ReactNode } from "react";
+
+// Host adapters for UI tests: real screen/hooks/navigation, with native primitives
+// rendered in jsdom. Native layout and gestures still need a device check.
+interface NativeProps {
+  children?: ReactNode;
+  accessible?: boolean;
+  accessibilityLabel?: string;
+  accessibilityRole?: string;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  disabled?: boolean;
+  [key: string]: unknown;
+}
+/** Un View `accessible` con label y sin rol es un elemento con nombre propio (badge, punto). */
+export function View({
+  children,
+  accessible,
+  accessibilityLabel,
+  accessibilityRole,
+}: NativeProps) {
+  const role =
+    accessibilityRole ?? (accessible && accessibilityLabel ? "img" : undefined);
+  return (
+    <div aria-label={accessibilityLabel} role={role}>
+      {children}
+    </div>
+  );
+}
+export const KeyboardAvoidingView = View;
+export const ScrollView = View;
+export function Text({ children, accessibilityRole }: NativeProps) {
+  return <span role={accessibilityRole}>{children}</span>;
+}
+/** Un botón; con accessibilityRole="tab", una pestaña (con su aria-selected). */
+export function Pressable({
+  children,
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityState,
+  disabled,
+  onPress,
+  onLongPress,
+}: NativeProps & { accessibilityState?: { selected?: boolean } }) {
+  const isTab = accessibilityRole === "tab";
+  return (
+    <div
+      role={isTab ? "tab" : "button"}
+      aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
+      aria-label={accessibilityLabel}
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : 0}
+      onClick={() => {
+        if (!disabled) onPress?.();
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        if (!disabled) onLongPress?.();
+      }}
+    >
+      {typeof children === "function"
+        ? (children as (state: { pressed: boolean }) => ReactNode)({ pressed: false })
+        : children}
+    </div>
+  );
+}
+export function TextInput({
+  accessibilityLabel,
+  value,
+  onChangeText,
+  editable,
+  placeholder,
+  maxLength,
+}: {
+  accessibilityLabel?: string;
+  value?: string;
+  onChangeText?: (value: string) => void;
+  editable?: boolean;
+  placeholder?: string;
+  maxLength?: number;
+}) {
+  return (
+    <textarea
+      aria-label={accessibilityLabel}
+      value={value}
+      disabled={editable === false}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      onChange={(event) => onChangeText?.(event.target.value)}
+    />
+  );
+}
+export function Switch({
+  accessibilityLabel,
+  value,
+  disabled,
+  onValueChange,
+}: {
+  accessibilityLabel?: string;
+  value?: boolean;
+  disabled?: boolean;
+  onValueChange?: (value: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      aria-label={accessibilityLabel}
+      checked={Boolean(value)}
+      disabled={disabled}
+      onChange={() => onValueChange?.(!value)}
+    />
+  );
+}
+export function Modal({
+  children,
+  visible,
+}: NativeProps & { visible: boolean }) {
+  return visible ? <div role="dialog">{children}</div> : null;
+}
+let visibleListKeys: Set<string> | null = null;
+const visibilityListeners = new Set<() => void>();
+export function setVisibleListKeys(keys: string[] | null) {
+  visibleListKeys = keys ? new Set(keys) : null;
+  visibilityListeners.forEach((listener) => listener());
+}
+export function FlatList<T>({
+  data,
+  renderItem,
+  keyExtractor,
+  ListEmptyComponent,
+  ListFooterComponent,
+  onViewableItemsChanged,
+}: {
+  data: readonly T[];
+  renderItem: (args: { item: T; index: number }) => ReactNode;
+  keyExtractor?: (item: T, index: number) => string;
+  ListEmptyComponent?: ReactNode;
+  ListFooterComponent?: ReactNode;
+  onViewableItemsChanged?: (info: {
+    viewableItems: {
+      item: T;
+      key: string;
+      index: number;
+      isViewable: boolean;
+    }[];
+  }) => void;
+}) {
+  useEffect(() => {
+    if (!onViewableItemsChanged) return;
+    const update = () =>
+      onViewableItemsChanged({
+        viewableItems: data
+          .map((item, index) => ({
+            item,
+            index,
+            key: keyExtractor?.(item, index) ?? String(index),
+            isViewable: true,
+          }))
+          .filter((item) => !visibleListKeys || visibleListKeys.has(item.key)),
+      });
+    visibilityListeners.add(update);
+    update();
+    return () => {
+      visibilityListeners.delete(update);
+    };
+  }, [data, keyExtractor, onViewableItemsChanged]);
+  return (
+    <div>
+      {data.length
+        ? data.map((item, index) => (
+            <div key={keyExtractor?.(item, index) ?? index}>
+              {renderItem({ item, index })}
+            </div>
+          ))
+        : ListEmptyComponent}
+      {ListFooterComponent}
+    </div>
+  );
+}
+export function Image({ source }: { source?: { uri?: string } }) {
+  return source?.uri ? <img src={source.uri} alt="" /> : null;
+}
+export function ActivityIndicator() {
+  return <div role="progressbar" />;
+}
+export function RefreshControl() {
+  return null;
+}
+export const Platform = {
+  OS: "android",
+  select: <T,>(options: { android?: T; default?: T }) =>
+    options.android ?? options.default,
+};
+export const StyleSheet = {
+  create: <T,>(styles: T) => styles,
+  flatten: (style: unknown) => style,
+  absoluteFill: {},
+};
+
+// Pantalla fija de un teléfono típico (dp): alcanza para los cálculos de layout.
+const WINDOW = { width: 390, height: 844, scale: 3, fontScale: 1 };
+export function useWindowDimensions() {
+  return WINDOW;
+}
+export const Dimensions = {
+  get: (_dimension: "window" | "screen") => WINDOW,
+  addEventListener: () => ({ remove: () => undefined }),
+};
+export const PixelRatio = {
+  get: () => WINDOW.scale,
+  getFontScale: () => WINDOW.fontScale,
+  roundToNearestPixel: (size: number) =>
+    Math.round(size * WINDOW.scale) / WINDOW.scale,
+};
+
+type AppStateStatus = "active" | "background" | "inactive";
+const appStateListeners = new Set<(state: AppStateStatus) => void>();
+/** AppState controlable: los tests pasan la app a segundo plano y de vuelta. */
+export const AppState = {
+  currentState: "active" as AppStateStatus,
+  addEventListener: (
+    _event: "change",
+    listener: (state: AppStateStatus) => void,
+  ) => {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  },
+};
+export function setAppState(state: AppStateStatus): void {
+  AppState.currentState = state;
+  appStateListeners.forEach((listener) => listener(state));
+}
+
+export const Alert = { alert: () => undefined };
+export const Share = { share: async () => ({ action: "dismissedAction" }) };
+export const Keyboard = { dismiss: () => undefined };
+export const BackHandler = {
+  addEventListener: () => ({ remove: () => undefined }),
+};
+export const AccessibilityInfo = { announceForAccessibility: () => undefined };
+export const PanResponder = { create: () => ({ panHandlers: {} }) };

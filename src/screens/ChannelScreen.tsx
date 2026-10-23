@@ -1,20 +1,63 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   FlatList,
+  Image,
+  Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 
-import { getUserErrorMessage, useAuth, useChannelRealtime, useUserProfiles } from '@discordia/core';
-import type { Channel, Message, PendingMessage, ServerSummary } from '@discordia/core';
+import {
+  activeMentionQuery,
+  extractMentionedRoleIds,
+  extractMentionedUserIds,
+  filterMentionCandidates,
+  filterRoleCandidates,
+  getUserErrorMessage,
+  isEveryoneMentionQuery,
+  mentionLabel,
+  mentionsUser,
+  roleMentionLabel,
+  splitMessageContent,
+  useAuth,
+  useChannelRealtime,
+  useMentionNotifications,
+  useServerMembers,
+  useServerPermissions,
+  useServerRoles,
+  useUserProfiles,
+  useUnread,
+} from '@discordia/core';
+import type {
+  Channel,
+  MentionCandidate,
+  Message,
+  PendingMessage,
+  PublicUser,
+  RoleMentionCandidate,
+  ServerSummary,
+} from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
+import { EmojiPicker } from '../components/EmojiPicker';
+import {
+  emptyMentionDraft,
+  insertMentionIntoDraft,
+  serializeMentionDraft,
+  updateMentionDraft,
+} from '../mentionDraft';
+import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
+import { quickSuggestions, rememberReaction, useRecentReactions } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 
 interface ChannelScreenProps {
@@ -22,12 +65,24 @@ interface ChannelScreenProps {
   server: ServerSummary;
 }
 
+/** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
+type MentionSuggestion =
+  | { kind: 'user'; candidate: MentionCandidate }
+  | { kind: 'role'; candidate: RoleMentionCandidate }
+  | { kind: 'everyone' };
+
 function MessageRow({
   message,
   currentUserId,
   authorName,
   avatarLetter,
   isPending,
+  mentionedUsers,
+  roleNames,
+  reactionDetail,
+  onLoadReactions,
+  onToggleReaction,
+  onOpenReactions,
   onRetry,
 }: {
   message: Message | PendingMessage;
@@ -35,9 +90,44 @@ function MessageRow({
   authorName: string;
   avatarLetter: string;
   isPending: boolean;
+  mentionedUsers: Record<string, PublicUser>;
+  roleNames: Record<string, string>;
+  /** Desglose por emoji de las reacciones observadas para este mensaje. */
+  reactionDetail: Record<string, string[]> | undefined;
+  onLoadReactions: (messageId: string) => Promise<void>;
+  onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
+  onOpenReactions: (target: { messageId: string; authorName: string }) => void;
   onRetry: () => void;
 }) {
-  if ('deleted' in message && message.deleted) {
+  const messageId = 'messageId' in message ? message.messageId : null;
+  const isDeleted = 'deleted' in message && message.deleted;
+  const canReact = Boolean(messageId) && !isPending && !isDeleted;
+  const detailEntries = Object.entries(reactionDetail ?? {}).filter(
+    ([, users]) => users.length > 0,
+  );
+  // Si el backend dice que hay reacciones pero todavía no tenemos el desglose,
+  // las pedimos una sola vez (mismo criterio que la web).
+  const hasUnloadedReactions = Boolean(
+    messageId &&
+      'reactionsCount' in message &&
+      message.reactionsCount > 0 &&
+      detailEntries.length === 0,
+  );
+  const [reactionsError, setReactionsError] = useState<string | null>(null);
+  const requestedRef = useRef(false);
+
+  useEffect(() => {
+    if (!canReact || !hasUnloadedReactions || !messageId || requestedRef.current) return;
+    requestedRef.current = true;
+    setReactionsError(null);
+    onLoadReactions(messageId).catch((caught: unknown) => {
+      setReactionsError(
+        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
+      );
+    });
+  }, [canReact, hasUnloadedReactions, messageId, onLoadReactions]);
+
+  if (isDeleted) {
     return (
       <View style={styles.row}>
         <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
@@ -47,9 +137,39 @@ function MessageRow({
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
   const content = message.content ?? '';
+  const authorId = 'authorId' in message ? message.authorId : undefined;
+  // Los mensajes pendientes todavía no traen la metadata validada por el backend:
+  // extraemos los tokens del contenido para renderizar los nombres ya en el envío
+  // optimista (en vez de mostrar el UUID crudo hasta que confirme el servidor).
+  const mentionIds = 'mentions' in message ? message.mentions : extractMentionedUserIds(content);
+  const mentionedRoleIds =
+    'mentionedRoles' in message ? message.mentionedRoles : extractMentionedRoleIds(content);
+  const mentionsEveryone = 'mentionsEveryone' in message ? message.mentionsEveryone : false;
+  const mentionsMe = mentionsUser(content, mentionIds, authorId, currentUserId);
+  const failed = 'status' in message && message.status === 'failed';
+
+  const openReactions = () => {
+    if (!messageId) return;
+    onOpenReactions({ messageId, authorName });
+  };
+
+  const loadAgain = () => {
+    if (!messageId) return;
+    setReactionsError(null);
+    onLoadReactions(messageId).catch((caught: unknown) => {
+      setReactionsError(
+        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
+      );
+    });
+  };
 
   return (
-    <View style={styles.row}>
+    <Pressable
+      accessibilityHint={canReact ? 'Mantené presionado para reaccionar' : undefined}
+      delayLongPress={350}
+      onLongPress={canReact ? openReactions : undefined}
+      style={[styles.row, mentionsMe && styles.rowMentioned]}
+    >
       <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
         <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
       </View>
@@ -67,21 +187,100 @@ function MessageRow({
             </Text>
           )}
         </View>
-        <Text
-          style={[
-            styles.content,
-            'status' in message && message.status === 'failed' && styles.contentFailed,
-          ]}
-        >
-          {content}
+        <Text style={[styles.content, mentionsMe && styles.contentMentioned, failed && styles.contentFailed]}>
+          {splitMessageContent(
+            content,
+            mentionIds,
+            authorId,
+            mentionedRoleIds,
+            mentionsEveryone,
+          ).map((segment, index) => {
+            if (segment.type === 'mention') {
+              return (
+                <Text
+                  key={`mention-${index}`}
+                  style={[
+                    styles.mention,
+                    segment.userId === currentUserId && styles.mentionOwn,
+                  ]}
+                >
+                  @{mentionLabel(segment.userId, mentionedUsers)}
+                </Text>
+              );
+            }
+            if (segment.type === 'role') {
+              return (
+                <Text key={`role-${index}`} style={styles.mentionRole}>
+                  @{roleMentionLabel(segment.roleId, roleNames)}
+                </Text>
+              );
+            }
+            if (segment.type === 'everyone') {
+              return (
+                <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
+                  @everyone
+                </Text>
+              );
+            }
+            return <Text key={`text-${index}`}>{segment.value}</Text>;
+          })}
         </Text>
-        {'status' in message && message.status === 'failed' && (
+        {detailEntries.length > 0 && (
+          <View style={styles.reactionsRow}>
+            {detailEntries.map(([emoji, users]) => {
+              const mine = Boolean(currentUserId && users.includes(currentUserId));
+              return (
+                <Pressable
+                  accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${emoji}, ${users.length}`}
+                  accessibilityRole="button"
+                  key={emoji}
+                  onPress={() => {
+                    if (messageId) void onToggleReaction(messageId, emoji);
+                  }}
+                  style={({ pressed }) => [
+                    styles.reactionChip,
+                    mine && styles.reactionChipMine,
+                    pressed && styles.reactionChipPressed,
+                  ]}
+                >
+                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  <Text style={[styles.reactionCount, mine && styles.reactionCountMine]}>
+                    {users.length}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {canReact && (
+              <Pressable
+                accessibilityLabel="Agregar reacción"
+                accessibilityRole="button"
+                onPress={openReactions}
+                style={({ pressed }) => [
+                  styles.reactionChip,
+                  styles.addReactionChip,
+                  pressed && styles.reactionChipPressed,
+                ]}
+              >
+                <Text style={styles.addReactionText}>＋</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+        {reactionsError && (
+          <View style={styles.reactionsErrorRow}>
+            <Text style={styles.reactionsErrorText}>{reactionsError}</Text>
+            <Pressable accessibilityRole="button" onPress={loadAgain}>
+              <Text style={styles.retry}>Reintentar</Text>
+            </Pressable>
+          </View>
+        )}
+        {failed && (
           <Pressable onPress={onRetry}>
-            <Text style={styles.retry}>Reintentar envio</Text>
+            <Text style={styles.retry}>Reintentar envío</Text>
           </Pressable>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -91,7 +290,7 @@ function fullAuthorName(
   profileName: string | undefined,
 ): string {
   if (profileName) return profileName;
-  if (currentUserId && authorId === currentUserId) return 'Vos';
+  if (currentUserId && authorId === currentUserId) return 'Tú';
   return `ID ${authorId.slice(0, 8)}`;
 }
 
@@ -120,23 +319,149 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     retry,
     reload,
     loadOlder,
+    reactionDetails,
+    toggleReaction,
+    loadReactions,
+    lastMessageId,
   } = useChannelRealtime(channel.id);
+  const { markChannelRead, setActiveChannel } = useUnread();
+  const isAppActive = useAppActive();
 
-  const [draft, setDraft] = useState('');
-  const canSend = draft.trim().length > 0;
+  // Mientras está abierto, el canal no se muestra como sin leer y su actividad
+  // en vivo no lo marca (con la app en primer plano): lo marca leído el ack.
+  useEffect(() => {
+    setActiveChannel(channel.id);
+    return () => setActiveChannel(null);
+  }, [channel.id, setActiveChannel]);
+
+  // Ack con el messageId del último mensaje cargado (nunca el reloj del
+  // dispositivo), al abrir y cada vez que cambia, solo en primer plano.
+  useEffect(() => {
+    if (!lastMessageId || !isAppActive) return;
+    const timer = setTimeout(() => markChannelRead(channel.id, lastMessageId), ACK_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [channel.id, lastMessageId, isAppActive, markChannelRead]);
+
+  const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
+  const [cursor, setCursor] = useState(0);
+  const inputRef = useRef<TextInput>(null);
+  const [reactionTarget, setReactionTarget] = useState<{
+    messageId: string;
+    authorName: string;
+  } | null>(null);
+  const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
+  const recentReactions = useRecentReactions();
+  const wireContent = serializeMentionDraft(draft).trim();
+  const canSend = wireContent.length > 0;
+
+  // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
+  useEffect(() => {
+    setReactionTarget(null);
+    setIsReactionPickerOpen(false);
+  }, [channel.id]);
+
+  const handleToggleReaction = async (messageId: string, emoji: string): Promise<boolean> => {
+    try {
+      await toggleReaction(messageId, emoji);
+      rememberReaction(emoji);
+      return true;
+    } catch (caught) {
+      Alert.alert(
+        'No se pudo reaccionar',
+        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+      return false;
+    }
+  };
+
+  const openReactions = (target: { messageId: string; authorName: string }) => {
+    Keyboard.dismiss();
+    setReactionTarget(target);
+    setIsReactionPickerOpen(false);
+  };
+
+  const closeReactions = () => {
+    setIsReactionPickerOpen(false);
+    setReactionTarget(null);
+  };
+
+  const selectReaction = async (emoji: string) => {
+    if (!reactionTarget) return;
+    const ok = await handleToggleReaction(reactionTarget.messageId, emoji);
+    if (ok) closeReactions();
+  };
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
-  const newestFirst = [...rows].reverse();
+  // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
+  // más nuevo, así que van primero (y en orden inverso al de envío).
+  const newestFirst: Message[] = [
+    ...pending.map((p) => ({ ...p } as unknown as Message)).reverse(),
+    ...messages.slice().reverse(),
+  ];
 
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
     .filter((id): id is string => Boolean(id));
-  const profiles = useUserProfiles(authorIds);
+
+  const { mentions, dismissAll } = useMentionNotifications();
+  const { members } = useServerMembers(server.id);
+  const { roles } = useServerRoles(server.id);
+  const { permissions } = useServerPermissions(server.id);
+  const canMentionEveryone =
+    permissions?.actorPermissions?.includes('MENTION_EVERYONE') ?? permissions?.canManage ?? false;
+  const profiles = useUserProfiles([...authorIds, ...members.map((member) => member.userId)]);
+
+  const mentionCandidates: MentionCandidate[] = members.map((member) => ({
+    userId: member.userId,
+    name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
+    avatarUrl: profiles[member.userId]?.avatar_url ?? null,
+  }));
+  const roleCandidates: RoleMentionCandidate[] = roles.map((role) => ({
+    roleId: role.id,
+    name: role.name,
+  }));
+  const roleNames: Record<string, string> = Object.fromEntries(
+    roles.map((role) => [role.id, role.name]),
+  );
+  const mention = activeMentionQuery(draft.text, cursor);
+  // Miembros y roles comparten el `@`: se muestran juntos (usuarios primero).
+  const mentionMatches: MentionSuggestion[] = mention
+    ? [
+        ...filterMentionCandidates(mentionCandidates, mention.query).map(
+          (candidate): MentionSuggestion => ({ kind: 'user', candidate }),
+        ),
+        ...filterRoleCandidates(roleCandidates, mention.query).map(
+          (candidate): MentionSuggestion => ({ kind: 'role', candidate }),
+        ),
+        ...(canMentionEveryone && isEveryoneMentionQuery(mention.query)
+          ? [{ kind: 'everyone' } as const]
+          : []),
+      ]
+    : [];
+  const latestMention = mentions.length > 0 ? mentions[mentions.length - 1] : null;
+  const latestMentionAuthor = latestMention
+    ? (profiles[latestMention.authorId]?.name ?? latestMention.authorId.slice(0, 8))
+    : '';
+
+  function insertMention(suggestion: MentionSuggestion) {
+    if (!mention) return;
+    const inserted = insertMentionIntoDraft(draft, mention.start, cursor, suggestion);
+    setDraft(inserted.draft);
+    setCursor(inserted.caret);
+    // El TextInput no es controlado por `selection`: movemos el caret nativo después
+    // de que se aplique el nuevo texto para dejarlo listo para seguir escribiendo.
+    requestAnimationFrame(() => {
+      inputRef.current?.setNativeProps({
+        selection: { start: inserted.caret, end: inserted.caret },
+      });
+    });
+  }
 
   async function handleSend() {
-    const content = draft.trim();
+    const content = serializeMentionDraft(draft).trim();
     if (!content) return;
-    setDraft('');
+    setDraft(emptyMentionDraft());
+    setCursor(0);
     try {
       await send(content);
     } catch {
@@ -146,7 +471,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
       style={styles.container}
     >
@@ -183,6 +508,18 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         </View>
       )}
 
+      {latestMention && (
+        <View style={styles.mentionBanner}>
+          <Text style={styles.mentionBannerText}>
+            Te mencionó {latestMentionAuthor}
+            {mentions.length > 1 ? ` (y ${mentions.length - 1} más)` : ''}
+          </Text>
+          <Pressable onPress={dismissAll}>
+            <Text style={styles.mentionBannerDismiss}>Descartar</Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         contentContainerStyle={styles.list}
         data={newestFirst}
@@ -196,7 +533,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           isLoading ? (
             <Text style={styles.empty}>Cargando mensajes...</Text>
           ) : (
-            <Text style={styles.empty}>Sin mensajes todavia. Escribi uno:</Text>
+            <Text style={styles.empty}>Sin mensajes todavía. Escribí uno:</Text>
           )
         }
         renderItem={({ item, index }) => {
@@ -217,24 +554,136 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
+              mentionedUsers={profiles}
               message={resolved}
+              onLoadReactions={loadReactions}
+              onOpenReactions={openReactions}
               onRetry={() => {
                 if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
               }}
+              onToggleReaction={handleToggleReaction}
+              reactionDetail={
+                'messageId' in resolved ? reactionDetails[resolved.messageId] : undefined
+              }
+              roleNames={roleNames}
             />
           );
         }}
+      />
+
+      {mention && mentionMatches.length > 0 && (
+        <ScrollView
+          contentContainerStyle={styles.mentionList}
+          keyboardShouldPersistTaps="handled"
+          style={styles.mentionScroller}
+        >
+          {mentionMatches.map((suggestion) => (
+            <Pressable
+              key={
+                suggestion.kind === 'user'
+                  ? suggestion.candidate.userId
+                  : suggestion.kind === 'role'
+                    ? `role-${suggestion.candidate.roleId}`
+                    : 'everyone'
+              }
+              onPress={() => insertMention(suggestion)}
+              style={styles.mentionChip}
+            >
+              {suggestion.kind === 'user' && suggestion.candidate.avatarUrl ? (
+                <Image
+                  source={{ uri: suggestion.candidate.avatarUrl }}
+                  style={styles.mentionChipAvatar}
+                />
+              ) : null}
+              <Text numberOfLines={1} style={styles.mentionChipText}>
+                @{suggestion.kind === 'everyone' ? 'everyone' : suggestion.candidate.name}
+              </Text>
+              {suggestion.kind !== 'user' && (
+                <Text style={styles.mentionChipKind}>
+                  {suggestion.kind === 'role' ? 'rol' : 'todos'}
+                </Text>
+              )}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeReactions}
+        statusBarTranslucent
+        transparent
+        visible={Boolean(reactionTarget) && !isReactionPickerOpen}
+      >
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            accessibilityLabel="Cerrar reacciones"
+            onPress={closeReactions}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.reactionSheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+            <Text style={styles.sheetTitle}>Reaccionar</Text>
+            <Text numberOfLines={1} style={styles.sheetSubtitle}>
+              a {reactionTarget?.authorName ?? 'este mensaje'}
+            </Text>
+
+            <View style={styles.quickReactions}>
+              {quickSuggestions(recentReactions).map((emoji) => (
+                <Pressable
+                  accessibilityLabel={`Reaccionar con ${emoji}`}
+                  accessibilityRole="button"
+                  key={emoji}
+                  onPress={() => void selectReaction(emoji)}
+                  style={({ pressed }) => [
+                    styles.quickReactionButton,
+                    pressed && styles.quickReactionButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setIsReactionPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.moreReactionsButton,
+                pressed && styles.quickReactionButtonPressed,
+              ]}
+            >
+              <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={closeReactions}
+              style={styles.sheetCancel}
+            >
+              <Text style={styles.sheetCancelText}>Cancelar</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <EmojiPicker
+        onClose={closeReactions}
+        onSelect={(emoji) => void selectReaction(emoji)}
+        recentEmojis={recentReactions}
+        visible={isReactionPickerOpen && Boolean(reactionTarget)}
       />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}>
         <TextInput
           maxLength={2000}
           multiline
-          onChangeText={setDraft}
+          onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
+          onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
           placeholder={`Mandale un mensaje a #${channel.name}`}
           placeholderTextColor={colors.textMuted}
+          ref={inputRef}
           style={styles.input}
-          value={draft}
+          value={draft.text}
         />
         <Pressable
           disabled={!canSend}
@@ -387,6 +836,216 @@ const styles = StyleSheet.create({
   },
   contentFailed: {
     color: '#f08d91',
+  },
+  rowMentioned: {
+    borderLeftWidth: 2,
+    borderLeftColor: colors.accent,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(98, 102, 232, 0.12)',
+    paddingLeft: spacing.sm,
+  },
+  contentMentioned: {
+    color: colors.textStrong,
+  },
+  reactionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  reactionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 12,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    backgroundColor: colors.panelElevated,
+  },
+  reactionChipMine: {
+    borderColor: colors.accent,
+    backgroundColor: 'rgba(98, 102, 232, 0.18)',
+  },
+  reactionChipPressed: {
+    opacity: 0.7,
+  },
+  reactionEmoji: {
+    fontSize: 15,
+  },
+  reactionCount: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  reactionCountMine: {
+    color: colors.textStrong,
+  },
+  addReactionChip: {
+    minWidth: 30,
+    justifyContent: 'center',
+  },
+  addReactionText: {
+    color: colors.textMuted,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  reactionsErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  reactionsErrorText: {
+    flexShrink: 1,
+    color: '#f08d91',
+    fontSize: 11,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  reactionSheet: {
+    width: '100%',
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    borderColor: colors.borderStrong,
+    padding: spacing.lg,
+    backgroundColor: colors.panel,
+  },
+  sheetTitle: {
+    color: colors.textStrong,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  sheetSubtitle: {
+    color: colors.textMuted,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  quickReactions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  quickReactionButton: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.panelElevated,
+  },
+  quickReactionButtonPressed: {
+    opacity: 0.7,
+  },
+  quickReactionEmoji: {
+    fontSize: 26,
+  },
+  moreReactionsButton: {
+    marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  moreReactionsText: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  sheetCancel: {
+    marginTop: spacing.xs,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  sheetCancelText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  mention: {
+    color: '#c7c9ff',
+    fontWeight: '700',
+  },
+  mentionOwn: {
+    color: colors.accent,
+  },
+  mentionRole: {
+    color: '#f0d38b',
+    fontWeight: '700',
+  },
+  mentionEveryone: {
+    color: '#ffd166',
+    fontWeight: '700',
+  },
+  mentionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: 'rgba(98, 102, 232, 0.16)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  mentionBannerText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  mentionBannerDismiss: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  mentionScroller: {
+    maxHeight: 220,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.panelElevated,
+  },
+  mentionList: {
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  mentionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.input,
+  },
+  mentionChipAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+  },
+  mentionChipText: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  mentionChipKind: {
+    color: colors.textMuted,
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
   deletedText: {
     color: colors.textMuted,

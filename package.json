@@ -4,13 +4,20 @@
   "private": true,
   "main": "index.ts",
   "dependencies": {
-    "@discordia/core": "file:./packages/discordia-core",
+    "@config-plugins/react-native-webrtc": "^15.0.2",
+    "@discordia/core": "file:../discordia-web/packages/discordia-core",
+    "@livekit/react-native": "^3.1.0",
+    "@livekit/react-native-expo-plugin": "^1.1.0",
+    "@livekit/react-native-webrtc": "^150.1.0",
     "@react-native-async-storage/async-storage": "~2.2.0",
+    "@stomp/stompjs": "^7.5.0",
     "expo": "~57.0.25",
     "expo-status-bar": "~57.0.1",
+    "livekit-client": "^2.23.0",
     "react": "19.2.3",
     "react-native": "0.86.3",
-    "react-native-safe-area-context": "~5.7.0"
+    "react-native-safe-area-context": "~5.7.0",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
@@ -20,6 +27,13 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:reordering": "node --experimental-strip-types --test scripts/reordering.test.mjs",
+    "test:mentions": "node --experimental-strip-types --test scripts/mentionDraft.test.mjs",
+    "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
+    "test:editor": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs",
+    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs",
+    "test:direct-messages": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx",
+    "test:core": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/coreRoles.test.ts scripts/roles.test.tsx"
   }
 }

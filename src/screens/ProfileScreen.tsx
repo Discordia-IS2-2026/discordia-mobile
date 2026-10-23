@@ -16,6 +16,7 @@ import { ApiError, profileApi, useAuth } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
@@ -130,12 +131,12 @@ export function ProfileScreen() {
                 <TextInput
                   autoCorrect={false}
                   onChangeText={setName}
-                  placeholder="Como te van a ver los demas"
+                  placeholder="Cómo te van a ver los demás"
                   placeholderTextColor={colors.textMuted}
                   style={styles.input}
                   value={name}
                 />
-                <Text style={styles.label}>Descripcion</Text>
+                <Text style={styles.label}>Descripción</Text>
                 <TextInput
                   maxLength={190}
                   multiline
@@ -177,6 +178,7 @@ export function ProfileScreen() {
             )}
           </View>
         )}
+        <PushPreferencesCard />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -219,6 +221,7 @@ const styles = StyleSheet.create({
   list: {
     padding: spacing.lg,
     alignItems: 'center',
+    gap: spacing.lg,
   },
   card: {
     width: '100%',

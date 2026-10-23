@@ -1,0 +1,69 @@
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+
+// Sin `import { defineConfig } from 'vitest/config'`: vitest lo instala
+// discordia-web, no mobile, y el config se carga desde esta carpeta.
+// (defineConfig solo devuelve el objeto.)
+const webRequire = createRequire(
+  new URL("../discordia-web/package.json", import.meta.url),
+);
+
+// Matchers de DOM (toBeInTheDocument, toHaveTextContent), instalados en discordia-web.
+// El mismo archivo para el setup y para los tests que lo importan: se carga una vez.
+const jestDomVitest = fileURLToPath(
+  new URL(
+    "dist/vitest.mjs",
+    pathToFileURL(webRequire.resolve("@testing-library/jest-dom/package.json")),
+  ),
+);
+
+/** @type {import('vitest/config').UserConfig} */
+export default {
+  root: fileURLToPath(new URL(".", import.meta.url)),
+  esbuild: { jsx: "automatic" },
+  // El setup de jest-dom vive en discordia-web, fuera de este root.
+  server: { fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] } },
+  resolve: {
+    alias: [
+      {
+        find: "@testing-library/react",
+        replacement: webRequire.resolve("@testing-library/react"),
+      },
+      {
+        find: "@testing-library/user-event",
+        replacement: webRequire.resolve("@testing-library/user-event"),
+      },
+      { find: "@testing-library/jest-dom/vitest", replacement: jestDomVitest },
+      // Solo está en discordia-web: core lo importa desde ahí y los tests lo mockean
+      // desde acá. Con el alias los dos apuntan al mismo módulo y el vi.mock aplica.
+      {
+        find: /^socket\.io-client$/,
+        replacement: fileURLToPath(
+          new URL(
+            "build/esm/index.js",
+            pathToFileURL(webRequire.resolve("socket.io-client/package.json")),
+          ),
+        ),
+      },
+      // Use the same React instance as the DOM renderer used by these hook tests.
+      { find: /^react$/, replacement: webRequire.resolve("react") },
+    ],
+  },
+  test: {
+    include: [
+      "scripts/coreRoles.test.ts",
+      "scripts/roles.test.tsx",
+      "scripts/channelPermissions.test.tsx",
+      "scripts/useServerOrder.test.ts",
+      "scripts/voice/*.test.ts*",
+      "scripts/channelScreen.test.tsx",
+      "scripts/directMessages.test.tsx",
+      "scripts/messageSearch.test.tsx",
+      "scripts/unreadIndicators.test.tsx",
+      "scripts/notifications.test.tsx",
+    ],
+    environment: "jsdom",
+    globals: true,
+    setupFiles: [jestDomVitest],
+  },
+};
