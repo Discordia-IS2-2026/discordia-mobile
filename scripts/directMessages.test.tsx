@@ -303,6 +303,14 @@ beforeEach(() => {
           nextCursor: null,
         });
       if (
+        path.startsWith(`/servers/${server.id}/members/`) &&
+        path.endsWith("/roles") &&
+        method === "GET"
+      ) {
+        const membershipId = path.split("/").at(-2)!;
+        return json({ serverId: server.id, membershipId, roles: [] });
+      }
+      if (
         path === `/servers/${server.id}/ownership-transfers` &&
         method === "POST"
       )
@@ -886,7 +894,17 @@ describe("Mobile direct messages", () => {
     fireEvent.contextMenu(self);
     fireEvent.click(self);
     expect(mocks.alert).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText("No hay roles en este servidor.");
+    expect(
+      within(dialog).queryByRole("button", { name: "Mandar MD" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Transferir propiedad" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Bloquear usuario" }),
+    ).not.toBeInTheDocument();
   });
   it("keeps the transfer confirmation and does not create a chat when the owner selects transfer", async () => {
     const user = userEvent.setup();

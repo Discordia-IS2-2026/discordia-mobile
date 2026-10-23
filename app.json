@@ -17,16 +17,11 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0d0f13",
-    "splash": {
-      "backgroundColor": "#0d0f13"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.discordia.mobile",
       "infoPlist": {
-        "UIBackgroundModes": [
-          "audio"
-        ]
+        "UIBackgroundModes": ["audio"]
       }
     },
     "android": {
