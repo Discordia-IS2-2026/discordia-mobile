@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
+  UnreadContext,
   clearUserProfilesCache,
   configureDiscordia,
   createMemoryStorage,
@@ -23,6 +24,7 @@ import type {
   DirectConversation,
   DirectMessage,
   ServerSummary,
+  UnreadContextValue,
 } from "@discordia/core";
 import { DirectMessagesProvider } from "../src/directMessages";
 import { NavigationProvider, useNav } from "../src/navigation";
@@ -31,6 +33,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
+import { setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -46,6 +49,7 @@ const mocks = vi.hoisted(() => {
     alert: vi.fn(),
     appListeners: new Set<(state: string) => void>(),
     backListeners: new Set<() => boolean>(),
+    appState: "active",
   };
 });
 vi.mock("socket.io-client", () => ({ io: mocks.io }));
@@ -53,7 +57,9 @@ vi.mock("react-native", async () => ({
   ...(await import("./nativeTestHost")),
   Alert: { alert: mocks.alert },
   AppState: {
-    currentState: "active",
+    get currentState() {
+      return mocks.appState;
+    },
     addEventListener: (_name: string, listener: (state: string) => void) => {
       mocks.appListeners.add(listener);
       return { remove: () => mocks.appListeners.delete(listener) };
@@ -167,12 +173,19 @@ function Navigator({ initialRoute }: { initialRoute: Route }) {
 }
 function open(
   initialRoute: Route = { name: "direct-message", conversationId: CHAT },
+  unread?: UnreadContextValue,
 ) {
   return render(
     <AuthContext.Provider value={auth}>
       <NavigationProvider>
         <DirectMessagesProvider>
-          <Navigator initialRoute={initialRoute} />
+          {unread ? (
+            <UnreadContext.Provider value={unread}>
+              <Navigator initialRoute={initialRoute} />
+            </UnreadContext.Provider>
+          ) : (
+            <Navigator initialRoute={initialRoute} />
+          )}
         </DirectMessagesProvider>
       </NavigationProvider>
     </AuthContext.Provider>,
@@ -187,7 +200,10 @@ function event(name: string, payload?: unknown) {
   });
 }
 function appState(state: string) {
-  act(() => mocks.appListeners.forEach((listener) => listener(state)));
+  act(() => {
+    mocks.appState = state;
+    mocks.appListeners.forEach((listener) => listener(state));
+  });
 }
 async function answerConfirmation(text: string) {
   const button = mocks.alert.mock.calls
@@ -199,6 +215,8 @@ async function answerConfirmation(text: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.appState = "active";
+  setVisibleListKeys(null);
   configureDiscordia({
     apiUrl: "http://localhost:3000",
     messagingUrl: "http://localhost:4030",
@@ -448,6 +466,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   removeStoredSession();
   clearUserProfilesCache();
   vi.restoreAllMocks();
@@ -455,6 +474,91 @@ afterEach(() => {
 });
 
 describe("Mobile direct messages", () => {
+  function unreadValue(): UnreadContextValue {
+    return {
+      isChannelUnread: () => false,
+      unreadServerIds: new Set(),
+      unreadByServer: [],
+      channelMentionCount: () => 0,
+      serverMentionCount: () => 0,
+      totalMentionCount: 0,
+      directUnreadCount: () => 3,
+      totalDirectUnreadCount: 3,
+      unreadDirects: [],
+      markChannelRead: vi.fn(),
+      markDirectRead: vi.fn(),
+      markAllRead: vi.fn(),
+      setActiveChannel: vi.fn(),
+      setActiveConversation: vi.fn(),
+    };
+  }
+  it("acks the received visible MD after foregrounding, and unregisters the conversation on exit", async () => {
+    appState("background");
+    const unread = unreadValue();
+    const view = open(undefined, unread);
+    await screen.findByText(initial.content);
+    expect(unread.setActiveConversation).not.toHaveBeenCalled();
+    expect(unread.markDirectRead).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    appState("active");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(unread.setActiveConversation).toHaveBeenCalledWith(CHAT);
+    expect(unread.markDirectRead).toHaveBeenCalledWith(CHAT, initial.messageId);
+    appState("background");
+    expect(unread.setActiveConversation).toHaveBeenLastCalledWith(null);
+    view.unmount();
+  });
+  it("acks only the last actually visible MD, without reading a newer offscreen message", async () => {
+    const newer = {
+      ...initial,
+      messageId: "681d3c50-bccb-11f1-8de9-0242ac120002",
+      content: "Unseen newer MD",
+      authorId: B,
+    };
+    messages = [initial, newer];
+    setVisibleListKeys([initial.messageId]);
+    const unread = unreadValue();
+    open(undefined, unread);
+    await screen.findByText(newer.content);
+    await waitFor(() =>
+      expect(unread.markDirectRead).toHaveBeenCalledWith(
+        CHAT,
+        initial.messageId,
+      ),
+    );
+    expect(unread.markDirectRead).not.toHaveBeenCalledWith(
+      CHAT,
+      newer.messageId,
+    );
+    expect(unread.setActiveConversation).not.toHaveBeenCalledWith(CHAT);
+    act(() => setVisibleListKeys([newer.messageId]));
+    await waitFor(() =>
+      expect(unread.markDirectRead).toHaveBeenCalledWith(CHAT, newer.messageId),
+    );
+    expect(unread.setActiveConversation).toHaveBeenCalledWith(CHAT);
+  });
+  it("does not acknowledge loaded MDs when no message is visible", async () => {
+    setVisibleListKeys([]);
+    const unread = unreadValue();
+    open(undefined, unread);
+    await screen.findByText(initial.content);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(unread.markDirectRead).not.toHaveBeenCalled();
+    expect(unread.setActiveConversation).not.toHaveBeenCalledWith(CHAT);
+  });
+  it("shows the pending reading count in the conversation inbox", async () => {
+    const unread = unreadValue();
+    open({ name: "direct-messages" }, unread);
+    expect(
+      await screen.findByRole("button", {
+        name: /Conversación con Juan, 3 mensajes sin leer/,
+      }),
+    ).toBeVisible();
+  });
   it("confirms and cancels chat blocks, preserves history, and unlocks only after confirmed unblocking", async () => {
     const user = userEvent.setup();
     open();

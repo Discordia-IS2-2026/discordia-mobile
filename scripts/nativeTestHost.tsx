@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
@@ -118,19 +119,53 @@ export function Modal({
 }: NativeProps & { visible: boolean }) {
   return visible ? <div role="dialog">{children}</div> : null;
 }
+let visibleListKeys: Set<string> | null = null;
+const visibilityListeners = new Set<() => void>();
+export function setVisibleListKeys(keys: string[] | null) {
+  visibleListKeys = keys ? new Set(keys) : null;
+  visibilityListeners.forEach((listener) => listener());
+}
 export function FlatList<T>({
   data,
   renderItem,
   keyExtractor,
   ListEmptyComponent,
   ListFooterComponent,
+  onViewableItemsChanged,
 }: {
   data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
   keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
+  onViewableItemsChanged?: (info: {
+    viewableItems: {
+      item: T;
+      key: string;
+      index: number;
+      isViewable: boolean;
+    }[];
+  }) => void;
 }) {
+  useEffect(() => {
+    if (!onViewableItemsChanged) return;
+    const update = () =>
+      onViewableItemsChanged({
+        viewableItems: data
+          .map((item, index) => ({
+            item,
+            index,
+            key: keyExtractor?.(item, index) ?? String(index),
+            isViewable: true,
+          }))
+          .filter((item) => !visibleListKeys || visibleListKeys.has(item.key)),
+      });
+    visibilityListeners.add(update);
+    update();
+    return () => {
+      visibilityListeners.delete(update);
+    };
+  }, [data, keyExtractor, onViewableItemsChanged]);
   return (
     <div>
       {data.length
