@@ -14,6 +14,7 @@ import {
   ownershipTransfersApi,
   serversApi,
   useAuth,
+  useMembershipEvents,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
@@ -22,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
+import { BanMemberSheet } from "../components/BanMemberSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
 
 interface MembersScreenProps {
@@ -58,6 +60,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     serverId: string;
     actorId: string;
   } | null>(null);
+  const [banning, setBanning] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
@@ -103,9 +106,24 @@ export function MembersScreen({ server }: MembersScreenProps) {
   useEffect(() => {
     setMembers([]);
     setSelection(null);
+    setBanning(null);
     void load();
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
+
+  // Alguien entró o salió (o lo vetaron) desde otro dispositivo: se vuelve a pedir
+  // la primera página sin vaciar la lista. Si el que se fue es el usuario actual,
+  // lo resuelve MembershipRevocationWatcher (vuelve al inicio).
+  useMembershipEvents({
+    onMemberAdded: (event) => {
+      if (event.serverId === server.id) void load();
+    },
+    onMemberRemoved: (event) => {
+      if (event.serverId !== server.id) return;
+      if (event.userId.toLowerCase() === user?.id.toLowerCase()) return;
+      void load();
+    },
+  });
 
   const memberIds = members.map((member) => member.userId);
   const profiles = useUserProfiles(memberIds);
@@ -175,6 +193,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
         <Text numberOfLines={1} style={styles.headerTitle}>
           Miembros de {server.name}
         </Text>
+        {isOwner && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ver miembros vetados"
+            onPress={() => go({ name: "bans", server })}
+            style={styles.headerAction}
+          >
+            <Text style={styles.headerActionText}>Vetados</Text>
+          </Pressable>
+        )}
       </View>
 
       {error && (
@@ -302,6 +330,20 @@ export function MembersScreen({ server }: MembersScreenProps) {
               <Text style={styles.menuText}>Transferir propiedad</Text>
             </Pressable>
           )}
+          {/* Como en web: por ahora solo el owner modera, y el menú nunca se abre
+              sobre uno mismo, así que el elegido no es el owner. */}
+          {isOwner && (
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.menuAction, styles.menuActionDanger]}
+              onPress={() => {
+                setSelection(null);
+                setBanning(selected);
+              }}
+            >
+              <Text style={[styles.menuText, styles.menuTextDanger]}>Vetar</Text>
+            </Pressable>
+          )}
           <DirectBlockControl
             userId={selected.userId}
             actorId={user?.id}
@@ -316,6 +358,26 @@ export function MembersScreen({ server }: MembersScreenProps) {
             <Text style={styles.menuText}>Cancelar</Text>
           </Pressable>
         </ActionSheet>
+      )}
+      {banning && isOwner && (
+        <BanMemberSheet
+          member={banning}
+          memberName={
+            profiles[banning.userId]?.name ?? banning.userId.slice(0, 8)
+          }
+          server={server}
+          onClose={() => setBanning(null)}
+          onBanned={() => {
+            const banned = banning;
+            setBanning(null);
+            setMembers((current) =>
+              current.filter(
+                (member) => member.membershipId !== banned.membershipId,
+              ),
+            );
+            void load();
+          }}
+        />
       )}
     </View>
   );
@@ -332,6 +394,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     textAlign: "center",
+  },
+  menuActionDanger: {
+    borderWidth: 1,
+    borderColor: "#58383d",
+    backgroundColor: "#24191d",
+  },
+  menuTextDanger: {
+    color: "#f08d91",
+  },
+  headerAction: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.panelElevated,
+  },
+  headerActionText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
   },
   container: {
     flex: 1,

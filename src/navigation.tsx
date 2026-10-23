@@ -22,7 +22,27 @@ export type Route =
   | { name: 'direct-message'; conversationId: string; recipientId?: never }
   | { name: 'direct-message'; recipientId: string; conversationId?: never }
   | { name: 'members'; server: ServerSummary }
+  /** Vetos activos del servidor (solo el owner llega acá, desde Miembros). */
+  | { name: 'bans'; server: ServerSummary }
   | { name: 'transfers'; serverId?: string; server?: ServerSummary };
+
+/** Servidor al que pertenece la pantalla, o undefined si no es de ningún servidor. */
+export function routeServerId(route: Route): string | undefined {
+  switch (route.name) {
+    case 'server':
+    case 'channel':
+    case 'message-search':
+    case 'members':
+    case 'bans':
+      return route.server.id;
+    case 'channel-link':
+      return route.serverId;
+    case 'transfers':
+      return route.serverId ?? route.server?.id;
+    default:
+      return undefined;
+  }
+}
 
 interface NavigationValue {
   route: Route;
