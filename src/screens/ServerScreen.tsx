@@ -46,6 +46,7 @@ import {
   reorderRows,
 } from "../reordering";
 import { useServerOrder } from "../useServerOrder";
+import { useVisibleChannels } from "../useVisibleChannels";
 import { useVoice } from "../voice/useVoice";
 import { decorateVoiceRows } from "../voice/voiceLogic";
 
@@ -613,7 +614,8 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const [channels, setChannels] = useState<Channel[]>([]);
+  const access = useVisibleChannels(server.id);
+  const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
   useEffect(() => setOptionsChannel(null), [server.id]);
   const permissionContext = useServerPermissions(server.id);
@@ -643,22 +645,44 @@ export function ServerScreen({ server }: ServerScreenProps) {
   );
   const { presence: voicePresence } = useVoicePresence(voiceChannelIds);
 
-  const reloadChannels = useCallback(async () => {
+  const categoryRequest = useRef(0);
+  const categoryScope = `${user?.id ?? ""}:${server.id}`;
+  const currentCategoryScope = useRef(categoryScope);
+  currentCategoryScope.current = categoryScope;
+  const reloadCategories = useCallback(async () => {
+    const generation = ++categoryRequest.current;
     setIsLoading(true);
     setError(null);
     try {
-      const [loadedChannels, loadedCategories] = await Promise.all([
-        serversApi.listChannels(server.id),
+      const [loadedCategories, servers] = await Promise.all([
         serversApi.listCategories(server.id),
+        serversApi.list(),
       ]);
-      setChannels(loadedChannels);
+      if (
+        generation !== categoryRequest.current ||
+        currentCategoryScope.current !== categoryScope
+      )
+        return;
       setCategories(loadedCategories);
+      setOwnerId(servers.find((item) => item.id === server.id)?.ownerId ?? "");
     } catch (caught) {
+      if (
+        generation !== categoryRequest.current ||
+        currentCategoryScope.current !== categoryScope
+      )
+        return;
       setError(getUserErrorMessage(caught, "No pudimos cargar los canales."));
     } finally {
-      setIsLoading(false);
+      if (
+        generation === categoryRequest.current &&
+        currentCategoryScope.current === categoryScope
+      )
+        setIsLoading(false);
     }
-  }, [server.id]);
+  }, [server.id, categoryScope]);
+  const reloadChannels = useCallback(async () => {
+    await Promise.all([access.refresh(true), reloadCategories()]);
+  }, [access.refresh, reloadCategories]);
 
   const order = useServerOrder({
     server: { ...server, ownerId },
@@ -666,8 +690,8 @@ export function ServerScreen({ server }: ServerScreenProps) {
     categories,
     onReload: reloadChannels,
     onSaved: (snapshot) => {
-      setChannels(snapshot.channels);
       setCategories(snapshot.categories);
+      void access.refresh(true);
     },
   });
 
@@ -684,8 +708,12 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [order.editing, order.saving, order.dragging, order.cancel]);
 
   useEffect(() => {
-    void reloadChannels();
-  }, [reloadChannels]);
+    setCategories([]);
+    void reloadCategories();
+    return () => {
+      categoryRequest.current++;
+    };
+  }, [reloadCategories]);
 
   const orderRefresh = useRef<() => void>(() => {});
   useServerOrderRealtime(
@@ -697,49 +725,17 @@ export function ServerScreen({ server }: ServerScreenProps) {
   // Refresh on RabbitMQ notifications and foreground, preserving the draft.
   useEffect(() => {
     if (order.editing) return;
-    const controller = new AbortController();
-    let refreshing = false;
-    let pending = false;
-    const refresh = async () => {
-      if (controller.signal.aborted || AppState.currentState !== "active")
-        return;
-      if (refreshing) {
-        pending = true;
-        return;
-      }
-      pending = false;
-      refreshing = true;
-      try {
-        const [loadedChannels, loadedCategories, servers] = await Promise.all([
-          serversApi.listChannels(server.id, controller.signal),
-          serversApi.listCategories(server.id, controller.signal),
-          serversApi.list(controller.signal),
-        ]);
-        if (controller.signal.aborted) return;
-        setChannels(loadedChannels);
-        setCategories(loadedCategories);
-        setOwnerId(
-          servers.find((item) => item.id === server.id)?.ownerId ?? "",
-        );
-        setError(null);
-      } catch {
-        // Keep the last loaded list on transient background refresh failures.
-      } finally {
-        refreshing = false;
-        if (pending) void refresh();
-      }
+    orderRefresh.current = () => {
+      void reloadChannels();
     };
-
-    orderRefresh.current = refresh;
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refresh();
+      if (state === "active") void reloadCategories();
     });
     return () => {
-      controller.abort();
       orderRefresh.current = () => {};
       subscription.remove();
     };
-  }, [server.id, order.editing]);
+  }, [reloadChannels, reloadCategories, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
@@ -899,20 +895,20 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      {error && !order.editing && (
+      {(error || access.error) && !order.editing && (
         <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.errorText}>{access.error ?? error}</Text>
           <Pressable onPress={reloadChannels}>
             <Text style={styles.retry}>Reintentar</Text>
           </Pressable>
         </View>
       )}
 
-      {channels.length === 0 && categories.length === 0 && !order.editing && (
+      {channels.length === 0 && !error && !access.error && !order.editing && (
         <Text style={styles.empty}>
-          {isLoading
+          {isLoading || access.refreshing
             ? "Cargando canales..."
-            : "Este servidor no tiene canales todavia."}
+            : "No hay canales visibles en este servidor."}
         </Text>
       )}
       {!order.editing && (
@@ -945,6 +941,8 @@ export function ServerScreen({ server }: ServerScreenProps) {
         }
         onItemPress={(item) => {
           if (order.editing || item.kind !== "channel") return;
+          if (!channels.some((channel) => channel.id === item.channel.id))
+            return;
           // Canal de voz: tocar = unirse a la llamada (SCRUM-21). El texto abre el chat.
           if (item.channel.type === "VOICE") {
             if (voice.status !== "connecting") {
@@ -974,7 +972,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             : null;
         }}
         onRefresh={order.editing ? undefined : reloadChannels}
-        refreshing={isLoading}
+        refreshing={isLoading || access.refreshing}
         bottomInset={insets.bottom + spacing.lg}
       />
 

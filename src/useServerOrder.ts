@@ -1,14 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
-import {
-  getUserErrorMessage,
-  serversApi,
-  useServerOrderAccess,
-} from "@discordia/core";
+import { useMemo, useRef, useState } from "react";
+import { Alert } from "react-native";
+import { getUserErrorMessage, serversApi, useAuth } from "@discordia/core";
 import type { ServerSummary } from "@discordia/core";
 import {
   byPosition,
   buildOrderPlan,
+  canReorder,
   hasOrderChanges,
   orderRows,
   persistOrder,
@@ -30,20 +27,16 @@ export function useServerOrder({
   onSaved,
   onReload,
 }: Props) {
-  const access = useServerOrderAccess(server.id, server.ownerId);
+  const { user } = useAuth();
   const original = useRef<OrderSnapshot | null>(null);
   const savingRef = useRef(false);
   const [draft, setDraft] = useState<OrderSnapshot | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canManage = access.canReorder;
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void access.verify().catch(() => {});
-    });
-    return () => subscription.remove();
-  }, [access.verify]);
+  // Channel/category order is owner-only, unlike role hierarchy management.
+  // ServerScreen refreshes ownership on foreground; save revalidates it below.
+  const canManage = canReorder(server.ownerId, user?.id);
   const items = useMemo(
     () =>
       orderRows(
@@ -96,12 +89,15 @@ export function useServerOrder({
     setError(null);
     let attemptedWrite = false;
     try {
-      const [latestChannels, latestCategories, allowed] = await Promise.all([
+      const [latestChannels, latestCategories, servers] = await Promise.all([
         serversApi.listChannels(server.id),
         serversApi.listCategories(server.id),
-        access.verify(),
+        serversApi.list(),
       ]);
-      if (!allowed) {
+      const currentServer = servers.find(
+        (candidate) => candidate.id === server.id,
+      );
+      if (!currentServer || !canReorder(currentServer.ownerId, user?.id)) {
         throw new ReorderError(
           "Ya no tenes permisos para reordenar este servidor.",
         );

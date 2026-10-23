@@ -6,8 +6,6 @@ import { byPosition, moveItem, reorderRows } from "../src/reordering";
 
 const mocks = vi.hoisted(() => ({
   user: { id: "owner" },
-  admin: false,
-  verifyAccess: vi.fn(),
   list: vi.fn(),
   listChannels: vi.fn(),
   listCategories: vi.fn(),
@@ -21,10 +19,6 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@discordia/core", () => ({
   useAuth: () => ({ user: mocks.user }),
-  useServerOrderAccess: () => ({
-    canReorder: mocks.user.id === "owner" || mocks.admin,
-    verify: mocks.verifyAccess,
-  }),
   serversApi: mocks,
   getUserErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
@@ -55,8 +49,6 @@ describe("Mobile inline order editor", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.user.id = "owner";
-    mocks.admin = false;
-    mocks.verifyAccess.mockResolvedValue(true);
     stored = structuredClone(channels);
     mocks.list.mockResolvedValue([server]);
     mocks.listChannels.mockImplementation(async () => structuredClone(stored));
@@ -186,47 +178,65 @@ describe("Mobile inline order editor", () => {
     expect(mocks.updateChannel).not.toHaveBeenCalled();
   });
 
-  it("rechecks effective administration and refuses to save if permission was revoked", async () => {
+  it("rechecks current ownership and refuses to save after a transfer", async () => {
     const editor = mount();
     moveToB(editor);
-    mocks.verifyAccess.mockResolvedValue(false);
+    mocks.list.mockResolvedValue([{ ...server, ownerId: "new-owner" }]);
     await act(async () => {
       await editor.result.current.save();
     });
     expect(editor.result.current.error).toMatch(/permisos/);
     expect(mocks.updateChannel).not.toHaveBeenCalled();
     expect(editor.onSaved).not.toHaveBeenCalled();
+    expect(editor.result.current.changed).toBe(true);
+    expect(editor.result.current.editing).toBe(true);
   });
 
-  it("allows a non-owner administrator to edit and confirm channel order", async () => {
+  it("does not grant channel/category reordering to a non-owner administrator", async () => {
     mocks.user.id = "admin";
-    mocks.admin = true;
     const editor = mount();
     moveToB(editor);
-    expect(editor.result.current.canManage).toBe(true);
+    expect(editor.result.current.canManage).toBe(false);
+    expect(editor.result.current.editing).toBe(false);
     await act(async () => {
       await editor.result.current.save();
     });
-    expect(mocks.verifyAccess).toHaveBeenCalledTimes(1);
-    expect(mocks.updateChannel).toHaveBeenCalledWith("server", "one", {
-      categoryId: "B",
-      position: 0,
-    });
-    expect(editor.onSaved).toHaveBeenCalledOnce();
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.updateChannel).not.toHaveBeenCalled();
+    expect(mocks.reorderCategory).not.toHaveBeenCalled();
+    expect(editor.onSaved).not.toHaveBeenCalled();
   });
 
-  it("does not save when an administrator loses access during editing", async () => {
-    mocks.user.id = "admin";
-    mocks.admin = true;
+  it("does not save when the server is no longer in the actor's server list", async () => {
     const editor = mount();
     moveToB(editor);
-    mocks.verifyAccess.mockResolvedValue(false);
+    mocks.list.mockResolvedValue([]);
     await act(async () => {
       await editor.result.current.save();
     });
     expect(mocks.updateChannel).not.toHaveBeenCalled();
     expect(mocks.reorderCategory).not.toHaveBeenCalled();
     expect(editor.result.current.error).toMatch(/permisos/);
+  });
+
+  it("keeps the draft on failed ownership verification and permits a manual retry", async () => {
+    const editor = mount();
+    moveToB(editor);
+    mocks.list.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await editor.result.current.save();
+    });
+    expect(editor.result.current.editing).toBe(true);
+    expect(editor.result.current.changed).toBe(true);
+    expect(editor.result.current.saving).toBe(false);
+    expect(editor.result.current.error).toMatch(/guardar/);
+    expect(mocks.updateChannel).not.toHaveBeenCalled();
+    expect(mocks.reorderCategory).not.toHaveBeenCalled();
+    await act(async () => {
+      await editor.result.current.save();
+    });
+    expect(editor.onSaved).toHaveBeenCalledOnce();
+    expect(editor.result.current.editing).toBe(false);
   });
 
   it("disables duplicate saves and exits the editor after a failed partial save", async () => {
