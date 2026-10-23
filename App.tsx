@@ -5,35 +5,35 @@ import {
   configureDiscordia,
   getUserErrorMessage,
   useAuth,
-} from '@discordia/core';
-import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+} from "@discordia/core";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { VoiceBar } from './src/components/voice/VoiceBar';
-import { DirectMessagesProvider } from './src/directMessages';
-import { DirectMessagesScreen } from './src/screens/DirectMessagesScreen';
-import { DirectMessageScreen } from './src/screens/DirectMessageScreen';
-import { buildConfig } from './src/config';
-import { NavigationProvider, useNav } from './src/navigation';
-import { createMobileStorage } from './src/storage';
-import { colors, spacing } from './src/theme';
-import { VoiceProvider } from './src/voice/VoiceProvider';
-import { ChannelLinkScreen } from './src/screens/ChannelLinkScreen';
-import { ChannelScreen } from './src/screens/ChannelScreen';
-import { MessageSearchScreen } from './src/screens/MessageSearchScreen';
-import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
-import { HomeScreen } from './src/screens/HomeScreen';
-import { LoginScreen } from './src/screens/LoginScreen';
-import { MembersScreen } from './src/screens/MembersScreen';
-import { NotificationsScreen } from './src/screens/NotificationsScreen';
-import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
-import { ProfileScreen } from './src/screens/ProfileScreen';
-import { RegisterScreen } from './src/screens/RegisterScreen';
-import { ServerRolesScreen } from './src/screens/ServerRolesScreen';
-import { ChannelPermissionsScreen } from './src/screens/ChannelPermissionsScreen';
-import { ServerScreen } from './src/screens/ServerScreen';
-import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { VoiceBar } from "./src/components/voice/VoiceBar";
+import { DirectMessagesProvider } from "./src/directMessages";
+import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
+import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
+import { buildConfig } from "./src/config";
+import { NavigationProvider, useNav } from "./src/navigation";
+import { createMobileStorage } from "./src/storage";
+import { colors, spacing } from "./src/theme";
+import { VoiceProvider } from "./src/voice/VoiceProvider";
+import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
+import { ChannelScreen } from "./src/screens/ChannelScreen";
+import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
+import { HomeScreen } from "./src/screens/HomeScreen";
+import { LoginScreen } from "./src/screens/LoginScreen";
+import { MembersScreen } from "./src/screens/MembersScreen";
+import { NotificationsScreen } from "./src/screens/NotificationsScreen";
+import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
+import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { RegisterScreen } from "./src/screens/RegisterScreen";
+import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
+import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
+import { ServerScreen } from "./src/screens/ServerScreen";
+import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
   return (
@@ -93,7 +93,12 @@ function AuthenticatedContent() {
     case "members":
       return <MembersScreen server={route.server} />;
     case "roles":
-      return <ServerRolesScreen key={`roles:${route.server.id}`} server={route.server} />;
+      return (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+        />
+      );
     case "role-editor":
       return (
         <ServerRolesScreen
@@ -111,9 +116,21 @@ function AuthenticatedContent() {
         />
       );
     case "channel":
-      return <ChannelScreen channel={route.channel} server={route.server} />;
+      return (
+        <ChannelScreen
+          key={`${route.server.id}:${route.channel.id}`}
+          channel={route.channel}
+          server={route.server}
+        />
+      );
     case "channel-permissions":
-      return <ChannelPermissionsScreen key={`${route.server.id}:${route.channel.id}`} channel={route.channel} server={route.server} />;
+      return (
+        <ChannelPermissionsScreen
+          key={`${route.server.id}:${route.channel.id}`}
+          channel={route.channel}
+          server={route.server}
+        />
+      );
     case "channel-link":
       return (
         <ChannelLinkScreen
@@ -128,7 +145,12 @@ function AuthenticatedContent() {
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":
-      return <ServerScreen key={route.key ?? 0} server={route.server} />;
+      return (
+        <ServerScreen
+          key={`${route.server.id}:${route.key ?? 0}`}
+          server={route.server}
+        />
+      );
     case "home":
     default:
       return <HomeScreen />;
