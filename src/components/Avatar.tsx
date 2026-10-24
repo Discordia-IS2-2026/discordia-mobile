@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
@@ -58,6 +59,8 @@ export function Avatar({
 }: AvatarProps) {
   const corner = Math.round(size * 0.32);
   const dot = statusSizeFor(size);
+  const [failed, setFailed] = useState(false);
+  const showImage = Boolean(uri) && !failed;
 
   return (
     <View style={[{ width: size, height: size }, style]}>
@@ -72,10 +75,11 @@ export function Avatar({
           },
         ]}
       >
-        {uri ? (
+        {showImage ? (
           <Image
             accessibilityIgnoresInvertColors
-            source={{ uri }}
+            onError={() => setFailed(true)}
+            source={{ uri: uri ?? undefined }}
             style={{ width: size, height: size, borderRadius: corner }}
           />
         ) : (

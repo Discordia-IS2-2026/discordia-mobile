@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
-  Image,
   Modal,
   Pressable,
   StyleSheet,
@@ -20,6 +19,7 @@ import {
 import type { Channel, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Avatar } from "../components/Avatar";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 
@@ -30,21 +30,7 @@ function SearchAuthorAvatar({
   name: string;
   url?: string | null;
 }) {
-  const [failed, setFailed] = useState(false);
-  return url && !failed ? (
-    <Image
-      source={{ uri: url }}
-      style={styles.authorAvatar}
-      accessible={false}
-      onError={() => setFailed(true)}
-    />
-  ) : (
-    <View style={[styles.authorAvatar, styles.authorAvatarFallback]}>
-      <Text style={styles.authorInitial}>
-        {name.trim().slice(0, 1).toUpperCase()}
-      </Text>
-    </View>
-  );
+  return <Avatar name={name} uri={url} size={32} />;
 }
 
 export function MessageSearchScreen({ server }: { server: ServerSummary }) {
@@ -103,12 +89,17 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
           accessibilityRole="button"
           accessibilityLabel="Volver al servidor"
           onPress={back}
+          style={styles.backButton}
         >
-          <Text style={styles.link}>Volver</Text>
+          <Text style={styles.backText}>‹</Text>
         </Pressable>
-        <Text style={styles.title}>Buscar mensajes</Text>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>Buscar mensajes</Text>
+          <Text numberOfLines={1} style={styles.hint}>
+            {server.name}
+          </Text>
+        </View>
       </View>
-      <Text style={styles.hint}>{server.name}</Text>
       <TextInput
         accessibilityLabel="Texto del mensaje"
         placeholder="Buscar en este servidor"
@@ -193,31 +184,47 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
         }
         renderItem={({ item }) => (
           <View style={styles.result}>
-            <Text style={styles.author}>{name(item.authorId)}</Text>
-            <Text style={styles.hint}>
-              #
-              {channels.find((channel) => channel.id === item.channelId)
-                ?.name ?? "Canal"}{" "}
-              · {new Date(item.createdAt).toLocaleString()}
-              {item.edited ? " · Editado" : ""}
-            </Text>
+            <View style={styles.resultHead}>
+              <Avatar
+                name={name(item.authorId)}
+                uri={profiles[item.authorId]?.avatar_url}
+                size={32}
+              />
+              <View style={styles.resultIdentity}>
+                <Text style={styles.author}>{name(item.authorId)}</Text>
+                <Text style={styles.hint}>
+                  en #
+                  {channels.find((channel) => channel.id === item.channelId)
+                    ?.name ?? "canal"}
+                </Text>
+              </View>
+              <Text style={styles.resultTime}>
+                {new Date(item.createdAt).toLocaleDateString([], {
+                  day: "2-digit",
+                  month: "2-digit",
+                })}
+              </Text>
+            </View>
             <Text selectable style={styles.text}>
               {item.content}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                const channel = channels.find(
-                  (candidate) => candidate.id === item.channelId,
-                );
-                if (channel) go({ name: "channel", server, channel });
-              }}
-              disabled={
-                !channels.some((channel) => channel.id === item.channelId)
-              }
-            >
-              <Text style={styles.link}>Abrir canal</Text>
-            </Pressable>
+            <View style={styles.resultFooter}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const channel = channels.find(
+                    (candidate) => candidate.id === item.channelId,
+                  );
+                  if (channel) go({ name: "channel", server, channel });
+                }}
+                disabled={
+                  !channels.some((channel) => channel.id === item.channelId)
+                }
+              >
+                <Text style={styles.link}>Abrir canal</Text>
+              </Pressable>
+              {item.edited ? <Text style={styles.hint}>Editado</Text> : null}
+            </View>
           </View>
         )}
         ListFooterComponent={
@@ -317,36 +324,46 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
     paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
     gap: spacing.sm,
   },
-  header: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
-  title: { color: colors.textStrong, fontSize: 20, fontWeight: "700" },
-  text: { color: colors.text, fontSize: 15 },
-  hint: { color: colors.textMuted, fontSize: 13 },
+  header: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
+  headerText: { flex: 1 },
+  backButton: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.panelElevated,
+  },
+  backText: { color: colors.text, fontSize: 24, lineHeight: 26, marginTop: -2 },
+  title: { color: colors.textStrong, fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  text: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  hint: { color: colors.textMuted, fontSize: 11, lineHeight: 15 },
   input: {
-    padding: spacing.md,
-    borderRadius: radius.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: radius.md,
     color: colors.text,
-    backgroundColor: colors.input,
-    borderColor: colors.borderStrong,
-    borderWidth: 1,
+    backgroundColor: colors.panelElevated,
   },
   button: {
     backgroundColor: colors.accent,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
     alignItems: "center",
-    borderRadius: radius.sm,
+    borderRadius: radius.full,
   },
   disabled: { opacity: 0.45 },
   link: { color: colors.avatar, paddingVertical: spacing.sm },
   error: { color: "#ff8b98" },
-  author: { color: colors.textStrong, fontWeight: "700" },
+  author: { color: colors.textStrong, fontWeight: "600", fontSize: 13, lineHeight: 18 },
   authorRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    padding: spacing.sm,
-    borderRadius: radius.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
   },
   authorRowSelected: { backgroundColor: colors.border },
   authorName: { flex: 1 },
@@ -364,10 +381,25 @@ const styles = StyleSheet.create({
   },
   authorInitial: { color: colors.avatar, fontSize: 16, fontWeight: "600" },
   result: {
-    paddingVertical: spacing.lg,
+    marginTop: spacing.sm,
+    padding: spacing.lg,
     gap: spacing.sm,
-    borderBottomWidth: 1,
+    borderRadius: radius.lg,
+    backgroundColor: colors.panelElevated,
+    borderWidth: 1,
     borderColor: colors.border,
+  },
+  resultHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  resultIdentity: { flex: 1 },
+  resultTime: { color: colors.textTertiary, fontSize: 10 },
+  resultFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   backdrop: {
     flex: 1,
