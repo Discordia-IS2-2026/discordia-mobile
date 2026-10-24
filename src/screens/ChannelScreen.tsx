@@ -48,6 +48,7 @@ import type {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
+import { Avatar } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import {
   emptyMentionDraft,
@@ -170,9 +171,11 @@ function MessageRow({
       onLongPress={canReact ? openReactions : undefined}
       style={[styles.row, mentionsMe && styles.rowMentioned]}
     >
-      <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
-        <Text style={styles.avatarText}>{avatarLetter || (content || '?').charAt(0).toUpperCase()}</Text>
-      </View>
+      <Avatar
+        name={authorName || avatarLetter || '?'}
+        size={32}
+        color={isOwn ? colors.accentSoft : undefined}
+      />
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
@@ -712,28 +715,30 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.panelElevated,
   },
   backText: {
     color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
   },
   headerTitle: {
     flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
   },
   hashSymbol: {
     color: colors.textMuted,
@@ -791,23 +796,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.avatar,
-  },
-  avatarOwn: {
-    backgroundColor: '#8b8fd6',
-  },
-  avatarText: {
-    color: colors.background,
-    fontSize: 16,
-    fontWeight: '800',
+    paddingVertical: spacing.sm - 2,
   },
   messageBody: {
     flex: 1,
@@ -819,19 +808,22 @@ const styles = StyleSheet.create({
   },
   author: {
     color: colors.text,
-    fontWeight: '700',
-    fontSize: 14,
+    fontWeight: '600',
+    fontSize: 13,
+    lineHeight: 18,
   },
   authorOwn: {
-    color: colors.accent,
+    color: colors.accentSoft,
   },
   timestamp: {
-    color: colors.textMuted,
-    fontSize: 11,
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
   },
   content: {
-    color: colors.text,
-    fontSize: 14,
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 1,
   },
   contentFailed: {
@@ -841,7 +833,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 2,
     borderLeftColor: colors.accent,
     borderRadius: radius.sm,
-    backgroundColor: 'rgba(98, 102, 232, 0.12)',
+    backgroundColor: 'rgba(124, 92, 252, 0.12)',
     paddingLeft: spacing.sm,
   },
   contentMentioned: {
@@ -859,15 +851,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
+    borderColor: colors.border,
+    borderRadius: radius.full,
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
     backgroundColor: colors.panelElevated,
   },
   reactionChipMine: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(98, 102, 232, 0.18)',
+    backgroundColor: 'rgba(124, 92, 252, 0.18)',
   },
   reactionChipPressed: {
     opacity: 0.7,
@@ -1064,27 +1056,25 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelSunken,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingTop: spacing.md,
   },
   input: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 42,
     maxHeight: 120,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
+    paddingTop: spacing.sm + 2,
+    paddingBottom: spacing.sm + 2,
     color: colors.text,
-    backgroundColor: colors.input,
+    backgroundColor: colors.panelElevated,
   },
   sendButton: {
-    width: 44,
-    height: 40,
-    borderRadius: radius.md,
+    width: 42,
+    height: 42,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
