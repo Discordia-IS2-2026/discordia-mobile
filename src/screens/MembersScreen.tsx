@@ -19,6 +19,7 @@ import {
 import type { ServerMember, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Avatar } from "../components/Avatar";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
@@ -172,9 +173,12 @@ export function MembersScreen({ server }: MembersScreenProps) {
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          Miembros de {server.name}
-        </Text>
+        <View style={styles.headerText}>
+          <Text style={styles.headerTitle}>Miembros</Text>
+          <Text numberOfLines={1} style={styles.headerSubtitle}>
+            {server.name}
+          </Text>
+        </View>
       </View>
 
       {error && (
@@ -248,11 +252,11 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 pressed && styles.pressed,
               ]}
             >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {friendInitial(profile?.name, item.userId)}
-                </Text>
-              </View>
+              <Avatar
+                name={profile?.name ?? item.userId}
+                uri={profile?.avatar_url}
+                size={36}
+              />
               <View style={styles.memberInfo}>
                 <Text
                   style={[
@@ -356,82 +360,77 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
     color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
+  },
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
-    flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 14,
   },
   list: {
-    padding: spacing.lg,
-    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    gap: 2,
   },
   memberRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
   },
-  memberRowActionable: {
-    borderColor: colors.borderStrong,
-  },
+  memberRowActionable: {},
   pressed: {
     backgroundColor: colors.panelElevated,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.avatar,
-  },
-  avatarText: {
-    color: colors.background,
-    fontSize: 16,
-    fontWeight: "800",
   },
   memberInfo: {
     flex: 1,
   },
   memberName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: "700",
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "500",
   },
   memberNameMe: {
-    color: colors.accent,
+    color: colors.accentSoft,
   },
   memberMeta: {
     color: colors.textMuted,
     fontSize: 12,
-    marginTop: 2,
+    lineHeight: 16,
+    marginTop: 1,
   },
   ownerBadge: {
-    color: colors.accent,
-    fontSize: 11,
-    fontWeight: "800",
+    color: colors.accentSoft,
+    fontSize: 10,
+    fontWeight: "600",
     textTransform: "uppercase",
   },
   errorBox: {
