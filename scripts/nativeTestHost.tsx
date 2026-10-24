@@ -234,6 +234,7 @@ export function setAppState(state: AppStateStatus): void {
 }
 
 export const Alert = { alert: () => undefined };
+export const Linking = { openSettings: async () => undefined };
 export const Share = { share: async () => ({ action: "dismissedAction" }) };
 export const Keyboard = { dismiss: () => undefined };
 export const BackHandler = {
