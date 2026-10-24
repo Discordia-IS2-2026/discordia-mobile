@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,6 +15,9 @@ import { ApiError, profileApi, useAuth } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '../components/Avatar';
+import { Card } from '../components/Card';
+import { Chip } from '../components/Chip';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -24,7 +26,7 @@ function formatJoinDate(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return '';
   const month = date.toLocaleDateString('es-AR', { month: 'long' });
-  return `${month.charAt(0).toUpperCase()}${month.slice(1)} ${date.getFullYear()}`;
+  return `${month} ${date.getFullYear()}`;
 }
 
 export function ProfileScreen() {
@@ -85,100 +87,128 @@ export function ProfileScreen() {
     }
   }
 
-  const initials = name.trim() ? name.trim().slice(0, 1).toUpperCase() : '?';
-  const currentAvatar = profile?.avatar_url ?? null;
+  const displayName = profile?.name ?? user?.name ?? '';
+  const email = profile?.email ?? user?.email ?? '';
+  const handle = email.includes('@') ? email.slice(0, email.indexOf('@')) : email;
+  const joined = profile?.created_at ? formatJoinDate(profile.created_at) : '';
+  const currentBio = profile?.bio ?? '';
 
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={styles.container}
     >
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable onPress={() => go({ name: 'home' })} style={styles.backButton}>
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text style={styles.headerTitle}>Tu perfil</Text>
-      </View>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.xxl }]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
+          <View style={styles.glowOne} />
+          <View style={styles.glowTwo} />
 
-      <ScrollView contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}>
-        {isLoading ? (
-          <Text style={styles.empty}>Cargando perfil...</Text>
-        ) : (
-          <View style={styles.card}>
-            {currentAvatar ? (
-              <Image source={{ uri: currentAvatar }} style={styles.avatarImage} />
-            ) : (
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initials}</Text>
-              </View>
-            )}
+          <Pressable
+            accessibilityLabel="Volver"
+            onPress={() => go({ name: 'home' })}
+            style={[styles.backButton, { top: insets.top + spacing.md }]}
+          >
+            <Text style={styles.backText}>‹</Text>
+          </Pressable>
 
+          <View style={styles.heroBottom}>
+            <Avatar
+              name={displayName || '?'}
+              uri={profile?.avatar_url}
+              size={104}
+              status="online"
+              statusBorderColor={colors.background}
+            />
             {!isEditing ? (
-              <View style={styles.profileBody}>
-                <Text style={styles.name}>{profile?.name ?? user?.name}</Text>
-                <Text style={styles.email}>{profile?.email ?? user?.email}</Text>
-                {profile?.created_at ? (
-                  <Text style={styles.joined}>Registrado en {formatJoinDate(profile.created_at)}</Text>
-                ) : null}
-                {profile?.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
-                <Pressable onPress={() => setIsEditing(true)} style={styles.primaryButton}>
-                  <Text style={styles.primaryButtonText}>Editar perfil</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <View style={styles.profileBody}>
-                <Text style={styles.label}>Nombre</Text>
-                <TextInput
-                  autoCorrect={false}
-                  onChangeText={setName}
-                  placeholder="Cómo te van a ver los demás"
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.input}
-                  value={name}
-                />
-                <Text style={styles.label}>Descripción</Text>
-                <TextInput
-                  maxLength={190}
-                  multiline
-                  onChangeText={setBio}
-                  placeholder="Conta algo sobre vos"
-                  placeholderTextColor={colors.textMuted}
-                  style={[styles.input, styles.bioInput]}
-                  value={bio}
-                />
-                {error && (
-                  <Text accessibilityRole="alert" style={styles.error}>
-                    {error}
-                  </Text>
-                )}
-                <Pressable
-                  disabled={isSubmitting}
-                  onPress={handleSave}
-                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-                >
-                  {isSubmitting ? (
-                    <ActivityIndicator color="#fff" size="small" />
-                  ) : (
-                    <Text style={styles.primaryButtonText}>Guardar</Text>
-                  )}
-                </Pressable>
-                <Pressable
-                  disabled={isSubmitting}
-                  onPress={() => {
-                    setName(profile?.name ?? user?.name ?? '');
-                    setBio(profile?.bio ?? '');
-                    setError(null);
-                    setIsEditing(false);
-                  }}
-                  style={styles.secondaryButton}
-                >
-                  <Text style={styles.secondaryButtonText}>Cancelar</Text>
-                </Pressable>
-              </View>
-            )}
+              <Pressable
+                onPress={() => setIsEditing(true)}
+                style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+              >
+                <Text style={styles.editButtonText}>Editar perfil</Text>
+              </Pressable>
+            ) : null}
           </View>
-        )}
-        <PushPreferencesCard />
+        </View>
+
+        <View style={styles.content}>
+          {isLoading ? (
+            <Text style={styles.empty}>Cargando perfil...</Text>
+          ) : isEditing ? (
+            <Card>
+              <Text style={styles.label}>Nombre</Text>
+              <TextInput
+                autoCorrect={false}
+                onChangeText={setName}
+                placeholder="Cómo te van a ver los demás"
+                placeholderTextColor={colors.textTertiary}
+                style={styles.input}
+                value={name}
+              />
+              <Text style={styles.label}>Descripción</Text>
+              <TextInput
+                maxLength={190}
+                multiline
+                onChangeText={setBio}
+                placeholder="Contá algo sobre vos"
+                placeholderTextColor={colors.textTertiary}
+                style={[styles.input, styles.bioInput]}
+                value={bio}
+              />
+              {error ? (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {error}
+                </Text>
+              ) : null}
+              <Pressable
+                disabled={isSubmitting}
+                onPress={handleSave}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color={colors.textStrong} size="small" />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Guardar</Text>
+                )}
+              </Pressable>
+              <Pressable
+                disabled={isSubmitting}
+                onPress={() => {
+                  setName(profile?.name ?? user?.name ?? '');
+                  setBio(profile?.bio ?? '');
+                  setError(null);
+                  setIsEditing(false);
+                }}
+                style={styles.secondaryButton}
+              >
+                <Text style={styles.secondaryButtonText}>Cancelar</Text>
+              </Pressable>
+            </Card>
+          ) : (
+            <>
+              <View style={styles.identity}>
+                <Text style={styles.name}>{displayName}</Text>
+                {handle ? <Text style={styles.handle}>@{handle}</Text> : null}
+                {currentBio ? <Text style={styles.bio}>{currentBio}</Text> : null}
+              </View>
+
+              <View style={styles.chips}>
+                <Chip label="En línea" color={colors.statusOnline} backgroundColor={colors.panelSunken} />
+                {joined ? <Chip label={`Desde ${joined}`} selected /> : null}
+              </View>
+
+              <Card>
+                <Text style={styles.sectionLabel}>ACERCA DE MÍ</Text>
+                {joined ? <Text style={styles.cardText}>Miembro desde {joined}</Text> : null}
+                {email ? <Text style={styles.cardText}>{email}</Text> : null}
+              </Card>
+            </>
+          )}
+
+          <PushPreferencesCard />
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -189,111 +219,130 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+  scroll: {
+    flexGrow: 1,
+  },
+  hero: {
+    height: 224,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: '#7c3aed',
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+  },
+  glowOne: {
+    position: 'absolute',
+    top: -90,
+    left: 90,
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    backgroundColor: '#a855f7',
+    opacity: 0.6,
+  },
+  glowTwo: {
+    position: 'absolute',
+    bottom: -110,
+    right: -60,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: '#c026d3',
+    opacity: 0.5,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    position: 'absolute',
+    left: spacing.lg,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.panelElevated,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   backText: {
-    color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    color: colors.textStrong,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
   },
-  headerTitle: {
-    flex: 1,
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+  heroBottom: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginBottom: -52,
+    gap: spacing.md,
   },
-  list: {
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: spacing.lg,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 480,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: spacing.xl,
-    backgroundColor: colors.panel,
-  },
-  avatar: {
-    width: 84,
-    height: 84,
-    borderRadius: radius.lg,
+  editButton: {
+    height: 34,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.avatar,
+    backgroundColor: colors.accent,
+    marginBottom: spacing.sm,
   },
-  avatarImage: {
-    width: 84,
-    height: 84,
-    borderRadius: radius.lg,
+  editButtonText: {
+    color: colors.textStrong,
+    fontSize: 12,
+    fontWeight: '600',
   },
-  avatarText: {
-    color: colors.background,
-    fontSize: 32,
-    fontWeight: '800',
+  content: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: 64,
+    gap: spacing.lg,
   },
-  profileBody: {
-    width: '100%',
-    marginTop: spacing.lg,
+  identity: {
+    gap: spacing.xs,
   },
   name: {
     color: colors.text,
-    fontSize: 20,
-    fontWeight: '800',
-    textAlign: 'center',
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '600',
   },
-  email: {
+  handle: {
     color: colors.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    marginTop: spacing.xs,
-  },
-  joined: {
-    color: colors.textMuted,
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: spacing.xs,
+    fontSize: 14,
+    lineHeight: 20,
   },
   bio: {
-    color: colors.text,
-    fontSize: 14,
-    marginTop: spacing.md,
-    textAlign: 'center',
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: spacing.xs,
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  sectionLabel: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    marginBottom: spacing.sm,
+  },
+  cardText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: spacing.xs,
   },
   label: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     marginTop: spacing.md,
     marginBottom: spacing.xs,
   },
   input: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
     borderRadius: radius.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     color: colors.text,
-    backgroundColor: colors.input,
+    backgroundColor: colors.panelSunken,
   },
   bioInput: {
     minHeight: 72,
@@ -305,29 +354,27 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   primaryButton: {
-    marginTop: spacing.xl,
+    marginTop: spacing.lg,
     minHeight: 44,
-    borderRadius: radius.sm,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
   },
   primaryButtonText: {
-    color: '#fff',
-    fontWeight: '800',
+    color: colors.textStrong,
+    fontWeight: '600',
   },
   secondaryButton: {
     marginTop: spacing.sm,
     minHeight: 44,
-    borderRadius: radius.sm,
+    borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
   },
   secondaryButtonText: {
     color: colors.textMuted,
-    fontWeight: '700',
+    fontWeight: '500',
   },
   pressed: {
     backgroundColor: colors.accentHover,
