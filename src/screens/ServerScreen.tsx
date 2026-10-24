@@ -782,9 +782,14 @@ export function ServerScreen({ server }: ServerScreenProps) {
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          {server.name}
-        </Text>
+        <View style={styles.headerText}>
+          <Text numberOfLines={1} style={styles.headerTitle}>
+            {server.name}
+          </Text>
+          <Text style={styles.headerSubtitle}>
+            {channels.length} {channels.length === 1 ? "canal" : "canales"}
+          </Text>
+        </View>
         <Pressable
           disabled={order.editing}
           onPress={() => go({ name: "members", server })}
@@ -1087,41 +1092,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
     color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
+  },
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
-    flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 14,
   },
   headerAction: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 1,
     backgroundColor: colors.panelElevated,
   },
   headerActionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   actions: {
     flexDirection: "row",
@@ -1131,18 +1143,16 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: radius.sm,
+    minHeight: 40,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelElevated,
   },
   actionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   errorBox: {
     margin: spacing.lg,
@@ -1167,10 +1177,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   category: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+    color: colors.textTertiary,
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 0.6,
     textTransform: "uppercase",
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
@@ -1180,7 +1190,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     borderRadius: radius.sm,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.sm,
   },
   pressed: {
