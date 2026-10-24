@@ -5,7 +5,6 @@ import {
   Alert,
   BackHandler,
   FlatList,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -28,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
+import { Avatar } from "../components/Avatar";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
@@ -344,6 +344,7 @@ function DirectChat({
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
+        <Avatar name={name} uri={peer?.avatar_url} size={36} />
         <View style={styles.headerIdentity}>
           <Text numberOfLines={1} style={styles.title}>
             {name}
@@ -451,26 +452,31 @@ function DirectChat({
         renderItem={({ item }) => {
           if (item.kind === "pending")
             return (
-              <View style={styles.message}>
-                <Text style={styles.author}>{user?.name ?? "Vos"}</Text>
-                <Text style={styles.content}>{item.pending.content}</Text>
-                <Text style={styles.muted}>
-                  {item.pending.status === "failed"
-                    ? "No enviado"
-                    : "Enviando…"}
-                </Text>
-                {item.pending.status === "failed" && (
-                  <>
-                    <Text style={styles.error}>{item.pending.error}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={!inputEnabled || sending}
-                      onPress={() => void chat.retry(item.pending.clientMsgId)}
-                    >
-                      <Text style={styles.link}>Reintentar envío</Text>
-                    </Pressable>
-                  </>
-                )}
+              <View style={[styles.messageRow, styles.messageRowOwn]}>
+                <View style={[styles.body, styles.bodyOwn]}>
+                  <View style={[styles.bubble, styles.bubbleOwn]}>
+                    <Text style={[styles.content, styles.contentOwn]}>
+                      {item.pending.content}
+                    </Text>
+                    <Text style={[styles.time, styles.timeOwn]}>
+                      {item.pending.status === "failed"
+                        ? "No enviado"
+                        : "Enviando…"}
+                    </Text>
+                  </View>
+                  {item.pending.status === "failed" && (
+                    <>
+                      <Text style={styles.error}>{item.pending.error}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={!inputEnabled || sending}
+                        onPress={() => void chat.retry(item.pending.clientMsgId)}
+                      >
+                        <Text style={styles.link}>Reintentar envío</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
               </View>
             );
           const message = item.message;
@@ -708,7 +714,7 @@ function DirectMessageRow({
   ]);
   if (message.deleted)
     return (
-      <View style={styles.message}>
+      <View style={styles.deletedRow}>
         <Text style={styles.deleted}>Este mensaje fue eliminado.</Text>
       </View>
     );
@@ -721,30 +727,23 @@ function DirectMessageRow({
       disabled={busy}
       onPress={onActions}
       onLongPress={onActions}
-      style={styles.messageRow}
+      style={[styles.messageRow, own && styles.messageRowOwn]}
     >
-      {avatarUrl ? (
-        <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-      ) : (
-        <View style={styles.avatar}>
-          <Text style={styles.initial}>{name.slice(0, 1).toUpperCase()}</Text>
-        </View>
-      )}
-      <View style={styles.body}>
-        <View style={styles.messageHeading}>
-          <Text style={[styles.author, own && styles.own]}>{name}</Text>
-          <Text style={styles.time}>
+      {!own ? <Avatar name={name} uri={avatarUrl} size={32} /> : null}
+      <View style={[styles.body, own && styles.bodyOwn]}>
+        {!own ? <Text style={styles.author}>{name}</Text> : null}
+        <View style={[styles.bubble, own && styles.bubbleOwn]}>
+          <Text selectable style={[styles.content, own && styles.contentOwn]}>
+            {message.content}
+          </Text>
+          <Text style={[styles.time, own && styles.timeOwn]}>
             {new Date(message.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
             })}
+            {message.edited ? " · editado" : ""}
           </Text>
-        </View>
-        <Text selectable style={styles.content}>
-          {message.content}
-        </Text>
-        {message.edited && <Text style={styles.time}>(editado)</Text>}
-        <View style={styles.reactions}>
+          <View style={styles.reactions}>
           {Object.entries(details ?? {})
             .filter(([, ids]) => ids.length > 0)
             .map(([emoji, ids]) => {
@@ -765,7 +764,8 @@ function DirectMessageRow({
                   </Text>
                 </Pressable>
               );
-            })}
+              })}
+          </View>
         </View>
       </View>
     </Pressable>
@@ -778,23 +778,24 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelSunken,
   },
   back: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     backgroundColor: colors.panelElevated,
   },
-  backText: { color: colors.text, fontSize: 24 },
+  backText: { color: colors.text, fontSize: 24, lineHeight: 26, marginTop: -2 },
   headerIdentity: { flex: 1 },
-  title: { color: colors.textStrong, fontSize: 16, fontWeight: "800" },
-  muted: { color: colors.textMuted, fontSize: 12 },
+  title: { color: colors.textStrong, fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  muted: { color: colors.textMuted, fontSize: 11, lineHeight: 14 },
   connection: { color: colors.green, fontSize: 11 },
   offline: { color: "#f2b14b" },
   connectionError: { color: "#f08d91", fontSize: 12, padding: spacing.md },
@@ -812,7 +813,7 @@ const styles = StyleSheet.create({
   },
   error: { color: "#f08d91", fontSize: 13 },
   link: { color: colors.accent, fontWeight: "700", fontSize: 14 },
-  list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   empty: {
     color: colors.textMuted,
     fontSize: 14,
@@ -820,31 +821,41 @@ const styles = StyleSheet.create({
     marginVertical: spacing.xl,
   },
   more: { alignItems: "center", padding: spacing.lg },
-  message: { paddingVertical: spacing.sm, gap: spacing.xs },
   messageRow: {
     flexDirection: "row",
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.md,
-    backgroundColor: colors.avatar,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  initial: { color: colors.background, fontWeight: "800", fontSize: 16 },
-  body: { flex: 1 },
-  messageHeading: {
-    flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "flex-end",
     gap: spacing.sm,
+    paddingVertical: spacing.xs,
   },
-  author: { color: colors.text, fontWeight: "700", fontSize: 14 },
-  own: { color: colors.accent },
-  time: { color: colors.textMuted, fontSize: 11 },
-  content: { color: colors.text, fontSize: 15, marginTop: 2 },
+  messageRowOwn: { justifyContent: "flex-end" },
+  body: { maxWidth: "80%" },
+  bodyOwn: { alignItems: "flex-end" },
+  author: {
+    color: colors.textSecondary,
+    fontWeight: "600",
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: spacing.xs,
+    marginLeft: spacing.xs,
+  },
+  bubble: {
+    borderRadius: radius.lg,
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    gap: 2,
+    backgroundColor: colors.panelElevated,
+  },
+  bubbleOwn: {
+    backgroundColor: colors.accent,
+    borderBottomLeftRadius: radius.lg,
+    borderBottomRightRadius: 4,
+  },
+  time: { color: colors.textTertiary, fontSize: 9, lineHeight: 12, alignSelf: "flex-end" },
+  timeOwn: { color: "rgba(255, 255, 255, 0.7)" },
+  content: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  contentOwn: { color: colors.textStrong },
+  deletedRow: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13 },
   reactions: {
     flexDirection: "row",
@@ -853,12 +864,12 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   reaction: {
-    backgroundColor: colors.panelElevated,
+    backgroundColor: colors.panelSunken,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderRadius: radius.full,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    paddingVertical: 2,
   },
   myReaction: { borderColor: colors.accent },
   reactionText: { color: colors.text, fontSize: 13 },
@@ -866,21 +877,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     gap: spacing.sm,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelSunken,
   },
   inputColumn: { flex: 1 },
   input: {
-    minHeight: 44,
+    minHeight: 42,
     maxHeight: 140,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.md,
-    backgroundColor: colors.input,
+    borderRadius: radius.lg,
+    backgroundColor: colors.panelElevated,
     color: colors.text,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
   },
   counter: {
     color: colors.textMuted,
@@ -889,13 +900,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   send: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.md,
+    borderRadius: radius.full,
     backgroundColor: colors.accent,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   disabled: { backgroundColor: colors.borderStrong },
   sendText: { color: "#fff", fontSize: 18 },
