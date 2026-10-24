@@ -331,3 +331,28 @@ montado en `src/unread/MobileUnreadProvider.tsx` solo para las pantallas con ses
   `connect`.
 
 Si el GET o el socket fallan, la app sigue funcionando sin indicadores.
+
+## Notificaciones push (Android)
+
+Push nativo con Expo Push Service (usa FCM por debajo), en `src/push/`. Solo Android:
+en iOS no se registra nada.
+
+- **Prerrequisitos** (sin ellos `expo prebuild` falla o la app no obtiene token):
+  - `google-services.json` del proyecto de Firebase en la raíz, para el paquete
+    `com.discordia.mobile` (`app.json` → `android.googleServicesFile`).
+  - `extra.eas.projectId` en `app.json`: el projectId de EAS del proyecto de Expo, con
+    las credenciales FCM (V1) cargadas en expo.dev. No hace falta EAS Build: el APK se
+    sigue armando con `scripts/build-apk.sh`.
+- **Registro:** al iniciar sesión (o restaurar la sesión), `registerForPush` crea el
+  canal `default`, pide el permiso si todavía no se decidió (si se denegó, no insiste),
+  obtiene el `ExponentPushToken[...]` y lo registra en `POST /push/devices`. El token se
+  guarda en AsyncStorage (`discordia.push.token`) y se vuelve a registrar si cambia.
+- **Logout:** `unregisterForPush` (`DELETE /push/devices`, como máximo 3 s) y después
+  el logout. El logout por 401 no puede llamar al back: ese token lo limpia el back
+  cuando Expo lo da por no registrado, o lo reasigna al próximo usuario del teléfono.
+- **Con la app abierta** no se muestra nada (`src/push/notificationHandler.ts`): el
+  socket ya actualiza los badges.
+- **Al tocarla:** mención → el canal (`channel-link` por ids); DM → la conversación. En
+  arranque en frío el destino espera a que haya sesión.
+- **Preferencia:** el switch del perfil sigue siendo `GET`/`PUT /push/preferences`; si
+  el sistema bloqueó las notificaciones, avisa con un acceso a los ajustes.

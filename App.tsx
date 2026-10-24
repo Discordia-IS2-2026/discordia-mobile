@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+// Antes que nada: qué hacer con un push que llega con la app abierta.
+import "./src/push/notificationHandler";
+
 import {
   AuthProvider,
   configureDiscordia,
@@ -10,6 +13,8 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { VoiceBar } from "./src/components/voice/VoiceBar";
+import { usePushNavigation } from "./src/push/usePushNavigation";
+import { usePushRegistration } from "./src/push/usePushRegistration";
 import { DirectMessagesProvider } from "./src/directMessages";
 import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
 import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
@@ -54,6 +59,9 @@ function Screens() {
     }
   }, [user, go]);
 
+  // Tocar un push abre su conversación; sin sesión, espera al login.
+  usePushNavigation(user?.id ?? null, go);
+
   if (!user) {
     switch (route.name) {
       case "register":
@@ -73,7 +81,10 @@ function Screens() {
 }
 
 function AuthenticatedContent() {
+  const { user } = useAuth();
   const { route } = useNav();
+  // Login o sesión restaurada: registra el teléfono para push (una vez por usuario).
+  usePushRegistration(user?.id ?? null);
   switch (route.name) {
     case "register":
     case "forgot":

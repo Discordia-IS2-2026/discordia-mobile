@@ -62,6 +62,7 @@ export default {
       "scripts/messageSearch.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/push.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
