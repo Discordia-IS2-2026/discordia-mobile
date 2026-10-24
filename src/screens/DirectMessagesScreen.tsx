@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import {
 } from "react-native";
 import { useAuth, useUnread, useUserProfiles } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Avatar } from "../components/Avatar";
 import { MentionBadge } from "../components/MentionBadge";
 import { useDirectMessages } from "../directMessages";
 import { unreadMessagesLabel } from "../mentionCount";
@@ -58,7 +58,10 @@ export function DirectMessagesScreen() {
         >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
-        <Text style={styles.title}>Mensajes directos</Text>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>Mensajes</Text>
+          <Text style={styles.subtitle}>Conversaciones privadas</Text>
+        </View>
       </View>
       {!realtime.isConnected && (
         <Text style={styles.status}>
@@ -128,18 +131,7 @@ export function DirectMessagesScreen() {
               }
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
-              {profile?.avatar_url ? (
-                <Image
-                  source={{ uri: profile.avatar_url }}
-                  style={styles.avatar}
-                />
-              ) : (
-                <View style={styles.avatar}>
-                  <Text style={styles.initial}>
-                    {name.slice(0, 1).toUpperCase()}
-                  </Text>
-                </View>
-              )}
+              <Avatar name={name} uri={profile?.avatar_url} size={40} />
               <View style={styles.identity}>
                 <Text style={[styles.name, unread > 0 && styles.nameUnread]}>
                   {name}
@@ -162,48 +154,39 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.panel,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+    backgroundColor: colors.panelSunken,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  title: { flex: 1, color: colors.textStrong, fontSize: 18, fontWeight: "800" },
+  headerText: { flex: 1 },
+  title: { color: colors.textStrong, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   back: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     backgroundColor: colors.panelElevated,
   },
-  backText: { color: colors.text, fontSize: 24 },
+  backText: { color: colors.text, fontSize: 24, lineHeight: 26, marginTop: -2 },
   status: { color: colors.textMuted, fontSize: 12, padding: spacing.md },
-  list: { padding: spacing.lg, gap: spacing.sm },
+  list: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: 2 },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.sm + 2,
     borderRadius: radius.md,
-    backgroundColor: colors.panel,
   },
   pressed: { backgroundColor: colors.panelElevated },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.lg,
-    backgroundColor: colors.avatar,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  initial: { color: colors.background, fontWeight: "800", fontSize: 20 },
   identity: { flex: 1 },
-  name: { color: colors.text, fontWeight: "700", fontSize: 16 },
-  nameUnread: { color: colors.textStrong, fontWeight: "800" },
-  subtitle: { color: colors.textMuted, fontSize: 12, marginTop: spacing.xs },
-  chevron: { color: colors.textMuted, fontSize: 24 },
+  name: { color: colors.text, fontWeight: "500", fontSize: 14, lineHeight: 20 },
+  nameUnread: { color: colors.textStrong, fontWeight: "600" },
+  subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 16, marginTop: 1 },
+  chevron: { color: colors.textTertiary, fontSize: 20 },
   empty: {
     color: colors.textMuted,
     fontSize: 14,
