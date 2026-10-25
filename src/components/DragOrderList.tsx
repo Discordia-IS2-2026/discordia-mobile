@@ -111,7 +111,7 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
   return (
     <View ref={viewport} collapsable={false} style={styles.viewport}>
       <ScrollView ref={scroll} scrollEnabled={!drag && !disabled} scrollEventThrottle={16}
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        contentContainerStyle={{ paddingBottom: bottomInset, paddingHorizontal: 12 }}
         refreshControl={!editable && onRefresh ? <RefreshControl onRefresh={onRefresh} refreshing={refreshing} /> : undefined}
         onScroll={(event) => { offset.current = event.nativeEvent.contentOffset.y; }}>
         {items.map((item, index) => {

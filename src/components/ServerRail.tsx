@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@discordia/core';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
@@ -19,12 +20,21 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   const { servers } = useServers();
   const { go } = useNav();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
 
   const userName = user?.name?.trim() || 'Vos';
 
   return (
-    <View style={styles.rail}>
+    <View
+      style={[
+        styles.rail,
+        {
+          paddingTop: insets.top + 18,
+          paddingBottom: insets.bottom + 18,
+        },
+      ]}
+    >
       <ScrollView
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}

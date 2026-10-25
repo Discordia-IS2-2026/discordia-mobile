@@ -142,7 +142,10 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
                 url={profiles[authorId]?.avatar_url}
               />
             ) : null}
-            <Text style={[styles.chipText, authorId ? styles.chipTextActive : null]}>
+            <Text
+              numberOfLines={1}
+              style={[styles.chipText, authorId ? styles.chipTextActive : null]}
+            >
               {authorId ? `de: ${name(authorId)}` : "Todos los autores"}
             </Text>
           </Pressable>

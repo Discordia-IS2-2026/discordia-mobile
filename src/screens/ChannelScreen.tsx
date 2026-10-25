@@ -6,7 +6,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -498,7 +497,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       <ServerRail activeServerId={server.id} />
       <KeyboardAvoidingView
         behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+        keyboardVerticalOffset={0}
         style={styles.container}
       >
         <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
@@ -861,7 +860,7 @@ const styles = StyleSheet.create({
   heroHash: {
     color: colors.textStrong,
     fontSize: 28,
-    lineHeight: 26,
+    lineHeight: 30,
     fontWeight: '600',
     includeFontPadding: false,
   },
