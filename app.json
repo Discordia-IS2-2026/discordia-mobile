@@ -27,7 +27,7 @@
     "android": {
       "package": "com.discordia.mobile",
       "adaptiveIcon": {
-        "backgroundColor": "#0d0f13",
+        "backgroundColor": "#171a21",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
