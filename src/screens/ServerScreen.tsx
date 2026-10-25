@@ -853,6 +853,15 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <Text style={styles.editOrderText}>Editar orden de canales</Text>
           </Pressable>
         )}
+        {isOwner && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsCategoryOpen(true)}
+            style={styles.newCategoryLink}
+          >
+            <Text style={styles.editOrderText}>+ Nueva categoría</Text>
+          </Pressable>
+        )}
 
       {order.editing && (
         <View style={styles.editBar}>
@@ -900,28 +909,6 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      {isOwner && !order.editing && (
-        <View style={styles.actions}>
-          <Pressable
-            onPress={() => setChannelType("TEXT")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal texto</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setChannelType("VOICE")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal voz</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setIsCategoryOpen(true)}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Categoría</Text>
-          </Pressable>
-        </View>
-      )}
 
       {error && !order.editing && (
         <View style={styles.errorBox}>
@@ -1187,6 +1174,11 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     fontSize: 11,
     fontWeight: "500",
+  },
+  newCategoryLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    paddingVertical: 8,
   },
   header: {
     flexDirection: "row",
