@@ -765,7 +765,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
             multiline
             onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
             onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
-            placeholder={`Mensaje #${channel.name}`}
+            placeholder={`Mandale un mensaje a #${channel.name}`}
             placeholderTextColor={colors.textTertiary}
             ref={inputRef}
             style={styles.input}

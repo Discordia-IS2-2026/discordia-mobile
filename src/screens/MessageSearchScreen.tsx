@@ -129,13 +129,25 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
               setAuthorQuery("");
               setChoosingAuthor(true);
             }}
-            style={[styles.chip, authorId ? styles.chipActive : null]}
+            style={[
+              styles.chip,
+              styles.authorChip,
+              authorId ? styles.chipActive : null,
+            ]}
           >
+            {authorId ? (
+              <SearchAuthorAvatar
+                key={`${authorId}:${profiles[authorId]?.avatar_url}`}
+                name={name(authorId)}
+                url={profiles[authorId]?.avatar_url}
+              />
+            ) : null}
             <Text style={[styles.chipText, authorId ? styles.chipTextActive : null]}>
-              {authorId ? `de: ${name(authorId)}` : "de: todos"}
+              {authorId ? `de: ${name(authorId)}` : "Todos los autores"}
             </Text>
           </Pressable>
           <Pressable
+            accessibilityLabel="Buscar"
             accessibilityRole="button"
             disabled={!text.trim() && !authorId}
             onPress={runSearch}
@@ -382,6 +394,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.panelSunken,
+  },
+  authorChip: {
+    height: 32,
+    gap: 6,
+    paddingHorizontal: 8,
   },
   chipActive: {
     backgroundColor: "#221a3a",

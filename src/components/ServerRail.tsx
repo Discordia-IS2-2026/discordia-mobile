@@ -35,7 +35,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
           return (
             <Pressable
               accessibilityLabel={server.name}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               key={server.id}
               onPress={() => go({ name: 'server', server, key: Date.now() })}
               style={styles.item}

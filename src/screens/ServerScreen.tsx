@@ -799,7 +799,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             </Text>
           </View>
           <Pressable
-            accessibilityLabel="Ajustes del servidor"
+            accessibilityLabel="Ajustes"
             disabled={order.editing}
             onPress={() => setIsSettingsOpen(true)}
           >
