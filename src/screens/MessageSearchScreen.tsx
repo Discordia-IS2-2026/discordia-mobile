@@ -20,6 +20,7 @@ import type { Channel, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "../components/Avatar";
+import { SearchIcon, XIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 
@@ -82,74 +83,85 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
     return () => controller.abort();
   }, [server.id]);
 
+  const runSearch = () => {
+    if (!text.trim() && !authorId) return;
+    void search.search({
+      q: text.trim() || undefined,
+      authorId: authorId || undefined,
+    });
+  };
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top + spacing.md }]}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Volver al servidor"
-          onPress={back}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Buscar mensajes</Text>
-          <Text numberOfLines={1} style={styles.hint}>
-            {server.name}
-          </Text>
+    <View style={[styles.container, { paddingTop: insets.top + 14 }]}>
+      <View style={styles.searchBar}>
+        <SearchIcon color={colors.textTertiary} size={18} />
+        <TextInput
+          accessibilityLabel="Texto del mensaje"
+          maxLength={200}
+          onChangeText={setText}
+          onSubmitEditing={runSearch}
+          placeholder="Buscar en este servidor"
+          placeholderTextColor={colors.textTertiary}
+          returnKeyType="search"
+          style={styles.searchInput}
+          value={text}
+        />
+        {text || authorId ? (
+          <Pressable
+            accessibilityLabel="Limpiar búsqueda"
+            onPress={() => {
+              setText("");
+              setAuthorId("");
+            }}
+          >
+            <XIcon color={colors.textTertiary} size={16} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <View style={styles.quickCard}>
+        <Text style={styles.quickTitle}>Búsqueda rápida</Text>
+        <View style={styles.chips}>
+          <Pressable
+            accessibilityLabel="Elegir autor"
+            accessibilityRole="button"
+            onPress={() => {
+              setAuthorQuery("");
+              setChoosingAuthor(true);
+            }}
+            style={[styles.chip, authorId ? styles.chipActive : null]}
+          >
+            <Text style={[styles.chipText, authorId ? styles.chipTextActive : null]}>
+              {authorId ? `de: ${name(authorId)}` : "de: todos"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!text.trim() && !authorId}
+            onPress={runSearch}
+            style={styles.chip}
+          >
+            <Text style={styles.chipText}>buscar</Text>
+          </Pressable>
+          {authorId ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAuthorId("")}
+              style={styles.chip}
+            >
+              <Text style={styles.chipText}>quitar autor</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
-      <TextInput
-        accessibilityLabel="Texto del mensaje"
-        placeholder="Buscar en este servidor"
-        placeholderTextColor={colors.textMuted}
-        value={text}
-        onChangeText={setText}
-        style={styles.input}
-        maxLength={200}
-        returnKeyType="search"
-        onSubmitEditing={() => {
-          if (text.trim() || authorId)
-            void search.search({
-              q: text.trim() || undefined,
-              authorId: authorId || undefined,
-            });
-        }}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Elegir autor"
-        onPress={() => {
-          setAuthorQuery("");
-          setChoosingAuthor(true);
-        }}
-        style={[styles.input, styles.authorRow]}
-      >
-        {authorId && (
-          <SearchAuthorAvatar
-            key={`${authorId}:${profiles[authorId]?.avatar_url}`}
-            name={name(authorId)}
-            url={profiles[authorId]?.avatar_url}
-          />
-        )}
-        <Text style={styles.text}>
-          Autor: {authorId ? name(authorId) : "Todos los autores"}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        disabled={!text.trim() && !authorId}
-        style={[styles.button, !text.trim() && !authorId && styles.disabled]}
-        onPress={() =>
-          void search.search({
-            q: text.trim() || undefined,
-            authorId: authorId || undefined,
-          })
-        }
-      >
-        <Text style={styles.text}>Buscar</Text>
-      </Pressable>
+
+      <View style={styles.resultsPanel}>
+        <View style={styles.resultsHeader}>
+          <Text style={styles.resultsTitle}>Resultados</Text>
+          <Text style={styles.resultsCount}>
+            {search.items.length} {search.items.length === 1 ? "mensaje" : "mensajes"}
+          </Text>
+        </View>
       {members.error && <Text style={styles.hint}>{members.error}</Text>}
       {search.loading && (
         <View>
@@ -233,13 +245,14 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
               accessibilityRole="button"
               disabled={search.loading}
               onPress={() => void search.loadMore()}
-              style={styles.input}
+              style={styles.loadMore}
             >
               <Text style={styles.link}>Cargar más resultados</Text>
             </Pressable>
           ) : null
         }
       />
+      </View>
       <Modal
         visible={choosingAuthor}
         transparent
@@ -323,9 +336,91 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.sm,
+    paddingHorizontal: 12,
+    gap: 12,
+  },
+  searchBar: {
+    height: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    backgroundColor: colors.panelElevated,
+  },
+  searchInput: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  quickCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 14,
+    gap: 8,
+    backgroundColor: colors.panelElevated,
+  },
+  quickTitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "600",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    height: 24,
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.panelSunken,
+  },
+  chipActive: {
+    backgroundColor: "#221a3a",
+  },
+  chipText: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  chipTextActive: {
+    color: colors.accentSoft,
+  },
+  resultsPanel: {
+    flex: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    backgroundColor: colors.panel,
+  },
+  resultsHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 8,
+    marginBottom: 6,
+  },
+  resultsTitle: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  resultsCount: {
+    color: colors.textTertiary,
+    fontSize: 11,
+  },
+  loadMore: {
+    alignItems: "center",
+    paddingVertical: 12,
   },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm },
   headerText: { flex: 1 },
@@ -339,7 +434,7 @@ const styles = StyleSheet.create({
   },
   backText: { color: colors.text, fontSize: 24, lineHeight: 26, marginTop: -2 },
   title: { color: colors.textStrong, fontSize: 15, lineHeight: 20, fontWeight: "600" },
-  text: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  text: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
   hint: { color: colors.textMuted, fontSize: 11, lineHeight: 15 },
   input: {
     paddingHorizontal: spacing.md,
@@ -357,7 +452,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   link: { color: colors.avatar, paddingVertical: spacing.sm },
   error: { color: "#ff8b98" },
-  author: { color: colors.textStrong, fontWeight: "600", fontSize: 13, lineHeight: 18 },
+  author: { color: colors.textStrong, fontWeight: "600", fontSize: 14, lineHeight: 20 },
   authorRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -381,10 +476,11 @@ const styles = StyleSheet.create({
   },
   authorInitial: { color: colors.avatar, fontSize: 16, fontWeight: "600" },
   result: {
-    marginTop: spacing.sm,
-    padding: spacing.lg,
-    gap: spacing.sm,
-    borderRadius: radius.lg,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
+    borderRadius: 14,
     backgroundColor: colors.panelElevated,
     borderWidth: 1,
     borderColor: colors.border,
@@ -392,7 +488,7 @@ const styles = StyleSheet.create({
   resultHead: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: 10,
   },
   resultIdentity: { flex: 1 },
   resultTime: { color: colors.textTertiary, fontSize: 10 },
