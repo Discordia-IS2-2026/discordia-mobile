@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 
-import { ApiError, profileApi, useAuth, useUnread } from '@discordia/core';
+import { ApiError, profileApi, useAuth, useUnread, useUserPresence } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -41,6 +41,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 export function ProfileScreen() {
   const { user, updateUser } = useAuth();
+  const { presence } = useUserPresence(user ? [user.id] : []);
+  const selfStatus = user && presence[user.id] === 'online' ? 'online' : 'offline';
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const { servers } = useServers();
@@ -137,7 +139,7 @@ export function ProfileScreen() {
 
           <Avatar
             name={displayName || '?'}
-            status="online"
+            status={selfStatus}
             statusBorderColor={colors.background}
             style={styles.avatar}
             uri={profile?.avatar_url}

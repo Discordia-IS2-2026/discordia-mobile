@@ -7,6 +7,7 @@ import {
   AuthProvider,
   configureDiscordia,
   getUserErrorMessage,
+  PresenceProvider,
   useAuth,
 } from "@discordia/core";
 import { StatusBar } from "expo-status-bar";
@@ -180,16 +181,18 @@ function AuthenticatedContent() {
 // La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
 function Content() {
   return (
-    <MobileUnreadProvider>
-      <VoiceProvider>
-        <View style={styles.root}>
-          <View style={styles.screen}>
-            <Screens />
+    <PresenceProvider>
+      <MobileUnreadProvider>
+        <VoiceProvider>
+          <View style={styles.root}>
+            <View style={styles.screen}>
+              <Screens />
+            </View>
+            <VoiceBar />
           </View>
-          <VoiceBar />
-        </View>
-      </VoiceProvider>
-    </MobileUnreadProvider>
+        </VoiceProvider>
+      </MobileUnreadProvider>
+    </PresenceProvider>
   );
 }
 
