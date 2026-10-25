@@ -11,28 +11,42 @@ import {
   View,
 } from 'react-native';
 
-import { ApiError, profileApi, useAuth } from '@discordia/core';
+import { ApiError, profileApi, useAuth, useUnread } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
-import { Card } from '../components/Card';
-import { Chip } from '../components/Chip';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
+import { CalendarIcon, XIcon } from '../components/icons';
+import { useDirectMessages } from '../directMessages';
 import { useNav } from '../navigation';
+import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
 
 function formatJoinDate(isoDate: string): string {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return '';
   const month = date.toLocaleDateString('es-AR', { month: 'long' });
-  return `${month} ${date.getFullYear()}`;
+  return `${month} de ${date.getFullYear()}`;
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.statCard}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
 }
 
 export function ProfileScreen() {
   const { user, updateUser } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const { servers } = useServers();
+  const { conversations } = useDirectMessages();
+  const { totalMentionCount } = useUnread();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [name, setName] = useState('');
@@ -81,7 +95,9 @@ export function ProfileScreen() {
       updateUser({ name: updated.name });
       setIsEditing(false);
     } catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : 'No pudimos guardar el perfil.');
+      setError(
+        caught instanceof ApiError ? caught.message : 'No pudimos guardar el perfil.',
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -99,45 +115,49 @@ export function ProfileScreen() {
       style={styles.container}
     >
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + spacing.xxl }]}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.hero, { paddingTop: insets.top + spacing.md }]}>
-          <View style={styles.glowOne} />
-          <View style={styles.glowTwo} />
+        <View style={styles.hero}>
+          <LinearGradient
+            colors={['#7c3aed', '#a855f7', '#c026d3']}
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={styles.heroGradient}
+          />
 
           <Pressable
-            accessibilityLabel="Volver"
+            accessibilityLabel="Cerrar"
             onPress={() => go({ name: 'home' })}
-            style={[styles.backButton, { top: insets.top + spacing.md }]}
+            style={[styles.closeButton, { top: insets.top + 12 }]}
           >
-            <Text style={styles.backText}>‹</Text>
+            <XIcon color={colors.textStrong} size={18} strokeWidth={1.35} />
           </Pressable>
 
-          <View style={styles.heroBottom}>
-            <Avatar
-              name={displayName || '?'}
-              uri={profile?.avatar_url}
-              size={104}
-              status="online"
-              statusBorderColor={colors.background}
-            />
-            {!isEditing ? (
-              <Pressable
-                onPress={() => setIsEditing(true)}
-                style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.editButtonText}>Editar perfil</Text>
-              </Pressable>
-            ) : null}
-          </View>
+          <Avatar
+            name={displayName || '?'}
+            status="online"
+            statusBorderColor={colors.background}
+            style={styles.avatar}
+            uri={profile?.avatar_url}
+            size={104}
+          />
+
+          {!isEditing ? (
+            <Pressable
+              onPress={() => setIsEditing(true)}
+              style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+            >
+              <Text style={styles.editButtonText}>Editar perfil</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={styles.content}>
           {isLoading ? (
             <Text style={styles.empty}>Cargando perfil...</Text>
           ) : isEditing ? (
-            <Card>
+            <View style={styles.form}>
               <Text style={styles.label}>Nombre</Text>
               <TextInput
                 autoCorrect={false}
@@ -185,25 +205,50 @@ export function ProfileScreen() {
               >
                 <Text style={styles.secondaryButtonText}>Cancelar</Text>
               </Pressable>
-            </Card>
+            </View>
           ) : (
             <>
               <View style={styles.identity}>
-                <Text style={styles.name}>{displayName}</Text>
+                <Text numberOfLines={1} style={styles.name}>
+                  {displayName}
+                </Text>
                 {handle ? <Text style={styles.handle}>@{handle}</Text> : null}
                 {currentBio ? <Text style={styles.bio}>{currentBio}</Text> : null}
               </View>
 
               <View style={styles.chips}>
-                <Chip label="En línea" color={colors.statusOnline} backgroundColor={colors.panelSunken} />
-                {joined ? <Chip label={`Desde ${joined}`} selected /> : null}
+                <View style={[styles.chip, styles.chipGreen]}>
+                  <Text style={[styles.chipText, styles.chipTextGreen]}>En línea</Text>
+                </View>
+                {joined ? (
+                  <View style={[styles.chip, styles.chipViolet]}>
+                    <Text style={[styles.chipText, styles.chipTextViolet]}>
+                      Desde {joined}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
-              <Card>
+              <View style={styles.stats}>
+                <Stat label="Chats" value={String(conversations.length)} />
+                <Stat label="Servidores" value={String(servers.length)} />
+                <Stat label="Menciones" value={String(totalMentionCount)} />
+              </View>
+
+              <View style={styles.aboutCard}>
                 <Text style={styles.sectionLabel}>ACERCA DE MÍ</Text>
-                {joined ? <Text style={styles.cardText}>Miembro desde {joined}</Text> : null}
-                {email ? <Text style={styles.cardText}>{email}</Text> : null}
-              </Card>
+                {joined ? (
+                  <View style={styles.aboutRow}>
+                    <CalendarIcon size={16} />
+                    <Text style={styles.aboutText}>Miembro desde {joined}</Text>
+                  </View>
+                ) : null}
+                {email ? (
+                  <View style={styles.aboutRow}>
+                    <Text style={styles.aboutText}>{email}</Text>
+                  </View>
+                ) : null}
+              </View>
             </>
           )}
 
@@ -219,67 +264,41 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  scroll: {
-    flexGrow: 1,
-  },
   hero: {
-    height: 224,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: '#7c3aed',
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
+    height: 254,
   },
-  glowOne: {
+  heroGradient: {
     position: 'absolute',
-    top: -90,
-    left: 90,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-    backgroundColor: '#a855f7',
-    opacity: 0.6,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 200,
   },
-  glowTwo: {
+  closeButton: {
     position: 'absolute',
-    bottom: -110,
-    right: -60,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: '#c026d3',
-    opacity: 0.5,
-  },
-  backButton: {
-    position: 'absolute',
-    left: spacing.lg,
+    right: 20,
     width: 34,
     height: 34,
-    borderRadius: radius.md,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    backgroundColor: 'rgba(0, 0, 0, 0.3)',
   },
-  backText: {
-    color: colors.textStrong,
-    fontSize: 24,
-    lineHeight: 26,
-    marginTop: -2,
-  },
-  heroBottom: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginBottom: -52,
-    gap: spacing.md,
+  avatar: {
+    position: 'absolute',
+    left: 24,
+    top: 150,
   },
   editButton: {
+    position: 'absolute',
+    right: 24,
+    top: 166,
     height: 34,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 16,
     borderRadius: radius.full,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
-    marginBottom: spacing.sm,
   },
   editButtonText: {
     color: colors.textStrong,
@@ -287,12 +306,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   content: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: 64,
-    gap: spacing.lg,
+    paddingHorizontal: 24,
+    paddingTop: 8,
+    gap: 14,
   },
   identity: {
-    gap: spacing.xs,
+    gap: 4,
   },
   name: {
     color: colors.text,
@@ -301,7 +320,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   handle: {
-    color: colors.textMuted,
+    color: colors.textTertiary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -309,12 +328,64 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 13,
     lineHeight: 19,
-    marginTop: spacing.xs,
   },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: spacing.sm,
+    gap: 8,
+  },
+  chip: {
+    height: 21,
+    borderRadius: radius.full,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipGreen: {
+    backgroundColor: '#12291c',
+  },
+  chipViolet: {
+    backgroundColor: '#221a3a',
+  },
+  chipText: {
+    fontSize: 11,
+    lineHeight: 13,
+    fontWeight: '500',
+  },
+  chipTextGreen: {
+    color: '#4ade80',
+  },
+  chipTextViolet: {
+    color: '#a78bfa',
+  },
+  stats: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  statCard: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: colors.panelElevated,
+  },
+  statValue: {
+    color: colors.text,
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  statLabel: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  aboutCard: {
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    backgroundColor: colors.panelElevated,
   },
   sectionLabel: {
     color: colors.textTertiary,
@@ -322,26 +393,36 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     fontWeight: '600',
     letterSpacing: 0.6,
-    marginBottom: spacing.sm,
   },
-  cardText: {
+  aboutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  aboutText: {
+    flex: 1,
     color: colors.textSecondary,
     fontSize: 13,
     lineHeight: 19,
-    marginTop: spacing.xs,
+  },
+  form: {
+    borderRadius: 16,
+    padding: 16,
+    gap: 6,
+    backgroundColor: colors.panelElevated,
   },
   label: {
-    color: colors.textMuted,
+    color: colors.textTertiary,
     fontSize: 12,
     fontWeight: '600',
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
+    marginTop: spacing.sm,
   },
   input: {
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     color: colors.text,
+    fontSize: 13,
     backgroundColor: colors.panelSunken,
   },
   bioInput: {
@@ -354,7 +435,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   primaryButton: {
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
     minHeight: 44,
     borderRadius: radius.full,
     alignItems: 'center',
@@ -364,6 +445,7 @@ const styles = StyleSheet.create({
   primaryButtonText: {
     color: colors.textStrong,
     fontWeight: '600',
+    fontSize: 13,
   },
   secondaryButton: {
     marginTop: spacing.sm,
@@ -375,9 +457,10 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.textMuted,
     fontWeight: '500',
+    fontSize: 13,
   },
   pressed: {
-    backgroundColor: colors.accentHover,
+    opacity: 0.85,
   },
   empty: {
     color: colors.textMuted,
