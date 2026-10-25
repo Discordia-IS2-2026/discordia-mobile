@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   ActivityIndicator,
@@ -14,6 +14,7 @@ import {
   ownershipTransfersApi,
   serversApi,
   useAuth,
+  useServerRoles,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
@@ -31,6 +32,20 @@ import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 interface MembersScreenProps {
   server: ServerSummary;
 }
+
+/** Colores de las secciones por rol, en orden de jerarquía (frame 02 — Miembros). */
+const SECTION_COLORS = [
+  "#ec4899",
+  "#a855f7",
+  "#22c55e",
+  "#38bdf8",
+  "#f59e0b",
+  "#f472b6",
+];
+
+type MemberItem =
+  | { kind: "section"; key: string; label: string; color: string; count: number }
+  | { kind: "member"; key: string; member: ServerMember };
 
 function friendInitial(
   profileName: string | undefined,
@@ -63,6 +78,12 @@ export function MembersScreen({ server }: MembersScreenProps) {
     actorId: string;
   } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+
+  const { roles, isLoading: rolesLoading } = useServerRoles(server.id);
+  const [roleMap, setRoleMap] = useState<Record<string, string> | null>(null);
+  const [roleSource, setRoleSource] = useState<"roles" | "members">("roles");
+  const classifiedRef = useRef<Set<string>>(new Set());
+  const rolesKey = roles.map((role) => role.id).join(",");
 
   const load = useCallback(
     async (cursor?: string) => {
@@ -111,8 +132,160 @@ export function MembersScreen({ server }: MembersScreenProps) {
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
 
+  // Agrupa por el rol de mayor jerarquía. Primero por rol (una request por
+  // rol); si el usuario no puede listar miembros por rol, cada miembro expone
+  // los suyos con `getMemberRoles`, que sí está disponible para cualquier
+  // miembro real.
+  useEffect(() => {
+    setRoleMap(null);
+    setRoleSource("roles");
+    classifiedRef.current = new Set();
+    if (rolesLoading) return;
+    const controller = new AbortController();
+    const loadRoleMap = async () => {
+      if (!roles.length) {
+        setRoleMap({});
+        return;
+      }
+      let failed = 0;
+      const entries = await Promise.all(
+        roles.map(async (role) => {
+          const ids: string[] = [];
+          let cursor: string | undefined;
+          try {
+            for (let page = 0; page < 5; page += 1) {
+              const result = await serversApi.listRoleMembers(
+                server.id,
+                role.id,
+                cursor,
+                controller.signal,
+                100,
+              );
+              ids.push(...result.data.map((member) => member.membershipId));
+              if (!result.nextCursor) break;
+              cursor = result.nextCursor;
+            }
+          } catch {
+            failed += 1;
+          }
+          return { roleId: role.id, ids };
+        }),
+      );
+      if (controller.signal.aborted) return;
+      if (failed === roles.length) {
+        setRoleSource("members");
+        return;
+      }
+      const next: Record<string, string> = {};
+      // `roles` viene de mayor a menor jerarquía: el primero que aparece gana.
+      for (const entry of entries) {
+        for (const id of entry.ids) if (!next[id]) next[id] = entry.roleId;
+      }
+      setRoleMap(next);
+    };
+    void loadRoleMap();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server.id, rolesKey, rolesLoading]);
+
+  // Fallback sin permisos de gestión: una request por miembro cargado.
+  useEffect(() => {
+    if (roleSource !== "members") return;
+    const pending = members.filter(
+      (member) => !classifiedRef.current.has(member.membershipId),
+    );
+    if (!pending.length) return;
+    const controller = new AbortController();
+    const classify = async () => {
+      const results = await Promise.all(
+        pending.map(async (member) => {
+          classifiedRef.current.add(member.membershipId);
+          try {
+            const context = await serversApi.getMemberRoles(
+              server.id,
+              member.membershipId,
+              controller.signal,
+            );
+            const assigned = context.roles
+              .filter((role) => role.assigned)
+              .sort((a, b) => b.position - a.position)[0];
+            return [member.membershipId, assigned?.roleId ?? null] as const;
+          } catch {
+            return [member.membershipId, null] as const;
+          }
+        }),
+      );
+      if (controller.signal.aborted) return;
+      setRoleMap((current) => {
+        const next = { ...(current ?? {}) };
+        for (const [membershipId, roleId] of results) {
+          if (roleId) next[membershipId] = roleId;
+        }
+        return next;
+      });
+    };
+    void classify();
+    return () => controller.abort();
+  }, [roleSource, members, server.id]);
+
   const memberIds = members.map((member) => member.userId);
   const profiles = useUserProfiles(memberIds);
+
+  const items = useMemo<MemberItem[]>(() => {
+    const known = new Set(roles.map((role) => role.id));
+    const groups = new Map<string | null, ServerMember[]>();
+    for (const member of members) {
+      const assigned = roleMap?.[member.membershipId];
+      const key = assigned && known.has(assigned) ? assigned : null;
+      const group = groups.get(key);
+      if (group) group.push(member);
+      else groups.set(key, [member]);
+    }
+    const ordered = (list: ServerMember[]) =>
+      [...list].sort((a, b) => {
+        const aOwner = a.userId.toLowerCase() === server.ownerId.toLowerCase();
+        const bOwner = b.userId.toLowerCase() === server.ownerId.toLowerCase();
+        if (aOwner !== bOwner) return aOwner ? -1 : 1;
+        return a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId);
+      });
+
+    const result: MemberItem[] = [];
+    let colorIndex = 0;
+    for (const role of roles) {
+      const group = groups.get(role.id);
+      if (!group?.length) continue;
+      result.push({
+        kind: "section",
+        key: `section:${role.id}`,
+        label: role.name,
+        color: SECTION_COLORS[colorIndex % SECTION_COLORS.length],
+        count: group.length,
+      });
+      colorIndex += 1;
+      for (const member of ordered(group)) {
+        result.push({ kind: "member", key: member.membershipId, member });
+      }
+    }
+    const rest = groups.get(null);
+    if (rest?.length) {
+      // Mientras se resuelven los roles no se rotula "MIEMBROS" para no
+      // mostrar una sección que después desaparece.
+      const grouping = roles.length > 0 && roleMap === null;
+      if (!grouping) {
+        result.push({
+          kind: "section",
+          key: "section:none",
+          label: "MIEMBROS",
+          color: colors.textTertiary,
+          count: rest.length,
+        });
+      }
+      for (const member of ordered(rest)) {
+        result.push({ kind: "member", key: member.membershipId, member });
+      }
+    }
+    return result;
+  }, [members, roleMap, roles, server.ownerId]);
 
   const askTransfer = (member: ServerMember) => {
     const memberName =
@@ -170,7 +343,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     <View style={styles.shell}>
       <ServerRail activeServerId={server.id} />
       <View style={styles.container}>
-        <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
           <Pressable
             accessibilityLabel="Volver al servidor"
             onPress={() => go({ name: "server", server, key: Date.now() })}
@@ -178,7 +351,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           >
             <Text style={styles.headerTitle}>Miembros</Text>
             <Text numberOfLines={1} style={styles.headerSubtitle}>
-              {members.length} en {server.name}
+              {members.length} conectados
             </Text>
           </Pressable>
           <ChevronDownIcon size={16} />
@@ -198,14 +371,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
           styles.list,
           { paddingBottom: insets.bottom + spacing.lg },
         ]}
-        data={members}
-        ListHeaderComponent={
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionLabel}>MIEMBROS</Text>
-            <Text style={styles.sectionCount}>{members.length}</Text>
-          </View>
-        }
-        keyExtractor={(member) => member.membershipId}
+        data={items}
+        keyExtractor={(item) => item.key}
         ListEmptyComponent={
           isLoading ? (
             <Text style={styles.empty}>Cargando miembros...</Text>
@@ -231,15 +398,26 @@ export function MembersScreen({ server }: MembersScreenProps) {
           ) : null
         }
         renderItem={({ item }) => {
+          if (item.kind === "section") {
+            return (
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionLabel, { color: item.color }]}>
+                  {item.label}
+                </Text>
+                <Text style={styles.sectionCount}>— {item.count}</Text>
+              </View>
+            );
+          }
+          const member = item.member;
           const memberIsOwner =
-            item.userId.toLowerCase() === server.ownerId.toLowerCase();
+            member.userId.toLowerCase() === server.ownerId.toLowerCase();
           const isCurrentUser =
-            item.userId.toLowerCase() === user?.id.toLowerCase();
+            member.userId.toLowerCase() === user?.id.toLowerCase();
           const actionable = Boolean(user);
-          const profile = profiles[item.userId];
+          const profile = profiles[member.userId];
           const displayName = isCurrentUser
             ? "Vos"
-            : (profile?.name ?? item.userId.slice(0, 8));
+            : (profile?.name ?? member.userId.slice(0, 8));
 
           return (
             <Pressable
@@ -253,8 +431,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   : undefined
               }
               disabled={!actionable}
-              onPress={() => openMemberActions(item)}
-              onLongPress={() => openMemberActions(item)}
+              onPress={() => openMemberActions(member)}
+              onLongPress={() => openMemberActions(member)}
               style={({ pressed }) => [
                 styles.memberRow,
                 actionable && styles.memberRowActionable,
@@ -262,7 +440,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
               ]}
             >
               <Avatar
-                name={profile?.name ?? item.userId}
+                name={profile?.name ?? member.userId}
                 uri={profile?.avatar_url}
                 size={36}
               />
@@ -374,7 +552,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 14,
     backgroundColor: colors.panelSunken,
   },
   headerText: {
@@ -399,7 +577,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 4,
     height: 34,
     paddingHorizontal: 6,
   },
@@ -417,12 +595,12 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   memberRow: {
+    height: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     borderRadius: 10,
     paddingHorizontal: 4,
-    paddingVertical: 4,
   },
   memberRowActionable: {},
   pressed: {
