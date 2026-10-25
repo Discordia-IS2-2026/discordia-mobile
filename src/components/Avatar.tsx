@@ -4,13 +4,14 @@ import type { StyleProp, ViewStyle } from 'react-native';
 
 import { avatarPalette, colors } from '../theme';
 
-export type AvatarStatus = 'online' | 'away' | 'offline';
+export type AvatarStatus = 'online' | 'away' | 'offline' | 'dnd';
 export type AvatarSize = 32 | 36 | 40 | 64 | 104;
 
 const STATUS_COLOR: Record<AvatarStatus, string> = {
   online: colors.statusOnline,
   away: colors.statusAway,
   offline: colors.statusOffline,
+  dnd: colors.statusDnd,
 };
 
 /** Radios exactos del sistema de diseño. */

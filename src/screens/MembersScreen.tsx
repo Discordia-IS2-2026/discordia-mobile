@@ -24,6 +24,7 @@ import type { ServerMember, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "../components/Avatar";
+import { toAvatarStatus } from "../presence/avatarStatus";
 import { ServerRail } from "../components/ServerRail";
 import { ChevronDownIcon } from "../components/icons";
 import { useNav } from "../navigation";
@@ -483,7 +484,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 name={profile?.name ?? member.userId}
                 uri={profile?.avatar_url}
                 size={36}
-                status={presence[member.userId] === "online" ? "online" : "offline"}
+                status={toAvatarStatus(presence[member.userId])}
               />
               <View style={styles.memberInfo}>
                 <Text

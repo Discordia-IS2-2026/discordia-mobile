@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { PropsWithChildren } from "react";
 
 // Antes que nada: qué hacer con un push que llega con la app abierta.
 import "./src/push/notificationHandler";
@@ -9,6 +10,7 @@ import {
   getUserErrorMessage,
   PresenceProvider,
   useAuth,
+  usePresenceControls,
 } from "@discordia/core";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -42,7 +44,7 @@ import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen
 import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
   return (
@@ -179,17 +181,42 @@ function AuthenticatedContent() {
 
 // La llamada de voz vive POR ENCIMA de las pantallas: seguir en el canal al navegar (SCRUM-21/22).
 // La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
+// CA2: tocar la pantalla o volver a primer plano cuenta como actividad. La captura no
+// quita el gesto a los componentes (devuelve false) y el provider limita cuántos se envían.
+function ActivityRoot({ children }: PropsWithChildren) {
+  const { reportActivity } = usePresenceControls();
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") reportActivity();
+    });
+    return () => subscription.remove();
+  }, [reportActivity]);
+
+  return (
+    <View
+      onStartShouldSetResponderCapture={() => {
+        reportActivity();
+        return false;
+      }}
+      style={styles.root}
+    >
+      {children}
+    </View>
+  );
+}
+
 function Content() {
   return (
     <PresenceProvider>
       <MobileUnreadProvider>
         <VoiceProvider>
-          <View style={styles.root}>
+          <ActivityRoot>
             <View style={styles.screen}>
               <Screens />
             </View>
             <VoiceBar />
-          </View>
+          </ActivityRoot>
         </VoiceProvider>
       </MobileUnreadProvider>
     </PresenceProvider>

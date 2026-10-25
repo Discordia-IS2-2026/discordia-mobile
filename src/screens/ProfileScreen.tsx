@@ -16,9 +16,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
+import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import { CalendarIcon, XIcon } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
+import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
@@ -42,7 +44,6 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function ProfileScreen() {
   const { user, updateUser } = useAuth();
   const { presence } = useUserPresence(user ? [user.id] : []);
-  const selfStatus = user && presence[user.id] === 'online' ? 'online' : 'offline';
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const { servers } = useServers();
@@ -139,7 +140,7 @@ export function ProfileScreen() {
 
           <Avatar
             name={displayName || '?'}
-            status={selfStatus}
+            status={toAvatarStatus(user ? presence[user.id] : undefined)}
             statusBorderColor={colors.background}
             style={styles.avatar}
             uri={profile?.avatar_url}
@@ -255,6 +256,7 @@ export function ProfileScreen() {
             </>
           )}
 
+          <PresenceStatusCard />
           <PushPreferencesCard />
         </View>
       </ScrollView>

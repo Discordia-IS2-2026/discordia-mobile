@@ -28,6 +28,7 @@ export const colors = {
   statusOnline: '#22c55e',
   statusAway: '#f59e0b',
   statusOffline: '#52525b',
+  statusDnd: '#e5484d',
 
   // Compatibilidad con la UI existente
   avatar: '#6d5cfa',
