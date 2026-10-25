@@ -5,6 +5,7 @@ import {
   BackHandler,
   Modal,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -74,6 +75,7 @@ function SettingsModal({
   onLeave,
   onOpenRoles,
   onOpenTransfers,
+  onOpenInvite,
 }: {
   server: ServerSummary;
   isOwner: boolean;
@@ -82,6 +84,7 @@ function SettingsModal({
   onLeave: () => void;
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
+  onOpenInvite: () => void;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
@@ -149,114 +152,136 @@ function SettingsModal({
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, styles.settingsCard]}>
           <Text style={styles.modalTitle}>Ajustes del servidor</Text>
           <Text style={styles.modalHint}>{server.name}</Text>
 
-          <Text style={styles.sectionTitle}>Menciones a roles</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione un rol con @rol y notifique a
-            sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
-            tengan el permiso por alguno de sus roles.
-          </Text>
-          {permissions ? (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen roles
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen roles"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_ROLES", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionRolesAllowed}
-              />
-            </View>
-          ) : (
-            !permissionsError && (
-              <Text style={styles.sectionHint}>Cargando permisos...</Text>
-            )
-          )}
-          {isSavingPermissions && (
-            <Text style={styles.sectionHint}>Guardando...</Text>
-          )}
-          {permissionsError && (
-            <Text accessibilityRole="alert" style={styles.settingsError}>
-              {permissionsError}
-            </Text>
-          )}
-          {permissions && !permissions.canManage && (
-            <Text style={styles.sectionHint}>
-              Solo el dueño o un administrador puede cambiar esta opción.
-            </Text>
-          )}
-
-          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione a todo el servidor con
-            @everyone. Está apagado por defecto: solo el dueño, los
-            administradores y quienes lo tengan por un rol pueden usarlo hasta
-            que lo actives.
-          </Text>
-          {permissions && (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen a todo el servidor
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_EVERYONE", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionEveryoneAllowed}
-              />
-            </View>
-          )}
-
-          <Text style={styles.sectionTitle}>Roles del servidor</Text>
-          <Text style={styles.sectionHint}>
-            Consulta la jerarquía de roles y administra sus permisos generales.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenRoles}
-            style={styles.secondaryButton}
+          <ScrollView
+            contentContainerStyle={styles.settingsScrollContent}
+            showsVerticalScrollIndicator={false}
+            style={styles.settingsScroll}
           >
-            <Text style={styles.secondaryButtonText}>Roles</Text>
-          </Pressable>
-
-          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
-          <Text style={styles.sectionHint}>
-            Revisa las solicitudes pendientes enviadas o recibidas.
-          </Text>
-          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>
-              Ver transferencias pendientes
+            <Text style={[styles.sectionTitle, styles.firstSectionTitle]}>
+              Invitar al servidor
             </Text>
-          </Pressable>
+            <Text style={styles.sectionHint}>
+              Generá un código y compartilo. La otra persona lo ingresa desde
+              Inicio → "Unirse con código".
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenInvite}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Invitar a personas</Text>
+            </Pressable>
 
-          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
-            Zona de riesgo
-          </Text>
-          {isOwner ? (
-            <Pressable onPress={onDelete} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+            <Text style={styles.sectionTitle}>Menciones a roles</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione un rol con @rol y notifique a
+              sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
+              tengan el permiso por alguno de sus roles.
+            </Text>
+            {permissions ? (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen roles
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen roles"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_ROLES", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionRolesAllowed}
+                />
+              </View>
+            ) : (
+              !permissionsError && (
+                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+              )
+            )}
+            {isSavingPermissions && (
+              <Text style={styles.sectionHint}>Guardando...</Text>
+            )}
+            {permissionsError && (
+              <Text accessibilityRole="alert" style={styles.settingsError}>
+                {permissionsError}
+              </Text>
+            )}
+            {permissions && !permissions.canManage && (
+              <Text style={styles.sectionHint}>
+                Solo el dueño o un administrador puede cambiar esta opción.
+              </Text>
+            )}
+
+            <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione a todo el servidor con
+              @everyone. Está apagado por defecto: solo el dueño, los
+              administradores y quienes lo tengan por un rol pueden usarlo hasta
+              que lo actives.
+            </Text>
+            {permissions && (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen a todo el servidor
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_EVERYONE", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionEveryoneAllowed}
+                />
+              </View>
+            )}
+
+            <Text style={styles.sectionTitle}>Roles del servidor</Text>
+            <Text style={styles.sectionHint}>
+              Consulta la jerarquía de roles y administra sus permisos generales.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenRoles}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Roles</Text>
             </Pressable>
-          ) : (
-            <Pressable onPress={onLeave} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+
+            <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+            <Text style={styles.sectionHint}>
+              Revisa las solicitudes pendientes enviadas o recibidas.
+            </Text>
+            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>
+                Ver transferencias pendientes
+              </Text>
             </Pressable>
-          )}
+
+            <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
+              Zona de riesgo
+            </Text>
+            {isOwner ? (
+              <Pressable onPress={onDelete} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={onLeave} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+              </Pressable>
+            )}
+
+          </ScrollView>
 
           <Pressable onPress={onClose} style={styles.primaryButton}>
             <Text style={styles.primaryButtonText}>Cerrar</Text>
@@ -1060,6 +1085,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
             setIsSettingsOpen(false);
             go({ name: "transfers", serverId: server.id, server });
           }}
+          onOpenInvite={() => {
+            setIsSettingsOpen(false);
+            setIsInviteOpen(true);
+          }}
           server={server}
         />
       )}
@@ -1320,6 +1349,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.xl,
     backgroundColor: colors.panel,
+  },
+  // Ajustes tiene muchas secciones: card más chica y con scroll propio.
+  settingsCard: {
+    maxWidth: 330,
+    maxHeight: "70%",
+    padding: spacing.lg,
+  },
+  settingsScroll: {
+    flexShrink: 1,
+  },
+  settingsScrollContent: {
+    paddingBottom: spacing.xs,
+  },
+  firstSectionTitle: {
+    marginTop: 0,
   },
   modalTitle: {
     color: colors.textStrong,
