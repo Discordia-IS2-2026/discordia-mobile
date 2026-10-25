@@ -3,21 +3,51 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { getUserErrorMessage, pushApi } from '@discordia/core';
 
+import { useAppActive } from '../appState';
+import { getNotificationPermission, openNotificationSettings } from '../push/permissions';
+import type { NotificationPermission } from '../push/permissions';
 import { colors, radius, spacing } from '../theme';
 
 type Api = Pick<typeof pushApi, 'getPreferences' | 'setPreferences'>;
 
+interface PushPreferencesCardProps {
+  api?: Api;
+  /** Permiso de notificaciones del sistema (inyectable para tests). */
+  getPermission?: () => Promise<NotificationPermission>;
+  openSettings?: () => void;
+}
+
 /**
  * Preferencia de notificaciones push (81-CA2): GET y PUT /push/preferences.
  * Es de la cuenta, no del dispositivo, y desactivarla no toca los indicadores
- * de no leídos de la app. El registro del dispositivo para recibir push va aparte.
+ * de no leídos de la app. El registro del dispositivo para recibir push va aparte
+ * (src/push/registerForPush.ts). Si el sistema tiene las notificaciones bloqueadas
+ * para la app, lo avisa con un acceso a los ajustes (se vuelve a leer al volver).
  */
-export function PushPreferencesCard({ api = pushApi }: { api?: Api }) {
+export function PushPreferencesCard({
+  api = pushApi,
+  getPermission = getNotificationPermission,
+  openSettings = openNotificationSettings,
+}: PushPreferencesCardProps) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const [permission, setPermission] = useState<NotificationPermission>('undetermined');
+  const isAppActive = useAppActive();
+
+  // Al montar y al volver a la app (por ejemplo, desde los ajustes del sistema).
+  useEffect(() => {
+    if (!isAppActive) return;
+    let cancelled = false;
+    void getPermission().then((value) => {
+      if (!cancelled) setPermission(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [getPermission, isAppActive]);
 
   const load = useCallback(() => {
     controllerRef.current?.abort();
@@ -88,6 +118,16 @@ export function PushPreferencesCard({ api = pushApi }: { api?: Api }) {
           <Text style={styles.hint}>
             Vale para todos tus dispositivos. Los indicadores de no leídos de la app siguen igual.
           </Text>
+          {permission === 'denied' && (
+            <View style={styles.permission}>
+              <Text style={styles.hint}>
+                Las notificaciones están bloqueadas para Discordia en este teléfono.
+              </Text>
+              <Pressable accessibilityRole="button" onPress={openSettings}>
+                <Text style={styles.link}>Abrir ajustes</Text>
+              </Pressable>
+            </View>
+          )}
           {saveError && (
             <Text accessibilityRole="alert" style={styles.error}>
               {saveError}
@@ -116,4 +156,5 @@ const styles = StyleSheet.create({
   hint: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
   error: { color: '#f08d91', fontSize: 13 },
   link: { color: colors.accent, fontWeight: '700', fontSize: 14 },
+  permission: { gap: spacing.xs },
 });

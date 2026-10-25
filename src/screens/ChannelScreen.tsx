@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   FlatList,
   Image,
   Keyboard,
@@ -44,6 +45,7 @@ import type {
   PublicUser,
   RoleMentionCandidate,
   ServerSummary,
+  VisibleChannel,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -71,8 +73,13 @@ import {
 } from '../mentionDraft';
 import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
-import { quickSuggestions, rememberReaction, useRecentReactions } from '../recentReactions';
+import {
+  quickSuggestions,
+  rememberReaction,
+  useRecentReactions,
+} from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
+import { useVisibleChannels } from '../useVisibleChannels';
 
 interface ChannelScreenProps {
   channel: Channel;
@@ -98,6 +105,7 @@ function MessageRow({
   onToggleReaction,
   onOpenReactions,
   onRetry,
+  canRetry,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -112,6 +120,7 @@ function MessageRow({
   onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
   onOpenReactions: (target: { messageId: string; authorName: string }) => void;
   onRetry: () => void;
+  canRetry: boolean;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -123,15 +132,21 @@ function MessageRow({
   // las pedimos una sola vez (mismo criterio que la web).
   const hasUnloadedReactions = Boolean(
     messageId &&
-      'reactionsCount' in message &&
-      message.reactionsCount > 0 &&
-      detailEntries.length === 0,
+    'reactionsCount' in message &&
+    message.reactionsCount > 0 &&
+    detailEntries.length === 0,
   );
   const [reactionsError, setReactionsError] = useState<string | null>(null);
   const requestedRef = useRef(false);
 
   useEffect(() => {
-    if (!canReact || !hasUnloadedReactions || !messageId || requestedRef.current) return;
+    if (
+      !canReact ||
+      !hasUnloadedReactions ||
+      !messageId ||
+      requestedRef.current
+    )
+      return;
     requestedRef.current = true;
     setReactionsError(null);
     onLoadReactions(messageId).catch((caught: unknown) => {
@@ -155,10 +170,14 @@ function MessageRow({
   // Los mensajes pendientes todavía no traen la metadata validada por el backend:
   // extraemos los tokens del contenido para renderizar los nombres ya en el envío
   // optimista (en vez de mostrar el UUID crudo hasta que confirme el servidor).
-  const mentionIds = 'mentions' in message ? message.mentions : extractMentionedUserIds(content);
+  const mentionIds =
+    'mentions' in message ? message.mentions : extractMentionedUserIds(content);
   const mentionedRoleIds =
-    'mentionedRoles' in message ? message.mentionedRoles : extractMentionedRoleIds(content);
-  const mentionsEveryone = 'mentionsEveryone' in message ? message.mentionsEveryone : false;
+    'mentionedRoles' in message
+      ? message.mentionedRoles
+      : extractMentionedRoleIds(content);
+  const mentionsEveryone =
+    'mentionsEveryone' in message ? message.mentionsEveryone : false;
   const mentionsMe = mentionsUser(content, mentionIds, authorId, currentUserId);
   const failed = 'status' in message && message.status === 'failed';
 
@@ -179,7 +198,9 @@ function MessageRow({
 
   return (
     <Pressable
-      accessibilityHint={canReact ? 'Mantené presionado para reaccionar' : undefined}
+      accessibilityHint={
+        canReact ? 'Mantené presionado para reaccionar' : undefined
+      }
       delayLongPress={350}
       onLongPress={canReact ? openReactions : undefined}
       style={[styles.row, mentionsMe && styles.rowMentioned]}
@@ -207,7 +228,13 @@ function MessageRow({
             </Text>
           )}
         </View>
-        <Text style={[styles.content, mentionsMe && styles.contentMentioned, failed && styles.contentFailed]}>
+        <Text
+          style={[
+            styles.content,
+            mentionsMe && styles.contentMentioned,
+            failed && styles.contentFailed,
+          ]}
+        >
           {splitMessageContent(
             content,
             mentionIds,
@@ -248,7 +275,9 @@ function MessageRow({
         {detailEntries.length > 0 && (
           <View style={styles.reactionsRow}>
             {detailEntries.map(([emoji, users]) => {
-              const mine = Boolean(currentUserId && users.includes(currentUserId));
+              const mine = Boolean(
+                currentUserId && users.includes(currentUserId),
+              );
               return (
                 <Pressable
                   accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${emoji}, ${users.length}`}
@@ -264,7 +293,12 @@ function MessageRow({
                   ]}
                 >
                   <Text style={styles.reactionEmoji}>{emoji}</Text>
-                  <Text style={[styles.reactionCount, mine && styles.reactionCountMine]}>
+                  <Text
+                    style={[
+                      styles.reactionCount,
+                      mine && styles.reactionCountMine,
+                    ]}
+                  >
                     {users.length}
                   </Text>
                 </Pressable>
@@ -295,7 +329,11 @@ function MessageRow({
           </View>
         )}
         {failed && (
-          <Pressable onPress={onRetry}>
+          <Pressable
+            disabled={!canRetry}
+            accessibilityState={{ disabled: !canRetry }}
+            onPress={onRetry}
+          >
             <Text style={styles.retry}>Reintentar envío</Text>
           </Pressable>
         )}
@@ -322,9 +360,88 @@ function initialsFor(name: string | undefined, fallback: string): string {
 }
 
 export function ChannelScreen({ channel, server }: ChannelScreenProps) {
+  const access = useVisibleChannels(server.id);
+  const { user } = useAuth();
+  const { go } = useNav();
+  const visibleChannel = access.channels.find((item) => item.id === channel.id);
+  useEffect(() => {
+    if (access.verified && !visibleChannel) go({ name: 'server', server });
+  }, [access.verified, visibleChannel, go, server]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        go({ name: 'server', server });
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [go, server]);
+
+  // Never mount history for a route object alone (including notification links).
+  // During a transient refresh, keep the mounted editor and its draft intact.
+  if (!access.verified || !visibleChannel) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.empty}>
+          {access.error ?? 'Comprobando acceso al canal…'}
+        </Text>
+        {access.error && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void access.refresh(true)}
+          >
+            <Text style={styles.retry}>Reintentar comprobación</Text>
+          </Pressable>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go({ name: 'server', server })}
+        >
+          <Text style={styles.retry}>Volver al servidor</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <AuthorizedChannelScreen
+      key={`${user?.id}:${server.id}:${channel.id}`}
+      channel={visibleChannel}
+      server={server}
+      access={access}
+    />
+  );
+}
+
+function AuthorizedChannelScreen({
+  channel,
+  server,
+  access,
+}: {
+  channel: VisibleChannel;
+  server: ServerSummary;
+  access: ReturnType<typeof useVisibleChannels>;
+}) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
+  const sentDrafts = useRef(new Map<string, MentionDraft>());
+  const [deniedRevision, setDeniedRevision] = useState<number | null>(null);
+  const deniedRevisionRef = useRef<number | null>(null);
+  const [readDenied, setReadDenied] = useState(false);
+  const sendDenied =
+    deniedRevision !== null && access.revision <= deniedRevision;
+  const hasSendPermission =
+    channel.type !== 'TEXT' ||
+    channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
+  const sendingAllowed =
+    hasSendPermission &&
+    !sendDenied &&
+    !readDenied &&
+    !access.refreshing &&
+    !access.error;
   const {
     messages,
     pending,
@@ -343,7 +460,39 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     toggleReaction,
     loadReactions,
     lastMessageId,
-  } = useChannelRealtime(channel.id);
+  } = useChannelRealtime(readDenied ? undefined : channel.id, {
+    canSend: sendingAllowed,
+    permissionsRevision: access.revision,
+    onReadForbidden: () => {
+      setReadDenied(true);
+      void access.refresh(true);
+      go({ name: 'server', server });
+    },
+    onSendForbidden: (content) => {
+      deniedRevisionRef.current = access.revision;
+      setDeniedRevision(access.revision);
+      const rejected = sentDrafts.current.get(content) ?? {
+        text: content,
+        mentions: [],
+      };
+      setDraft((current) => {
+        if (!current.text) return rejected;
+        const offset = rejected.text.length + 1;
+        return {
+          text: `${rejected.text}\n${current.text}`,
+          mentions: [
+            ...rejected.mentions,
+            ...current.mentions.map((item) => ({
+              ...item,
+              start: item.start + offset,
+              end: item.end + offset,
+            })),
+          ],
+        };
+      });
+      void access.refresh(true);
+    },
+  });
   const { markChannelRead, setActiveChannel } = useUnread();
   const isAppActive = useAppActive();
 
@@ -358,11 +507,13 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   // dispositivo), al abrir y cada vez que cambia, solo en primer plano.
   useEffect(() => {
     if (!lastMessageId || !isAppActive) return;
-    const timer = setTimeout(() => markChannelRead(channel.id, lastMessageId), ACK_DEBOUNCE_MS);
+    const timer = setTimeout(
+      () => markChannelRead(channel.id, lastMessageId),
+      ACK_DEBOUNCE_MS,
+    );
     return () => clearTimeout(timer);
   }, [channel.id, lastMessageId, isAppActive, markChannelRead]);
 
-  const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<TextInput>(null);
   const [reactionTarget, setReactionTarget] = useState<{
@@ -372,7 +523,15 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
-  const canSend = wireContent.length > 0;
+  const canSend =
+    wireContent.length > 0 && sendingAllowed && !isLoading && !error;
+  const canSendNow = () =>
+    sendingAllowed &&
+    access.isReady() &&
+    (deniedRevisionRef.current === null ||
+      access.revision > deniedRevisionRef.current) &&
+    !isLoading &&
+    !error;
 
   // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
   useEffect(() => {
@@ -380,7 +539,10 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     setIsReactionPickerOpen(false);
   }, [channel.id]);
 
-  const handleToggleReaction = async (messageId: string, emoji: string): Promise<boolean> => {
+  const handleToggleReaction = async (
+    messageId: string,
+    emoji: string,
+  ): Promise<boolean> => {
     try {
       await toggleReaction(messageId, emoji);
       rememberReaction(emoji);
@@ -419,7 +581,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
   // más nuevo, así que van primero (y en orden inverso al de envío).
   const newestFirst: Message[] = [
-    ...pending.map((p) => ({ ...p } as unknown as Message)).reverse(),
+    ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
   ];
   const oldestFirst: Message[] = [...newestFirst].reverse();
@@ -433,8 +595,13 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   const { roles } = useServerRoles(server.id);
   const { permissions } = useServerPermissions(server.id);
   const canMentionEveryone =
-    permissions?.actorPermissions?.includes('MENTION_EVERYONE') ?? permissions?.canManage ?? false;
-  const profiles = useUserProfiles([...authorIds, ...members.map((member) => member.userId)]);
+    permissions?.actorPermissions?.includes('MENTION_EVERYONE') ??
+    permissions?.canManage ??
+    false;
+  const profiles = useUserProfiles([
+    ...authorIds,
+    ...members.map((member) => member.userId),
+  ]);
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
     userId: member.userId,
@@ -463,14 +630,21 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           : []),
       ]
     : [];
-  const latestMention = mentions.length > 0 ? mentions[mentions.length - 1] : null;
+  const latestMention =
+    mentions.length > 0 ? mentions[mentions.length - 1] : null;
   const latestMentionAuthor = latestMention
-    ? (profiles[latestMention.authorId]?.name ?? latestMention.authorId.slice(0, 8))
+    ? (profiles[latestMention.authorId]?.name ??
+      latestMention.authorId.slice(0, 8))
     : '';
 
   function insertMention(suggestion: MentionSuggestion) {
-    if (!mention) return;
-    const inserted = insertMentionIntoDraft(draft, mention.start, cursor, suggestion);
+    if (!mention || !canSendNow()) return;
+    const inserted = insertMentionIntoDraft(
+      draft,
+      mention.start,
+      cursor,
+      suggestion,
+    );
     setDraft(inserted.draft);
     setCursor(inserted.caret);
     // El TextInput no es controlado por `selection`: movemos el caret nativo después
@@ -483,8 +657,10 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
   }
 
   async function handleSend() {
+    if (!canSendNow()) return;
     const content = serializeMentionDraft(draft).trim();
     if (!content) return;
+    sentDrafts.current.set(content, draft);
     setDraft(emptyMentionDraft());
     setCursor(0);
     try {
@@ -517,8 +693,11 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
             <Text numberOfLines={1} style={styles.title}>
               {channel.name}
             </Text>
-            <Text numberOfLines={1} style={[styles.subtitle, !isConnected && styles.subtitleOffline]}>
-              {isConnected ? server.name : 'Reconectando…'}
+            <Text
+              numberOfLines={1}
+              style={[styles.subtitle, (!isConnected || connectionError) && styles.subtitleOffline]}
+            >
+              {connectionError ?? (isConnected ? server.name : 'Reconectando…')}
             </Text>
           </Pressable>
           <ChevronDownIcon size={14} />
@@ -543,9 +722,25 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           </Pressable>
         </View>
 
+      {access.error && (
+        <View style={styles.errorBar}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            No pudimos comprobar los permisos. Tu borrador está conservado.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void access.refresh(true)}
+          >
+            <Text style={styles.retry}>Reintentar comprobación</Text>
+          </Pressable>
+        </View>
+      )}
+
       {error && (
         <View style={styles.errorBar}>
-          <Text style={styles.errorText}>{getUserErrorMessage(error, 'No pudimos cargar los mensajes.')}</Text>
+          <Text style={styles.errorText}>
+            {getUserErrorMessage(error, 'No pudimos cargar los mensajes.')}
+          </Text>
           <Pressable onPress={reload}>
             <Text style={styles.retry}>Reintentar</Text>
           </Pressable>
@@ -620,29 +815,45 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
             (candidate) => candidate.clientMsgId === item.clientMsgId,
           );
           const resolved =
-            pendingItem ?? messages.find((m) => m.messageId === item.messageId) ?? item;
+            pendingItem ??
+            messages.find((m) => m.messageId === item.messageId) ??
+            item;
           const authorId = pendingItem
             ? (user?.id ?? null)
-            : ('authorId' in resolved ? resolved.authorId : null);
+            : 'authorId' in resolved
+              ? resolved.authorId
+              : null;
           const profile = authorId ? profiles[authorId] : undefined;
           const isOwn = authorId === user?.id;
 
           return (
             <MessageRow
-              authorName={fullAuthorName(authorId ?? '?', user?.id ?? null, profile?.name)}
+              authorName={fullAuthorName(
+                authorId ?? '?',
+                user?.id ?? null,
+                profile?.name,
+              )}
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
+              canRetry={sendingAllowed && !isLoading && !error}
               mentionedUsers={profiles}
               message={resolved}
               onLoadReactions={loadReactions}
               onOpenReactions={openReactions}
               onRetry={() => {
-                if (pendingItem && pendingItem.status === 'failed') void retry(pendingItem.clientMsgId);
+                if (
+                  canSendNow() &&
+                  pendingItem &&
+                  pendingItem.status === 'failed'
+                )
+                  void retry(pendingItem.clientMsgId);
               }}
               onToggleReaction={handleToggleReaction}
               reactionDetail={
-                'messageId' in resolved ? reactionDetails[resolved.messageId] : undefined
+                'messageId' in resolved
+                  ? reactionDetails[resolved.messageId]
+                  : undefined
               }
               roleNames={roleNames}
             />
@@ -650,7 +861,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
         }}
       />
 
-      {mention && mentionMatches.length > 0 && (
+      {sendingAllowed && mention && mentionMatches.length > 0 && (
         <ScrollView
           contentContainerStyle={styles.mentionList}
           keyboardShouldPersistTaps="handled"
@@ -675,7 +886,10 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
                 />
               ) : null}
               <Text numberOfLines={1} style={styles.mentionChipText}>
-                @{suggestion.kind === 'everyone' ? 'everyone' : suggestion.candidate.name}
+                @
+                {suggestion.kind === 'everyone'
+                  ? 'everyone'
+                  : suggestion.candidate.name}
               </Text>
               {suggestion.kind !== 'user' && (
                 <Text style={styles.mentionChipKind}>
@@ -700,7 +914,12 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
             onPress={closeReactions}
             style={StyleSheet.absoluteFill}
           />
-          <View style={[styles.reactionSheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <View
+            style={[
+              styles.reactionSheet,
+              { paddingBottom: insets.bottom + spacing.lg },
+            ]}
+          >
             <Text style={styles.sheetTitle}>Reaccionar</Text>
             <Text numberOfLines={1} style={styles.sheetSubtitle}>
               a {reactionTarget?.authorName ?? 'este mensaje'}
@@ -753,7 +972,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
-        <View style={styles.inputPill}>
+        <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityLabel="Adjuntar"
             onPress={() => Alert.alert('Próximamente', 'Los adjuntos llegan en una próxima versión.')}
@@ -761,22 +980,57 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
           >
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
+          {channel.type === 'TEXT' && (!hasSendPermission || sendDenied) && (
+            <Text
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={styles.banIcon}
+            >
+              ⊘
+            </Text>
+          )}
           <TextInput
+            accessibilityLabel={`Mensaje para #${channel.name}`}
+            accessibilityHint={
+              !sendingAllowed
+                ? !hasSendPermission || sendDenied
+                  ? 'No tenés permiso para enviar mensajes en este canal'
+                  : 'Envío bloqueado hasta comprobar los permisos'
+                : undefined
+            }
+            accessibilityState={{ disabled: !sendingAllowed }}
+            editable={sendingAllowed}
             maxLength={2000}
             multiline
             onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
             onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
-            placeholder={`Mandale un mensaje a #${channel.name}`}
+            placeholder={
+              channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
+                ? `No podés enviar mensajes en #${channel.name}`
+                : !sendingAllowed
+                  ? 'Comprobando permisos…'
+                  : `Mandale un mensaje a #${channel.name}`
+            }
             placeholderTextColor={colors.textTertiary}
             ref={inputRef}
             style={styles.input}
             value={draft.text}
           />
-          {canSend ? (
-            <Pressable accessibilityLabel="Enviar" onPress={handleSend} style={styles.sendButton}>
-              <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
-            </Pressable>
-          ) : (
+          <Pressable
+            accessibilityLabel="Enviar"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            onPress={handleSend}
+            style={({ pressed }) => [
+              styles.sendButton,
+              !canSend && styles.sendButtonDisabled,
+              pressed && canSend && styles.pressed,
+            ]}
+          >
+            <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+          </Pressable>
+          {!canSend && sendingAllowed && (
             <>
               <Pressable
                 accessibilityLabel="Regalos"
@@ -1203,6 +1457,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#2e2e36',
     marginBottom: 1,
   },
+  inputContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.md,
+    backgroundColor: colors.input,
+  },
+  inputDisabled: {
+    backgroundColor: colors.panelElevated,
+    borderColor: colors.border,
+  },
+  banIcon: { color: colors.textMuted, fontSize: 22, paddingLeft: spacing.sm },
   input: {
     flex: 1,
     maxHeight: 120,
@@ -1211,6 +1479,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     lineHeight: 19,
+    backgroundColor: 'transparent',
   },
   sendButton: {
     width: 30,
@@ -1220,6 +1489,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.accent,
     marginBottom: 1,
+  },
+  sendButtonDisabled: {
+    backgroundColor: colors.borderStrong,
   },
   pressed: {
     backgroundColor: colors.accentHover,

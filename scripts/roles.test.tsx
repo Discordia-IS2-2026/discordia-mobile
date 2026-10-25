@@ -599,7 +599,7 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
   it("permite acceder a Roles desde Ajustes en ServerScreen sin exigir ser owner y volver al servidor", async () => {
     renderWithProviders({ name: "server", server });
 
-    await screen.findByText("Este servidor no tiene canales todavia.");
+    await screen.findByText("No hay canales visibles en este servidor.");
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Roles del servidor")).toBeInTheDocument();
@@ -613,7 +613,7 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Volver al servidor" }));
     expect(screen.getByTestId("current-route")).toHaveTextContent("server");
-    await screen.findByText("Este servidor no tiene canales todavia.");
+    await screen.findByText("No hay canales visibles en este servidor.");
   });
 
   it("lista los roles en orden jerárquico descendente mostrando nombre, jerarquía, Predeterminado y Solo lectura", async () => {
@@ -750,7 +750,7 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
       leaveButtons.find((btn) => btn.text === "Descartar")?.onPress?.();
     });
     expect(screen.getByTestId("current-route")).toHaveTextContent("server");
-    await screen.findByText("Este servidor no tiene canales todavia.");
+    await screen.findByText("No hay canales visibles en este servidor.");
   });
 
   it("respeta capacidades en el editor de permisos, permite descartar el borrador o guardar el conjunto completo", async () => {
@@ -1192,7 +1192,7 @@ describe("Etapa 2 — Reordenamiento de roles en ServerRolesScreen", () => {
       discardButtons.find((btn) => btn.text === "Descartar")?.onPress?.();
     });
     expect(screen.getByTestId("current-route")).toHaveTextContent("server");
-    await screen.findByText("Este servidor no tiene canales todavia.");
+    await screen.findByText("No hay canales visibles en este servidor.");
   });
 
   it("conserva el borrador si fallan guardado y recuperación, y lo reemplaza solo después de una recarga exitosa", async () => {

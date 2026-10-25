@@ -1,5 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Core from '@discordia/core';
 import {
@@ -48,13 +54,16 @@ vi.mock('@discordia/core', async (importOriginal) => ({
 
 vi.mock('react-native', async () => {
   const { createElement: h } = await import('react');
-  const container = ({ children }: { children?: React.ReactNode }) => h('div', null, children);
+  const container = ({ children }: { children?: React.ReactNode }) =>
+    h('div', null, children);
   return {
     View: container,
     KeyboardAvoidingView: container,
     ScrollView: container,
-    Text: ({ children }: { children?: React.ReactNode }) => h('span', null, children),
-    Image: ({ source }: { source: { uri: string } }) => h('img', { src: source.uri, alt: '' }),
+    Text: ({ children }: { children?: React.ReactNode }) =>
+      h('span', null, children),
+    Image: ({ source }: { source: { uri: string } }) =>
+      h('img', { src: source.uri, alt: '' }),
     Pressable: ({
       children,
       onPress,
@@ -80,14 +89,18 @@ vi.mock('react-native', async () => {
       value: string;
       placeholder: string;
       onChangeText: (value: string) => void;
-      onSelectionChange: (event: { nativeEvent: { selection: { start: number } } }) => void;
+      onSelectionChange: (event: {
+        nativeEvent: { selection: { start: number } };
+      }) => void;
     }) =>
       h('textarea', {
         value,
         placeholder,
         onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => {
           onChangeText(event.target.value);
-          onSelectionChange({ nativeEvent: { selection: { start: event.target.value.length } } });
+          onSelectionChange({
+            nativeEvent: { selection: { start: event.target.value.length } },
+          });
         },
       }),
     FlatList: ({
@@ -103,14 +116,30 @@ vi.mock('react-native', async () => {
         'div',
         null,
         data.length
-          ? data.map((item, index) => h('div', { key: index }, renderItem({ item, index })))
+          ? data.map((item, index) =>
+              h('div', { key: index }, renderItem({ item, index })),
+            )
           : ListEmptyComponent,
       ),
-    Modal: ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
-      visible ? h('div', { role: 'dialog' }, children) : null,
-    useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+    Modal: ({
+      children,
+      visible,
+    }: {
+      children?: React.ReactNode;
+      visible?: boolean;
+    }) => (visible ? h('div', { role: 'dialog' }, children) : null),
+    useWindowDimensions: () => ({
+      width: 390,
+      height: 844,
+      scale: 3,
+      fontScale: 1,
+    }),
     Platform: { OS: 'android' },
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
+    BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
+    AppState: {
+      currentState: 'active',
+      addEventListener: () => ({ remove: vi.fn() }),
+    },
     StyleSheet: { create: (styles: unknown) => styles },
   };
 });
@@ -131,6 +160,7 @@ const channel = {
   position: 0,
   topic: null,
   createdAt: '2026-10-20T00:00:00Z',
+  effectivePermissions: ['VIEW_CHANNEL', 'SEND_MESSAGES'],
 };
 
 beforeEach(() => {
@@ -145,7 +175,13 @@ beforeEach(() => {
   clearServerPermissionsCache();
   conversation.messages = [];
   storeSession({
-    user: { id: ME, name: 'Ana', email: 'ana@example.test', role: 'user', created_at: '' },
+    user: {
+      id: ME,
+      name: 'Ana',
+      email: 'ana@example.test',
+      role: 'user',
+      created_at: '',
+    },
     access_token: 'test-token',
     refresh_token: 'test-refresh',
     expires_in: 3600,
@@ -154,14 +190,27 @@ beforeEach(() => {
     data: [{ userId: OTHER, membershipId: 'member', joinedAt: '' }],
     nextCursor: null,
   });
+  vi.spyOn(serversApi, 'listChannels').mockResolvedValue([channel]);
   vi.spyOn(usersApi, 'getByIds').mockResolvedValue([
     { id: OTHER, name: 'Bruno', avatar_url: null },
   ]);
   vi.spyOn(serversApi, 'listRoles').mockResolvedValue({
-    data: [{ id: OTHER, name: 'Equipo', serverId: server.id, permissions: [], position: 1, createdAt: '', updatedAt: '' }],
+    data: [
+      {
+        id: OTHER,
+        name: 'Equipo',
+        serverId: server.id,
+        permissions: [],
+        position: 1,
+        createdAt: '',
+        updatedAt: '',
+      },
+    ],
   });
   vi.spyOn(serversApi, 'getDefaultPermissions').mockResolvedValue({
-    serverId: server.id, permissions: [], canManage: true,
+    serverId: server.id,
+    permissions: [],
+    canManage: true,
   });
 });
 
@@ -207,13 +256,19 @@ describe('ChannelScreen con el core compartido', () => {
 
   it('abre un canal de texto sin invocar funciones inexistentes', async () => {
     openChannel();
-    expect(screen.getByPlaceholderText('Mandale un mensaje a #general')).toBeVisible();
-    await waitFor(() => expect(serversApi.listMembers).toHaveBeenCalledWith(server.id, undefined));
+    expect(
+      await screen.findByPlaceholderText('Mandale un mensaje a #general'),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(serversApi.listMembers).toHaveBeenCalledWith(server.id, undefined),
+    );
   });
 
   it('autocompleta una mención real y envía el token del usuario seleccionado', async () => {
     openChannel();
-    const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+    const input = await screen.findByPlaceholderText(
+      'Mandale un mensaje a #general',
+    );
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '@bru' } });
     fireEvent.click(await screen.findByRole('button', { name: '@Bruno' }));

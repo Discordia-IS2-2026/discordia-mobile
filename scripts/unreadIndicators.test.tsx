@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -60,7 +68,12 @@ vi.mock('@discordia/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@discordia/core')>();
   return {
     ...actual,
-    serversApi: { ...actual.serversApi, list: mocks.list, listChannels: mocks.listChannels, listCategories: mocks.listCategories },
+    serversApi: {
+      ...actual.serversApi,
+      list: mocks.list,
+      listChannels: mocks.listChannels,
+      listCategories: mocks.listCategories,
+    },
     useServerOrderRealtime: () => undefined,
     useUserProfiles: () => ({}),
     useVoicePresence: () => ({ presence: {} }),
@@ -88,7 +101,13 @@ vi.mock('@discordia/core', async (importOriginal) => {
 });
 
 const auth: AuthContextValue = {
-  user: { id: 'me', name: 'Ana', email: 'ana@test.local', role: 'user', created_at: '2026-01-01T00:00:00.000Z' },
+  user: {
+    id: 'me',
+    name: 'Ana',
+    email: 'ana@test.local',
+    role: 'user',
+    created_at: '2026-01-01T00:00:00.000Z',
+  },
   accessToken: 'token',
   isAuthenticated: true,
   login: vi.fn(),
@@ -101,7 +120,12 @@ const servers: ServerSummary[] = [
   { id: 's2', name: 'Beta', iconUrl: null, ownerId: 'other' },
   { id: 's3', name: 'Gamma', iconUrl: null, ownerId: 'other' },
 ];
-const channel = (id: string, name: string, type: 'TEXT' | 'VOICE' = 'TEXT', position = 0): Channel => ({
+const channel = (
+  id: string,
+  name: string,
+  type: 'TEXT' | 'VOICE' = 'TEXT',
+  position = 0,
+): Channel => ({
   id,
   serverId: 's1',
   name,
@@ -118,7 +142,9 @@ const channels = [
   channel('c4', 'tranquilo', 'TEXT', 3),
 ];
 
-function unreadValue(overrides: Partial<UnreadContextValue> = {}): UnreadContextValue {
+function unreadValue(
+  overrides: Partial<UnreadContextValue> = {},
+): UnreadContextValue {
   return {
     isChannelUnread: () => false,
     unreadServerIds: new Set(),
@@ -173,15 +199,21 @@ describe('MentionBadge', () => {
     expect(screen.queryByRole('img')).toBeNull();
 
     rerender(<MentionBadge count={1} />);
-    expect(screen.getByRole('img', { name: '1 mención' })).toHaveTextContent('1');
+    expect(screen.getByRole('img', { name: '1 mención' })).toHaveTextContent(
+      '1',
+    );
 
     rerender(<MentionBadge count={7} />);
-    expect(screen.getByRole('img', { name: '7 menciones' })).toHaveTextContent('7');
+    expect(screen.getByRole('img', { name: '7 menciones' })).toHaveTextContent(
+      '7',
+    );
   });
 
   it('caps at 99+ keeping the real number in the label', () => {
     render(<MentionBadge count={120} />);
-    expect(screen.getByRole('img', { name: '120 menciones' })).toHaveTextContent('99+');
+    expect(
+      screen.getByRole('img', { name: '120 menciones' }),
+    ).toHaveTextContent('99+');
     expect(formatMentionCount(99)).toBe('99');
     expect(formatMentionCount(100)).toBe('99+');
     expect(mentionCountLabel(2)).toBe('2 menciones');
@@ -190,7 +222,8 @@ describe('MentionBadge', () => {
 
 describe('HomeScreen (servers)', () => {
   const mentions: Record<string, number> = { s1: 0, s2: 3, s3: 0 };
-  const renderHome = (unread: UnreadContextValue) => render(providers(<HomeScreen />, unread));
+  const renderHome = (unread: UnreadContextValue) =>
+    render(providers(<HomeScreen />, unread));
 
   it('31 CA2 + CA3: dot alone for activity, dot + red badge with mentions, nothing when read', async () => {
     renderHome(
@@ -200,13 +233,23 @@ describe('HomeScreen (servers)', () => {
       }),
     );
 
-    const alpha = await screen.findByRole('button', { name: 'Alpha, Servidor, tiene mensajes sin leer' });
-    expect(within(alpha).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
+    const alpha = await screen.findByRole('button', {
+      name: 'Alpha, Servidor, tiene mensajes sin leer',
+    });
+    expect(
+      within(alpha).getByRole('img', { name: 'tiene mensajes sin leer' }),
+    ).toBeInTheDocument();
     expect(within(alpha).queryByRole('img', { name: /menci/ })).toBeNull();
 
-    const beta = screen.getByRole('button', { name: 'Beta, Servidor, tiene mensajes sin leer, 3 menciones' });
-    expect(within(beta).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
-    expect(within(beta).getByRole('img', { name: '3 menciones' })).toHaveTextContent('3');
+    const beta = screen.getByRole('button', {
+      name: 'Beta, Servidor, tiene mensajes sin leer, 3 menciones',
+    });
+    expect(
+      within(beta).getByRole('img', { name: 'tiene mensajes sin leer' }),
+    ).toBeInTheDocument();
+    expect(
+      within(beta).getByRole('img', { name: '3 menciones' }),
+    ).toHaveTextContent('3');
 
     // Leído y sin menciones: ni punto ni badge (y sin label extra).
     const gamma = screen.getByRole('button', { name: /Gamma/ });
@@ -218,14 +261,18 @@ describe('HomeScreen (servers)', () => {
     const markAllRead = vi.fn(async () => undefined);
     renderHome(unreadValue({ unreadServerIds: new Set(['s1']), markAllRead }));
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Marcar todo como leído' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Marcar todo como leído' }),
+    );
 
     await waitFor(() => expect(markAllRead).toHaveBeenCalledTimes(1));
     cleanup();
 
     renderHome(unreadValue());
     await screen.findByText('Alpha');
-    expect(screen.queryByRole('button', { name: 'Marcar todo como leído' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Marcar todo como leído' }),
+    ).toBeNull();
   });
 });
 
@@ -247,14 +294,22 @@ describe('ServerScreen (channels)', () => {
     const general = await screen.findByRole('button', {
       name: '# general, tiene mensajes sin leer, 2 menciones',
     });
-    expect(within(general).getByRole('img', { name: '2 menciones' })).toHaveTextContent('2');
-    expect(within(general).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
+    expect(
+      within(general).getByRole('img', { name: '2 menciones' }),
+    ).toHaveTextContent('2');
+    expect(
+      within(general).getByRole('img', { name: 'tiene mensajes sin leer' }),
+    ).toBeInTheDocument();
 
-    const random = screen.getByRole('button', { name: '# random, tiene mensajes sin leer' });
+    const random = screen.getByRole('button', {
+      name: '# random, tiene mensajes sin leer',
+    });
     expect(within(random).queryByRole('img', { name: /menci/ })).toBeNull();
 
     // Voz: nunca badge de menciones (aunque el conteo no sea 0).
-    const voice = screen.getByRole('button', { name: '🔊 charla, tiene mensajes sin leer' });
+    const voice = screen.getByRole('button', {
+      name: '🔊 charla, tiene mensajes sin leer',
+    });
     expect(within(voice).queryByRole('img', { name: /menci/ })).toBeNull();
 
     // Leído y sin menciones: ni marca ni badge (y sin label extra).
@@ -269,7 +324,12 @@ describe('ServerScreen (channels)', () => {
         {
           serverId: 's1',
           channels: [
-            { channelId: 'c1', lastMessageId: 'm9', lastMessageAt: '2026-10-19T12:00:00.000Z', mentionCount: 2 },
+            {
+              channelId: 'c1',
+              lastMessageId: 'm9',
+              lastMessageAt: '2026-10-19T12:00:00.000Z',
+              mentionCount: 2,
+            },
           ],
         },
       ],
@@ -284,7 +344,8 @@ describe('ServerScreen (channels)', () => {
     const handlers = new Map<string, (payload?: unknown) => void>();
     const socket = {
       active: true,
-      on: (event: string, handler: (payload?: unknown) => void) => handlers.set(event, handler),
+      on: (event: string, handler: (payload?: unknown) => void) =>
+        handlers.set(event, handler),
       off: () => socket,
       connect: () => socket,
       disconnect: () => socket,
@@ -298,7 +359,11 @@ describe('ServerScreen (channels)', () => {
 
     render(
       providers(
-        <UnreadProvider api={api} createSocket={() => socket as unknown as NotificationsSocket} isVisible={() => true}>
+        <UnreadProvider
+          api={api}
+          createSocket={() => socket as unknown as NotificationsSocket}
+          isVisible={() => true}
+        >
           <ActiveChannelProbe />
           <ServerScreen server={servers[0]!} />
         </UnreadProvider>,
@@ -306,25 +371,35 @@ describe('ServerScreen (channels)', () => {
     );
     act(() => handlers.get('connect')?.());
 
-    expect(await screen.findByRole('img', { name: '2 menciones' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('img', { name: '2 menciones' }),
+    ).toBeInTheDocument();
 
     // El canal queda abierto (como lo registra ChannelScreen): sin badge.
     act(() => openChannel('c1'));
     expect(screen.queryByRole('img', { name: '2 menciones' })).toBeNull();
 
     act(() => openChannel(null));
-    expect(screen.getByRole('img', { name: '2 menciones' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: '2 menciones' }),
+    ).toBeInTheDocument();
   });
 });
 
 describe('ChannelScreen (32 CA1)', () => {
   const renderChannel = (unread: UnreadContextValue) =>
-    render(providers(<ChannelScreen channel={channels[0]!} server={servers[0]!} />, unread));
+    render(
+      providers(
+        <ChannelScreen channel={channels[0]!} server={servers[0]!} />,
+        unread,
+      ),
+    );
 
-  it('registers the open channel and acks its last message after the debounce', () => {
+  it('registers the open channel and acks its last message after the debounce', async () => {
     vi.useFakeTimers();
     const unread = unreadValue();
     const { unmount } = renderChannel(unread);
+    await act(async () => {});
 
     expect(unread.setActiveChannel).toHaveBeenCalledWith('c1');
     expect(unread.markChannelRead).not.toHaveBeenCalled();
@@ -335,11 +410,12 @@ describe('ChannelScreen (32 CA1)', () => {
     expect(unread.setActiveChannel).toHaveBeenLastCalledWith(null);
   });
 
-  it('does not ack while the app is in the background, and does when it comes back', () => {
+  it('does not ack while the app is in the background, and does when it comes back', async () => {
     vi.useFakeTimers();
     setAppState('background');
     const unread = unreadValue();
     renderChannel(unread);
+    await act(async () => {});
 
     act(() => vi.advanceTimersByTime(2000));
     expect(unread.markChannelRead).not.toHaveBeenCalled();
@@ -349,11 +425,12 @@ describe('ChannelScreen (32 CA1)', () => {
     expect(unread.markChannelRead).toHaveBeenCalledWith('c1', 'm1');
   });
 
-  it('does not ack an empty channel', () => {
+  it('does not ack an empty channel', async () => {
     vi.useFakeTimers();
     mocks.lastMessageId = null;
     const unread = unreadValue();
     renderChannel(unread);
+    await act(async () => {});
 
     act(() => vi.advanceTimersByTime(2000));
     expect(unread.markChannelRead).not.toHaveBeenCalled();

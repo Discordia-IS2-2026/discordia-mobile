@@ -17,6 +17,7 @@ import {
   invitesApi,
   getUserErrorMessage,
   useAuth,
+  useMembershipEvents,
   useUnread,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
@@ -24,12 +25,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
 import { CreateServerModal } from '../components/CreateServerModal';
+import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
 import { ServerRail } from '../components/ServerRail';
 import { BellIcon, MessageSquareIcon, PlusIcon } from '../components/icons';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
+import { unregisterForPush } from '../push/unregisterForPush';
 import { colors, radius, spacing } from '../theme';
 
 function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: number }) {
@@ -79,7 +82,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
         key: Date.now(),
       });
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos unirte al servidor.'));
+      setError(getJoinErrorMessage(caught));
     } finally {
       setIsJoining(false);
     }
@@ -156,7 +159,7 @@ export function HomeScreen() {
   const { user, logout } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const { servers, loading: isLoading, error, reload } = useServers();
+  const { servers, loading: isLoading, error, reload, removeServer } = useServers();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
   const {
@@ -186,6 +189,14 @@ export function HomeScreen() {
     void reload();
   }, [reload]);
 
+  // Lo vetaron o salió desde otro dispositivo: el servidor deja de estar en la lista
+  // sin esperar a recargar. El aviso y la navegación los hace MembershipRevocationWatcher.
+  useMembershipEvents({
+    onRevoked: (event) => {
+      removeServer(event.serverId);
+    },
+  });
+
   // Optimista: los indicadores se limpian ya; si el servidor falla, core los
   // repone en el próximo GET y avisamos.
   async function handleMarkAllRead() {
@@ -203,7 +214,16 @@ export function HomeScreen() {
   const handleLogout = () => {
     Alert.alert('Cerrar sesión', 'Se cierra en todas tus instancias', [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Salir', style: 'destructive', onPress: () => logout() },
+      {
+        text: 'Salir',
+        style: 'destructive',
+        // Primero la baja del push (necesita el token de acceso), después el logout.
+        // unregisterForPush nunca rechaza ni tarda más de 3 s.
+        onPress: async () => {
+          await unregisterForPush();
+          logout();
+        },
+      },
     ]);
   };
 

@@ -9,6 +9,8 @@ interface ServersValue {
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
+  /** Saca un servidor de la lista sin esperar a recargar (por ejemplo, al perder la membresía). */
+  removeServer: (serverId: string) => void;
 }
 
 const ServersContext = createContext<ServersValue>({
@@ -16,6 +18,7 @@ const ServersContext = createContext<ServersValue>({
   loading: false,
   error: null,
   reload: async () => undefined,
+  removeServer: () => undefined,
 });
 
 /** Lista de servidores compartida por el rail y las pantallas. */
@@ -47,9 +50,13 @@ export function ServersProvider({ children }: PropsWithChildren) {
     void reload();
   }, [reload]);
 
+  const removeServer = useCallback((serverId: string) => {
+    setServers((current) => current.filter((server) => server.id !== serverId));
+  }, []);
+
   const value = useMemo(
-    () => ({ servers, loading, error, reload }),
-    [servers, loading, error, reload],
+    () => ({ servers, loading, error, reload, removeServer }),
+    [servers, loading, error, reload, removeServer],
   );
 
   return <ServersContext.Provider value={value}>{children}</ServersContext.Provider>;
