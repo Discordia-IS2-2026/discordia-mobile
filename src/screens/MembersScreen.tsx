@@ -20,6 +20,8 @@ import type { ServerMember, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "../components/Avatar";
+import { ServerRail } from "../components/ServerRail";
+import { ChevronDownIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
@@ -165,21 +167,22 @@ export function MembersScreen({ server }: MembersScreenProps) {
     : "";
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          onPress={() => go({ name: "server", server, key: Date.now() })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>Miembros</Text>
-          <Text numberOfLines={1} style={styles.headerSubtitle}>
-            {server.name}
-          </Text>
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <View style={styles.container}>
+        <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+          <Pressable
+            accessibilityLabel="Volver al servidor"
+            onPress={() => go({ name: "server", server, key: Date.now() })}
+            style={styles.headerText}
+          >
+            <Text style={styles.headerTitle}>Miembros</Text>
+            <Text numberOfLines={1} style={styles.headerSubtitle}>
+              {members.length} en {server.name}
+            </Text>
+          </Pressable>
+          <ChevronDownIcon size={16} />
         </View>
-      </View>
 
       {error && (
         <View style={styles.errorBox}>
@@ -196,6 +199,12 @@ export function MembersScreen({ server }: MembersScreenProps) {
           { paddingBottom: insets.bottom + spacing.lg },
         ]}
         data={members}
+        ListHeaderComponent={
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionLabel}>MIEMBROS</Text>
+            <Text style={styles.sectionCount}>{members.length}</Text>
+          </View>
+        }
         keyExtractor={(member) => member.membershipId}
         ListEmptyComponent={
           isLoading ? (
@@ -259,6 +268,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
               />
               <View style={styles.memberInfo}>
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.memberName,
                     isCurrentUser && styles.memberNameMe,
@@ -266,15 +276,14 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 >
                   {isCurrentUser && profile ? profile.name : displayName}
                 </Text>
-                <Text style={styles.memberMeta}>
-                  {isCurrentUser
-                    ? "Vos"
-                    : `ID ${item.userId.slice(0, 8)}${memberIsOwner ? " · Propietario" : ""}`}
+                <Text numberOfLines={1} style={styles.memberMeta}>
+                  {memberIsOwner
+                    ? "Propietario"
+                    : isCurrentUser
+                      ? "Vos"
+                      : "Miembro"}
                 </Text>
               </View>
-              {memberIsOwner && (
-                <Text style={styles.ownerBadge}>Propietario</Text>
-              )}
             </Pressable>
           );
         }}
@@ -334,6 +343,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           </Pressable>
         </ActionSheet>
       )}
+      </View>
     </View>
   );
 }
@@ -350,33 +360,22 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textAlign: "center",
   },
+  shell: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     backgroundColor: colors.panelSunken,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-  },
-  backButton: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.md,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.panelElevated,
-  },
-  backText: {
-    color: colors.text,
-    fontSize: 24,
-    lineHeight: 26,
-    marginTop: -2,
   },
   headerText: {
     flex: 1,
@@ -384,26 +383,46 @@ const styles = StyleSheet.create({
   headerTitle: {
     color: colors.text,
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: 22,
     fontWeight: "600",
   },
   headerSubtitle: {
-    color: colors.textMuted,
-    fontSize: 11,
-    lineHeight: 14,
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
   },
   list: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
+    paddingHorizontal: 10,
+    paddingTop: 8,
     gap: 2,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 6,
+  },
+  sectionLabel: {
+    color: colors.accentSoft,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "600",
+    letterSpacing: 0.6,
+  },
+  sectionCount: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "600",
   },
   memberRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
+    gap: 10,
+    borderRadius: 10,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   memberRowActionable: {},
   pressed: {
@@ -422,10 +441,10 @@ const styles = StyleSheet.create({
     color: colors.accentSoft,
   },
   memberMeta: {
-    color: colors.textMuted,
+    color: colors.textTertiary,
     fontSize: 12,
     lineHeight: 16,
-    marginTop: 1,
+    fontWeight: "500",
   },
   ownerBadge: {
     color: colors.accentSoft,
