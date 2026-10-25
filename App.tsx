@@ -15,6 +15,7 @@ import { DirectMessagesScreen } from './src/screens/DirectMessagesScreen';
 import { DirectMessageScreen } from './src/screens/DirectMessageScreen';
 import { buildConfig } from './src/config';
 import { NavigationProvider, useNav } from './src/navigation';
+import { ServersProvider } from './src/servers';
 import { createMobileStorage } from './src/storage';
 import { colors, spacing } from './src/theme';
 import { VoiceProvider } from './src/voice/VoiceProvider';
@@ -66,9 +67,11 @@ function Screens() {
   }
 
   return (
-    <DirectMessagesProvider key={user.id}>
-      <AuthenticatedContent />
-    </DirectMessagesProvider>
+    <ServersProvider key={`servers:${user.id}`}>
+      <DirectMessagesProvider key={user.id}>
+        <AuthenticatedContent />
+      </DirectMessagesProvider>
+    </ServersProvider>
   );
 }
 

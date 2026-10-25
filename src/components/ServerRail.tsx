@@ -1,0 +1,188 @@
+import { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { useAuth } from '@discordia/core';
+
+import { useNav } from '../navigation';
+import { useServers } from '../servers';
+import { colors, radius, spacing } from '../theme';
+import { avatarColor, initialsOf } from './Avatar';
+import { CreateServerModal } from './CreateServerModal';
+import { CompassIcon, PlusIcon } from './icons';
+
+interface ServerRailProps {
+  activeServerId?: string | null;
+}
+
+/** Rail de servidores del diseño: 56pt a la izquierda de cada pantalla. */
+export function ServerRail({ activeServerId }: ServerRailProps) {
+  const { servers } = useServers();
+  const { go } = useNav();
+  const { user } = useAuth();
+  const [creating, setCreating] = useState(false);
+
+  const userName = user?.name?.trim() || 'Vos';
+
+  return (
+    <View style={styles.rail}>
+      <ScrollView
+        contentContainerStyle={styles.list}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        {servers.map((server) => {
+          const active = server.id === activeServerId;
+          return (
+            <Pressable
+              accessibilityLabel={server.name}
+              accessibilityRole="button"
+              key={server.id}
+              onPress={() => go({ name: 'server', server, key: Date.now() })}
+              style={styles.item}
+            >
+              {active ? <View style={styles.indicator} /> : null}
+              <View style={[styles.avatar, { backgroundColor: avatarColor(server.name) }]}>
+                {server.iconUrl ? (
+                  <Image source={{ uri: server.iconUrl }} style={styles.avatarImage} />
+                ) : (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.avatarText,
+                      initialsOf(server.name).length > 1 && styles.avatarTextSmall,
+                    ]}
+                  >
+                    {initialsOf(server.name)}
+                  </Text>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+
+        <View style={styles.divider} />
+
+        <Pressable
+          accessibilityLabel="Crear servidor"
+          accessibilityRole="button"
+          onPress={() => setCreating(true)}
+          style={styles.button}
+        >
+          <PlusIcon size={18} />
+        </Pressable>
+
+        <Pressable
+          accessibilityLabel="Explorar servidores"
+          accessibilityRole="button"
+          onPress={() => go({ name: 'home' })}
+          style={styles.button}
+        >
+          <CompassIcon size={18} />
+        </Pressable>
+      </ScrollView>
+
+      <Pressable
+        accessibilityLabel="Tu perfil"
+        accessibilityRole="button"
+        onPress={() => go({ name: 'profile' })}
+        style={styles.userButton}
+      >
+        <View style={[styles.userAvatar, { backgroundColor: avatarColor(userName) }]}>
+          <Text numberOfLines={1} style={styles.userInitials}>
+            {initialsOf(userName)}
+          </Text>
+        </View>
+      </Pressable>
+
+      {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  rail: {
+    width: 56,
+    paddingTop: 18,
+    paddingBottom: 18,
+    paddingHorizontal: 8,
+    backgroundColor: colors.rail,
+    alignItems: 'center',
+  },
+  scroll: {
+    flex: 1,
+  },
+  list: {
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: spacing.sm,
+  },
+  item: {
+    width: 40,
+    height: 40,
+  },
+  indicator: {
+    position: 'absolute',
+    left: -8,
+    top: 8,
+    width: 3,
+    height: 24,
+    borderRadius: 2,
+    backgroundColor: colors.textStrong,
+  },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+  },
+  avatarText: {
+    color: colors.textStrong,
+    fontSize: 17,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+  avatarTextSmall: {
+    fontSize: 13,
+  },
+  divider: {
+    width: 24,
+    height: 1,
+    borderRadius: 1,
+    backgroundColor: colors.border,
+    marginVertical: 2,
+  },
+  button: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.panelElevated,
+  },
+  userButton: {
+    marginTop: spacing.sm,
+  },
+  userAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  userInitials: {
+    color: colors.textStrong,
+    fontSize: 14,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+});

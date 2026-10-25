@@ -13,6 +13,23 @@ const STATUS_COLOR: Record<AvatarStatus, string> = {
   offline: colors.statusOffline,
 };
 
+/** Radios exactos del sistema de diseño. */
+const RADIUS: Record<AvatarSize, number> = {
+  32: 10,
+  36: 12,
+  40: 13,
+  64: 20,
+  104: 34,
+};
+
+const STATUS_SIZE: Record<AvatarSize, number> = {
+  32: 10,
+  36: 10,
+  40: 10,
+  64: 12,
+  104: 16,
+};
+
 /** Color estable a partir de un identificador o nombre. */
 export function avatarColor(seed: string): string {
   let hash = 0;
@@ -30,12 +47,6 @@ export function initialsOf(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-function statusSizeFor(size: AvatarSize): number {
-  if (size >= 64) return 18;
-  if (size >= 40) return 12;
-  return 10;
-}
-
 interface AvatarProps {
   name: string;
   uri?: string | null;
@@ -45,6 +56,7 @@ interface AvatarProps {
   color?: string;
   /** Color del borde del punto de estado (debe coincidir con el fondo). */
   statusBorderColor?: string;
+  shape?: 'squircle' | 'circle';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -55,10 +67,11 @@ export function Avatar({
   status = null,
   color,
   statusBorderColor = colors.panel,
+  shape = 'squircle',
   style,
 }: AvatarProps) {
-  const corner = Math.round(size * 0.32);
-  const dot = statusSizeFor(size);
+  const corner = shape === 'circle' ? size / 2 : RADIUS[size];
+  const dot = STATUS_SIZE[size];
   const [failed, setFailed] = useState(false);
   const showImage = Boolean(uri) && !failed;
 
@@ -83,7 +96,14 @@ export function Avatar({
             style={{ width: size, height: size, borderRadius: corner }}
           />
         ) : (
-          <Text style={[styles.initials, { fontSize: Math.round(size * 0.36) }]}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.initials,
+              { fontSize: Math.round(size * 0.36) },
+              size === 104 && styles.initialsLarge,
+            ]}
+          >
             {initialsOf(name)}
           </Text>
         )}
@@ -115,11 +135,16 @@ const styles = StyleSheet.create({
   initials: {
     color: colors.textStrong,
     fontWeight: '600',
+    includeFontPadding: false,
+  },
+  initialsLarge: {
+    fontSize: 40,
+    lineHeight: 48,
   },
   status: {
     position: 'absolute',
-    right: -1,
-    bottom: -1,
+    right: 0,
+    bottom: 0,
     borderWidth: 2,
   },
 });

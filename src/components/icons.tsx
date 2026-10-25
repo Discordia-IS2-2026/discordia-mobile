@@ -1,0 +1,110 @@
+import {
+  ArrowLeft,
+  Bell,
+  Calendar,
+  ChevronDown,
+  Compass,
+  EllipsisVertical,
+  Gift,
+  Hash,
+  MessageSquare,
+  Phone,
+  Plus,
+  Search,
+  Send,
+  Shield,
+  Smile,
+  Users,
+  Video,
+  Volume2,
+  X,
+} from 'lucide-react-native';
+
+import { colors } from '../theme';
+
+export interface IconProps {
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}
+
+const defaults = {
+  color: colors.textSecondary,
+  strokeWidth: 1.35,
+};
+
+export function HashIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Hash color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function SearchIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Search color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function BellIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Bell color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function UsersIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Users color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PlusIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Plus color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CompassIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Compass color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function ChevronDownIcon({ size = 14, color = colors.textTertiary, strokeWidth = 1.05 }: IconProps) {
+  return <ChevronDown color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function XIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <X color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function ArrowLeftIcon({ size = 20, color = defaults.color, strokeWidth = 1.5 }: IconProps) {
+  return <ArrowLeft color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function EllipsisVerticalIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <EllipsisVertical color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PhoneIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Phone color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function VideoIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Video color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function SendIcon({ size = 16, color = colors.textStrong, strokeWidth = 1.6 }: IconProps) {
+  return <Send color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function SmileIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Smile color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function GiftIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Gift color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function MessageSquareIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <MessageSquare color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function ShieldIcon({ size = 16, color = defaults.color, strokeWidth = 1.2 }: IconProps) {
+  return <Shield color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function VolumeIcon({ size = 16, color = colors.textTertiary, strokeWidth = 1.2 }: IconProps) {
+  return <Volume2 color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CalendarIcon({ size = 16, color = colors.textSecondary, strokeWidth = 1.2 }: IconProps) {
+  return <Calendar color={color} size={size} strokeWidth={strokeWidth} />;
+}
