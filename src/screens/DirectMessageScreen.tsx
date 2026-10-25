@@ -28,6 +28,8 @@ import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
+import { ServerRail } from "../components/ServerRail";
+import { ArrowLeftIcon, EllipsisVerticalIcon, SendIcon } from "../components/icons";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
@@ -331,38 +333,37 @@ function DirectChat({
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+    <View style={styles.shell}>
+      <ServerRail />
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Volver a mensajes directos"
           onPress={() => go({ name: "direct-messages" })}
-          style={styles.back}
         >
-          <Text style={styles.backText}>‹</Text>
+          <ArrowLeftIcon size={20} strokeWidth={1.5} />
         </Pressable>
         <Avatar name={name} uri={peer?.avatar_url} size={36} />
         <View style={styles.headerIdentity}>
           <Text numberOfLines={1} style={styles.title}>
             {name}
           </Text>
-          <Text style={styles.muted}>Conversación privada</Text>
+          <Text
+            style={[styles.muted, !realtime.isConnected && styles.offline]}
+          >
+            {realtime.isConnected ? "En línea" : "Reconectando…"}
+          </Text>
         </View>
-        <Text
-          style={[styles.connection, !realtime.isConnected && styles.offline]}
-        >
-          {realtime.isConnected ? "En vivo" : "Reconectando"}
-        </Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Acciones de conversación"
           onPress={() => setPeerActions(true)}
-          style={styles.back}
         >
-          <Text style={styles.backText}>⋮</Text>
+          <EllipsisVerticalIcon size={18} />
         </Pressable>
       </View>
       {realtime.connectionError && (
@@ -428,6 +429,13 @@ function DirectChat({
         }
         ListFooterComponent={
           <>
+            <View style={styles.intro}>
+              <Avatar name={name} uri={peer?.avatar_url} size={104} />
+              <Text style={styles.introName}>{name}</Text>
+              <Text style={styles.introText}>
+                Este es el comienzo de tu conversación privada con {name}.
+              </Text>
+            </View>
             {chat.olderError && (
               <Text accessibilityRole="alert" style={styles.error}>
                 {chat.olderError}
@@ -523,41 +531,35 @@ function DirectChat({
         </View>
       )}
       <View
-        style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}
+        style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
       >
-        <View style={styles.inputColumn}>
+        <View style={styles.inputPill}>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
-            multiline
-            maxLength={2000}
-            value={draft}
-            onChangeText={setDraft}
             editable={inputEnabled}
+            maxLength={2000}
+            multiline
+            onChangeText={setDraft}
             placeholder={
               sendingUnavailable
                 ? "No podés enviar mensajes"
-                : `Escribe a ${name}`
+                : `Mensaje para ${name}`
             }
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.textTertiary}
             style={styles.input}
+            value={draft}
           />
-          <Text style={styles.counter}>{draft.length}/2000</Text>
+          {!sendingUnavailable && canSend ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Enviar mensaje"
+              onPress={() => void send()}
+              style={styles.send}
+            >
+              <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+            </Pressable>
+          ) : null}
         </View>
-        {sendingUnavailable ? (
-          <Text accessibilityLabel="Envío deshabilitado" style={styles.lock}>
-            🔒
-          </Text>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Enviar mensaje"
-            disabled={!canSend}
-            onPress={() => void send()}
-            style={[styles.send, !canSend && styles.disabled]}
-          >
-            <Text style={styles.sendText}>➤</Text>
-          </Pressable>
-        )}
       </View>
 
       <Sheet
@@ -677,7 +679,8 @@ function DirectChat({
           </Text>
         </Pressable>
       </Sheet>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -773,7 +776,29 @@ function DirectMessageRow({
 }
 
 const styles = StyleSheet.create({
+  shell: { flex: 1, flexDirection: "row", backgroundColor: colors.panel },
   container: { flex: 1, backgroundColor: colors.background },
+  intro: {
+    alignItems: "center",
+    gap: 8,
+    paddingTop: 28,
+    paddingBottom: 18,
+    paddingHorizontal: 12,
+  },
+  introName: {
+    color: colors.text,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: "600",
+    marginTop: 6,
+  },
+  introText: {
+    color: colors.textTertiary,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+    textAlign: "center",
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -813,7 +838,7 @@ const styles = StyleSheet.create({
   },
   error: { color: "#f08d91", fontSize: 13 },
   link: { color: colors.accent, fontWeight: "700", fontSize: 14 },
-  list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  list: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 16 },
   empty: {
     color: colors.textMuted,
     fontSize: 14,
@@ -839,21 +864,22 @@ const styles = StyleSheet.create({
     marginLeft: spacing.xs,
   },
   bubble: {
-    borderRadius: radius.lg,
+    borderRadius: 16,
     borderBottomLeftRadius: 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    gap: 2,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
+    gap: 4,
     backgroundColor: colors.panelElevated,
   },
   bubbleOwn: {
     backgroundColor: colors.accent,
-    borderBottomLeftRadius: radius.lg,
+    borderBottomLeftRadius: 16,
     borderBottomRightRadius: 4,
   },
   time: { color: colors.textTertiary, fontSize: 9, lineHeight: 12, alignSelf: "flex-end" },
   timeOwn: { color: "rgba(255, 255, 255, 0.7)" },
-  content: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  content: { color: colors.text, fontSize: 13, lineHeight: 19 },
   contentOwn: { color: colors.textStrong },
   deletedRow: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13 },
@@ -874,39 +900,38 @@ const styles = StyleSheet.create({
   myReaction: { borderColor: colors.accent },
   reactionText: { color: colors.text, fontSize: 13 },
   composer: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    backgroundColor: colors.panel,
+  },
+  inputPill: {
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.panelSunken,
-  },
-  inputColumn: { flex: 1 },
-  input: {
+    gap: 10,
     minHeight: 42,
-    maxHeight: 140,
-    borderRadius: radius.lg,
+    borderRadius: radius.full,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 6,
     backgroundColor: colors.panelElevated,
-    color: colors.text,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
   },
-  counter: {
-    color: colors.textMuted,
-    fontSize: 10,
-    textAlign: "right",
-    marginTop: spacing.xs,
+  input: {
+    flex: 1,
+    maxHeight: 120,
+    color: colors.text,
+    fontSize: 13,
+    lineHeight: 19,
+    paddingTop: 6,
+    paddingBottom: 6,
   },
   send: {
-    width: 42,
-    height: 42,
+    width: 30,
+    height: 30,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.full,
+    borderRadius: 15,
     backgroundColor: colors.accent,
-    marginBottom: 14,
+    marginBottom: 1,
   },
   disabled: { backgroundColor: colors.borderStrong },
   sendText: { color: "#fff", fontSize: 18 },
