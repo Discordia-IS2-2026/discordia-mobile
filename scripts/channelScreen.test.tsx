@@ -59,11 +59,18 @@ vi.mock('react-native', async () => {
       children,
       onPress,
       disabled,
+      accessibilityLabel,
     }: {
       children?: React.ReactNode;
       onPress?: () => void;
       disabled?: boolean;
-    }) => h('button', { type: 'button', onClick: onPress, disabled }, children),
+      accessibilityLabel?: string;
+    }) =>
+      h(
+        'button',
+        { type: 'button', onClick: onPress, disabled, 'aria-label': accessibilityLabel },
+        children,
+      ),
     TextInput: ({
       value,
       placeholder,
@@ -211,7 +218,7 @@ describe('ChannelScreen con el core compartido', () => {
     fireEvent.change(input, { target: { value: '@bru' } });
     fireEvent.click(await screen.findByRole('button', { name: '@Bruno' }));
     expect(input).toHaveValue('@Bruno ');
-    fireEvent.click(screen.getByRole('button', { name: '➤' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
     await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`));
   });
 

@@ -25,6 +25,7 @@ import { formatMentionCount, mentionCountLabel } from '../src/mentionCount';
 import { NavigationProvider } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
+import { ServersProvider } from '../src/servers';
 import { ServerScreen } from '../src/screens/ServerScreen';
 
 vi.mock('react-native', () => import('./nativeTestHost'));
@@ -140,7 +141,9 @@ function unreadValue(overrides: Partial<UnreadContextValue> = {}): UnreadContext
 const providers = (children: ReactNode, unread?: UnreadContextValue) => (
   <AuthContext.Provider value={auth}>
     <NavigationProvider>
-      {unread ? <UnreadContext.Provider value={unread}>{children}</UnreadContext.Provider> : children}
+      <ServersProvider>
+        {unread ? <UnreadContext.Provider value={unread}>{children}</UnreadContext.Provider> : children}
+      </ServersProvider>
     </NavigationProvider>
   </AuthContext.Provider>
 );

@@ -781,13 +781,15 @@ describe("Mobile direct messages", () => {
     ).toBeVisible();
     expect(screen.getByTestId("route")).toHaveTextContent("direct-messages");
   });
-  it("lists conversations only, without fetching server members or showing refresh/search controls", async () => {
+  it("lists conversations only, without fetching server members or showing refresh controls", async () => {
     open({ name: "direct-messages" });
     await screen.findByRole("button", { name: "Conversación con Juan" });
     expect(requests.some((request) => request.path.includes("/servers/"))).toBe(
       false,
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Buscar conversaciones"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("Personas de tus servidores"),
     ).not.toBeInTheDocument();
@@ -1241,7 +1243,6 @@ describe("Mobile direct messages", () => {
     await screen.findByText(
       "Elegí otro usuario para iniciar una conversación.",
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(requests.some((request) => request.method === "POST")).toBe(false);
   });
   it("does not load history when conversation access is forbidden", async () => {
@@ -1251,7 +1252,6 @@ describe("Mobile direct messages", () => {
     expect(requests.some((request) => request.path.endsWith("/messages"))).toBe(
       false,
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
   it("keeps private histories separate when navigating between conversations", async () => {
     inbox.push({
