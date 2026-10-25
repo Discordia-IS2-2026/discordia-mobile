@@ -6,6 +6,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -188,6 +189,7 @@ function MessageRow({
         <View style={styles.messageHeader}>
           {'authorId' in message && (
             <Text
+              numberOfLines={1}
               style={[
                 styles.author,
                 { color: isOwn ? colors.accentSoft : avatarColor(authorName || '?') },
@@ -496,7 +498,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
     <View style={styles.shell}>
       <ServerRail activeServerId={server.id} />
       <KeyboardAvoidingView
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
         style={styles.container}
       >
@@ -936,11 +938,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   author: {
+    flexShrink: 1,
     fontWeight: '600',
     fontSize: 14,
     lineHeight: 20,
   },
   timestamp: {
+    flexShrink: 0,
     color: colors.textTertiary,
     fontSize: 11,
     lineHeight: 14,
