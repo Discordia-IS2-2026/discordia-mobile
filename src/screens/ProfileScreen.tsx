@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -111,7 +110,9 @@ export function ProfileScreen() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // En Android con edge-to-edge adjustResize no redimensiona la ventana;
+      // el padding permite subir los campos por encima del teclado.
+      behavior="padding"
       style={styles.container}
     >
       <ScrollView
@@ -292,7 +293,8 @@ const styles = StyleSheet.create({
   editButton: {
     position: 'absolute',
     right: 24,
-    top: 166,
+    // Centrado sobre el borde del banner (el gradiente termina en y=200).
+    top: 183,
     height: 34,
     paddingHorizontal: 16,
     borderRadius: radius.full,

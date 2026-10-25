@@ -7,7 +7,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -674,7 +673,9 @@ function AuthorizedChannelScreen({
     <View style={styles.shell}>
       <ServerRail activeServerId={server.id} />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
+        // así que el padding es lo que sube el composer por encima del teclado.
+        behavior="padding"
         keyboardVerticalOffset={0}
         style={styles.container}
       >

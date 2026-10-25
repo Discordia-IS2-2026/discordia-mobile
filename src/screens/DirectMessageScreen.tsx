@@ -6,7 +6,6 @@ import {
   BackHandler,
   FlatList,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -337,7 +336,9 @@ function DirectChat({
       <ServerRail />
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
+        // así que el padding es lo que sube el composer por encima del teclado.
+        behavior="padding"
       >
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Pressable
