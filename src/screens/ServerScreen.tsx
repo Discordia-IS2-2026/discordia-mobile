@@ -22,6 +22,7 @@ import {
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
+  useServerMembers,
   useUnread,
 } from "@discordia/core";
 import type {
@@ -35,6 +36,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
+import { ServerRail } from "../components/ServerRail";
+import {
+  BellIcon,
+  ChevronDownIcon,
+  HashIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  UsersIcon,
+  VolumeIcon,
+} from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -742,6 +754,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [server.id, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { members } = useServerMembers(server.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
 
   const confirmLeave = () => {
@@ -773,67 +786,73 @@ export function ServerScreen({ server }: ServerScreenProps) {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "home" })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <View style={styles.headerText}>
-          <Text numberOfLines={1} style={styles.headerTitle}>
-            {server.name}
-          </Text>
-          <Text style={styles.headerSubtitle}>
-            {channels.length} {channels.length === 1 ? "canal" : "canales"}
-          </Text>
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <View style={styles.container}>
+        <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+          <View style={styles.titleBlock}>
+            <Text numberOfLines={1} style={styles.title}>
+              {server.name}
+            </Text>
+            <Text style={styles.subtitle}>
+              {members.length} {members.length === 1 ? "miembro" : "miembros"}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityLabel="Ajustes del servidor"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ShieldIcon size={16} strokeWidth={1.2} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Menú del servidor"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ChevronDownIcon size={14} />
+          </Pressable>
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityLabel="Notificaciones"
+            disabled={order.editing}
+            onPress={() => go({ name: "notifications" })}
+          >
+            <BellIcon size={18} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Miembros"
+            disabled={order.editing}
+            onPress={() => go({ name: "members", server })}
+          >
+            <UsersIcon size={18} />
+          </Pressable>
         </View>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "members", server })}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Miembros</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsInviteOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Invitar</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsSettingsOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Ajustes</Text>
-        </Pressable>
-      </View>
 
-      {!order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buscar mensajes en este servidor"
-          onPress={() => go({ name: "message-search", server })}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Buscar mensajes</Text>
-        </Pressable>
-      )}
+        {!order.editing && (
+          <View style={styles.searchRow}>
+            <Pressable
+              accessibilityLabel="Buscar mensajes en este servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "message-search", server })}
+              style={styles.searchField}
+            >
+              <SearchIcon color={colors.textTertiary} size={16} />
+              <Text style={styles.searchText}>Buscar</Text>
+            </Pressable>
+          </View>
+        )}
 
-      {order.canManage && !order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={isLoading || Boolean(error)}
-          onPress={order.start}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Editar orden</Text>
-        </Pressable>
-      )}
+        {order.canManage && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={isLoading || Boolean(error)}
+            onPress={order.start}
+            style={styles.editOrderLink}
+          >
+            <Text style={styles.editOrderText}>Editar orden de canales</Text>
+          </Pressable>
+        )}
 
       {order.editing && (
         <View style={styles.editBar}>
@@ -947,6 +966,29 @@ export function ServerScreen({ server }: ServerScreenProps) {
                 if (item.kind === "channel") setOptionsChannel(item.channel);
               }
             : undefined
+        }
+        leading={(item) =>
+          item.kind === "channel" && item.channel.type === "VOICE" ? (
+            <VolumeIcon size={16} />
+          ) : (
+            <HashIcon size={16} strokeWidth={1.4} />
+          )
+        }
+        headingAction={(item) =>
+          order.canManage ? (
+            <Pressable
+              accessibilityLabel={`Crear canal en ${item.name}`}
+              onPress={() =>
+                setChannelType(
+                  item.kind === "category" && /voz|voice/i.test(item.name)
+                    ? "VOICE"
+                    : "TEXT",
+                )
+              }
+            >
+              <PlusIcon size={14} strokeWidth={1.3} />
+            </Pressable>
+          ) : null
         }
         onItemPress={(item) => {
           if (order.editing || item.kind !== "channel") return;
@@ -1066,6 +1108,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
           server={server}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -1082,9 +1125,68 @@ const styles = StyleSheet.create({
   editError: { color: "#f08d91", fontSize: 13 },
   saveOrderButton: { backgroundColor: colors.accent },
   saveOrderText: { color: colors.text, fontWeight: "700", fontSize: 13 },
+  shell: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
+  },
+  topbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.panelSunken,
+  },
+  titleBlock: {
+    flexShrink: 1,
+    marginRight: 2,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  subtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  spacer: {
+    flex: 1,
+  },
+  searchRow: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  searchField: {
+    height: 35,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: colors.panelElevated,
+  },
+  searchText: {
+    color: colors.textTertiary,
+    fontSize: 13,
+  },
+  editOrderLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingVertical: 4,
+  },
+  editOrderText: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    fontWeight: "500",
   },
   header: {
     flexDirection: "row",
