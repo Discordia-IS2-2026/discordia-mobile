@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "312477469187",
+    "project_id": "discordia-bb2d6",
+    "storage_bucket": "discordia-bb2d6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:312477469187:android:f6e4e70278a200a16d9c36",
+        "android_client_info": {
+          "package_name": "com.discordia.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXuRiK1Al1La3oq8RV9yMvHPbAhXptSaI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

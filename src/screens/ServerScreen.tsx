@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AppState,
@@ -11,7 +11,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from "react-native";
 
 import {
   clearServerPermissionsCache,
@@ -19,23 +19,36 @@ import {
   invitesApi,
   serversApi,
   useAuth,
+  useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
   useUnread,
-} from '@discordia/core';
-import type { Category, Channel, DefaultPermissions, ServerSummary } from '@discordia/core';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+} from "@discordia/core";
+import type {
+  Category,
+  Channel,
+  DefaultPermissions,
+  ServerSummary,
+} from "@discordia/core";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useNav } from '../navigation';
-import { colors, radius, spacing } from '../theme';
-import { DragOrderList } from '../components/DragOrderList';
-import { VoiceChannelsPanel } from '../components/voice/VoiceChannelsPanel';
-import { MentionBadge } from '../components/MentionBadge';
-import { mentionCountLabel } from '../mentionCount';
-import { accessibleOrderDestination, canReorder, orderBlockEnd, reorderRows } from '../reordering';
-import { useServerOrder } from '../useServerOrder';
-import { useVoice } from '../voice/useVoice';
-import { decorateVoiceRows } from '../voice/voiceLogic';
+import { useNav } from "../navigation";
+import { colors, radius, spacing } from "../theme";
+import { DragOrderList } from "../components/DragOrderList";
+import { ActionSheet } from "../components/ActionSheet";
+import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
+import { MentionBadge } from "../components/MentionBadge";
+import { mentionCountLabel } from "../mentionCount";
+import {
+  accessibleOrderDestination,
+  canReorder,
+  orderBlockEnd,
+  reorderRows,
+} from "../reordering";
+import { useServerOrder } from "../useServerOrder";
+import { useVisibleChannels } from "../useVisibleChannels";
+import { useVoice } from "../voice/useVoice";
+import { decorateVoiceRows } from "../voice/voiceLogic";
 
 interface ServerScreenProps {
   server: ServerSummary;
@@ -47,6 +60,7 @@ function SettingsModal({
   onClose,
   onDelete,
   onLeave,
+  onOpenRoles,
   onOpenTransfers,
 }: {
   server: ServerSummary;
@@ -54,9 +68,12 @@ function SettingsModal({
   onClose: () => void;
   onDelete: () => void;
   onLeave: () => void;
+  onOpenRoles: () => void;
   onOpenTransfers: () => void;
 }) {
-  const [permissions, setPermissions] = useState<DefaultPermissions | null>(null);
+  const [permissions, setPermissions] = useState<DefaultPermissions | null>(
+    null,
+  );
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
 
@@ -70,7 +87,10 @@ function SettingsModal({
       .catch((caught: unknown) => {
         if (!cancelled) {
           setPermissionsError(
-            getUserErrorMessage(caught, 'No pudimos cargar los permisos del servidor.'),
+            getUserErrorMessage(
+              caught,
+              "No pudimos cargar los permisos del servidor.",
+            ),
           );
         }
       });
@@ -79,28 +99,36 @@ function SettingsModal({
     };
   }, [server.id]);
 
-  const mentionRolesAllowed = permissions?.permissions.includes('MENTION_ROLES') ?? false;
+  const mentionRolesAllowed =
+    permissions?.permissions.includes("MENTION_ROLES") ?? false;
   const mentionEveryoneAllowed =
-    permissions?.permissions.includes('MENTION_EVERYONE') ?? false;
+    permissions?.permissions.includes("MENTION_EVERYONE") ?? false;
 
   async function setDefaultPermission(permission: string, allowed: boolean) {
     if (!permissions || isSavingPermissions) return;
     const previous = permissions;
     const nextPermissions = allowed
-      ? [...previous.permissions.filter((item) => item !== permission), permission]
+      ? [
+          ...previous.permissions.filter((item) => item !== permission),
+          permission,
+        ]
       : previous.permissions.filter((item) => item !== permission);
 
     setPermissions({ ...previous, permissions: nextPermissions });
     setIsSavingPermissions(true);
     setPermissionsError(null);
     try {
-      setPermissions(await serversApi.updateDefaultPermissions(server.id, nextPermissions));
+      setPermissions(
+        await serversApi.updateDefaultPermissions(server.id, nextPermissions),
+      );
       // El autocompletado de canales usa la caché de `useServerPermissions`;
       // invalidarla para que tome el cambio sin reiniciar la app.
       clearServerPermissionsCache();
     } catch (caught) {
       setPermissions(previous);
-      setPermissionsError(getUserErrorMessage(caught, 'No pudimos guardar el cambio.'));
+      setPermissionsError(
+        getUserErrorMessage(caught, "No pudimos guardar el cambio."),
+      );
     } finally {
       setIsSavingPermissions(false);
     }
@@ -115,24 +143,36 @@ function SettingsModal({
 
           <Text style={styles.sectionTitle}>Menciones a roles</Text>
           <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione un rol con @rol y notifique a sus integrantes. Si
-            lo desactivás, solo podrán hacerlo quienes tengan el permiso por alguno de sus roles.
+            Permite que cualquier miembro mencione un rol con @rol y notifique a
+            sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
+            tengan el permiso por alguno de sus roles.
           </Text>
           {permissions ? (
             <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>Permitir que los miembros mencionen roles</Text>
+              <Text style={styles.switchLabel}>
+                Permitir que los miembros mencionen roles
+              </Text>
               <Switch
                 accessibilityLabel="Permitir que los miembros mencionen roles"
                 disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) => void setDefaultPermission('MENTION_ROLES', value)}
-                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                onValueChange={(value) =>
+                  void setDefaultPermission("MENTION_ROLES", value)
+                }
+                trackColor={{
+                  false: colors.borderStrong,
+                  true: "rgba(98, 102, 232, 0.6)",
+                }}
                 value={mentionRolesAllowed}
               />
             </View>
           ) : (
-            !permissionsError && <Text style={styles.sectionHint}>Cargando permisos...</Text>
+            !permissionsError && (
+              <Text style={styles.sectionHint}>Cargando permisos...</Text>
+            )
           )}
-          {isSavingPermissions && <Text style={styles.sectionHint}>Guardando...</Text>}
+          {isSavingPermissions && (
+            <Text style={styles.sectionHint}>Guardando...</Text>
+          )}
           {permissionsError && (
             <Text accessibilityRole="alert" style={styles.settingsError}>
               {permissionsError}
@@ -146,9 +186,10 @@ function SettingsModal({
 
           <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
           <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione a todo el servidor con @everyone. Está apagado
-            por defecto: solo el dueño, los administradores y quienes lo tengan por un rol pueden
-            usarlo hasta que lo actives.
+            Permite que cualquier miembro mencione a todo el servidor con
+            @everyone. Está apagado por defecto: solo el dueño, los
+            administradores y quienes lo tengan por un rol pueden usarlo hasta
+            que lo actives.
           </Text>
           {permissions && (
             <View style={styles.switchRow}>
@@ -158,20 +199,43 @@ function SettingsModal({
               <Switch
                 accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
                 disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) => void setDefaultPermission('MENTION_EVERYONE', value)}
-                trackColor={{ false: colors.borderStrong, true: 'rgba(98, 102, 232, 0.6)' }}
+                onValueChange={(value) =>
+                  void setDefaultPermission("MENTION_EVERYONE", value)
+                }
+                trackColor={{
+                  false: colors.borderStrong,
+                  true: "rgba(98, 102, 232, 0.6)",
+                }}
                 value={mentionEveryoneAllowed}
               />
             </View>
           )}
 
-          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
-          <Text style={styles.sectionHint}>Revisa las solicitudes pendientes enviadas o recibidas.</Text>
-          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>Ver transferencias pendientes</Text>
+          <Text style={styles.sectionTitle}>Roles del servidor</Text>
+          <Text style={styles.sectionHint}>
+            Consulta la jerarquía de roles y administra sus permisos generales.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenRoles}
+            style={styles.secondaryButton}
+          >
+            <Text style={styles.secondaryButtonText}>Roles</Text>
           </Pressable>
 
-          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>Zona de riesgo</Text>
+          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+          <Text style={styles.sectionHint}>
+            Revisa las solicitudes pendientes enviadas o recibidas.
+          </Text>
+          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>
+              Ver transferencias pendientes
+            </Text>
+          </Pressable>
+
+          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
+            Zona de riesgo
+          </Text>
           {isOwner ? (
             <Pressable onPress={onDelete} style={styles.dangerButton}>
               <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
@@ -200,13 +264,13 @@ function DeleteServerModal({
   onClose: () => void;
   onDeleted: () => void;
 }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleDelete() {
     if (name.trim() !== server.name) {
-      setError('El nombre no coincide.');
+      setError("El nombre no coincide.");
       return;
     }
     if (isSubmitting) return;
@@ -216,7 +280,7 @@ function DeleteServerModal({
       await serversApi.delete(server.id, server.name);
       onDeleted();
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No se pudo eliminar el servidor.'));
+      setError(getUserErrorMessage(caught, "No se pudo eliminar el servidor."));
     } finally {
       setIsSubmitting(false);
     }
@@ -228,8 +292,9 @@ function DeleteServerModal({
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>Eliminar servidor</Text>
           <Text style={styles.modalHint}>
-            Esto lo borra definitivamente, con todos sus canales. Escribi{' '}
-            <Text style={styles.inlineStrong}>{server.name}</Text> para confirmar.
+            Esto lo borra definitivamente, con todos sus canales. Escribi{" "}
+            <Text style={styles.inlineStrong}>{server.name}</Text> para
+            confirmar.
           </Text>
           <TextInput
             autoCapitalize="none"
@@ -252,9 +317,14 @@ function DeleteServerModal({
             <Pressable
               disabled={isSubmitting}
               onPress={handleDelete}
-              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.deleteButtonText}>{isSubmitting ? 'Eliminando...' : 'Eliminar'}</Text>
+              <Text style={styles.deleteButtonText}>
+                {isSubmitting ? "Eliminando..." : "Eliminar"}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -263,7 +333,13 @@ function DeleteServerModal({
   );
 }
 
-function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () => void }) {
+function InviteModal({
+  server,
+  onClose,
+}: {
+  server: ServerSummary;
+  onClose: () => void;
+}) {
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -275,7 +351,7 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
       const invite = await invitesApi.create(server.id);
       setCode(invite.code);
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos generar el código.'));
+      setError(getUserErrorMessage(caught, "No pudimos generar el código."));
     } finally {
       setIsLoading(false);
     }
@@ -287,7 +363,9 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
 
   const shareCode = async () => {
     if (!code) return;
-    await Share.share({ message: `Únete a "${server.name}" en Discordia con el código: ${code}` });
+    await Share.share({
+      message: `Únete a "${server.name}" en Discordia con el código: ${code}`,
+    });
   };
 
   return (
@@ -309,7 +387,8 @@ function InviteModal({ server, onClose }: { server: ServerSummary; onClose: () =
           ) : (
             <>
               <Text style={styles.modalHint}>
-                Compartí este código; quien lo ingrese en "Unirse con código" entra al servidor.
+                Compartí este código; quien lo ingrese en "Unirse con código"
+                entra al servidor.
               </Text>
               <View style={styles.codeBox}>
                 <Text selectable style={styles.codeText}>
@@ -343,11 +422,11 @@ function CreateChannelModal({
 }: {
   server: ServerSummary;
   categories: Category[];
-  type: 'TEXT' | 'VOICE';
+  type: "TEXT" | "VOICE";
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -365,7 +444,7 @@ function CreateChannelModal({
       onCreated();
       onClose();
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos crear el canal.'));
+      setError(getUserErrorMessage(caught, "No pudimos crear el canal."));
     } finally {
       setIsSubmitting(false);
     }
@@ -376,7 +455,7 @@ function CreateChannelModal({
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>
-            Crear canal de {type === 'VOICE' ? 'voz' : 'texto'}
+            Crear canal de {type === "VOICE" ? "voz" : "texto"}
           </Text>
           <Text style={styles.label}>Nombre del canal</Text>
           <TextInput
@@ -384,7 +463,7 @@ function CreateChannelModal({
             maxLength={40}
             onChangeText={setName}
             onSubmitEditing={handleCreate}
-            placeholder={type === 'VOICE' ? 'Sala de charla' : 'general'}
+            placeholder={type === "VOICE" ? "Sala de charla" : "general"}
             placeholderTextColor={colors.textMuted}
             style={styles.input}
             value={name}
@@ -395,9 +474,17 @@ function CreateChannelModal({
               <View style={styles.chips}>
                 <Pressable
                   onPress={() => setCategoryId(null)}
-                  style={[styles.chip, categoryId === null && styles.chipSelected]}
+                  style={[
+                    styles.chip,
+                    categoryId === null && styles.chipSelected,
+                  ]}
                 >
-                  <Text style={[styles.chipText, categoryId === null && styles.chipTextSelected]}>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      categoryId === null && styles.chipTextSelected,
+                    ]}
+                  >
                     Sin categoría
                   </Text>
                 </Pressable>
@@ -405,10 +492,16 @@ function CreateChannelModal({
                   <Pressable
                     key={category.id}
                     onPress={() => setCategoryId(category.id)}
-                    style={[styles.chip, categoryId === category.id && styles.chipSelected]}
+                    style={[
+                      styles.chip,
+                      categoryId === category.id && styles.chipSelected,
+                    ]}
                   >
                     <Text
-                      style={[styles.chipText, categoryId === category.id && styles.chipTextSelected]}
+                      style={[
+                        styles.chipText,
+                        categoryId === category.id && styles.chipTextSelected,
+                      ]}
                     >
                       {category.name}
                     </Text>
@@ -429,9 +522,14 @@ function CreateChannelModal({
             <Pressable
               disabled={isSubmitting || !name.trim()}
               onPress={handleCreate}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
+              <Text style={styles.primaryButtonText}>
+                {isSubmitting ? "Creando..." : "Crear"}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -449,7 +547,7 @@ function CreateCategoryModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -462,7 +560,7 @@ function CreateCategoryModal({
       onCreated();
       onClose();
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos crear la categoría.'));
+      setError(getUserErrorMessage(caught, "No pudimos crear la categoría."));
     } finally {
       setIsSubmitting(false);
     }
@@ -496,9 +594,14 @@ function CreateCategoryModal({
             <Pressable
               disabled={isSubmitting || !name.trim()}
               onPress={handleCreate}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
             >
-              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
+              <Text style={styles.primaryButtonText}>
+                {isSubmitting ? "Creando..." : "Crear"}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -511,137 +614,192 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const [channels, setChannels] = useState<Channel[]>([]);
+  const access = useVisibleChannels(server.id);
+  const channels = access.channels;
+  const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
+  useEffect(() => setOptionsChannel(null), [server.id]);
+  const permissionContext = useServerPermissions(server.id);
+  const canManageChannelPermissions =
+    permissionContext.permissions?.canManage === true &&
+    !permissionContext.isLoading &&
+    !permissionContext.error;
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const [channelType, setChannelType] = useState<'TEXT' | 'VOICE' | null>(null);
+  const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [ownerId, setOwnerId] = useState(server.ownerId);
   const voice = useVoice();
 
   // Presencia de los canales de voz de ESTE servidor (SCRUM-24): snapshot + deltas por socket.
-  const voiceChannels = useMemo(() => channels.filter((channel) => channel.type === 'VOICE'), [channels]);
-  const voiceChannelIds = useMemo(() => voiceChannels.map((channel) => channel.id), [voiceChannels]);
+  const voiceChannels = useMemo(
+    () => channels.filter((channel) => channel.type === "VOICE"),
+    [channels],
+  );
+  const voiceChannelIds = useMemo(
+    () => voiceChannels.map((channel) => channel.id),
+    [voiceChannels],
+  );
   const { presence: voicePresence } = useVoicePresence(voiceChannelIds);
 
-  const reloadChannels = useCallback(async () => {
+  const categoryRequest = useRef(0);
+  const categoryScope = `${user?.id ?? ""}:${server.id}`;
+  const currentCategoryScope = useRef(categoryScope);
+  currentCategoryScope.current = categoryScope;
+  const reloadCategories = useCallback(async () => {
+    const generation = ++categoryRequest.current;
     setIsLoading(true);
     setError(null);
     try {
-      const [loadedChannels, loadedCategories] = await Promise.all([
-        serversApi.listChannels(server.id),
+      const [loadedCategories, servers] = await Promise.all([
         serversApi.listCategories(server.id),
+        serversApi.list(),
       ]);
-      setChannels(loadedChannels);
+      if (
+        generation !== categoryRequest.current ||
+        currentCategoryScope.current !== categoryScope
+      )
+        return;
       setCategories(loadedCategories);
+      setOwnerId(servers.find((item) => item.id === server.id)?.ownerId ?? "");
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos cargar los canales.'));
+      if (
+        generation !== categoryRequest.current ||
+        currentCategoryScope.current !== categoryScope
+      )
+        return;
+      setError(getUserErrorMessage(caught, "No pudimos cargar los canales."));
     } finally {
-      setIsLoading(false);
+      if (
+        generation === categoryRequest.current &&
+        currentCategoryScope.current === categoryScope
+      )
+        setIsLoading(false);
     }
-  }, [server.id]);
+  }, [server.id, categoryScope]);
+  const reloadChannels = useCallback(async () => {
+    await Promise.all([access.refresh(true), reloadCategories()]);
+  }, [access.refresh, reloadCategories]);
 
-  const order = useServerOrder({ server: { ...server, ownerId }, channels, categories,
-    onReload: reloadChannels, onSaved: (snapshot) => {
-      setChannels(snapshot.channels);
+  const order = useServerOrder({
+    server: { ...server, ownerId },
+    channels,
+    categories,
+    onReload: reloadChannels,
+    onSaved: (snapshot) => {
       setCategories(snapshot.categories);
+      void access.refresh(true);
     },
   });
 
   useEffect(() => {
     if (!order.editing) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!order.saving && !order.dragging) order.cancel();
-      return true;
-    });
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (!order.saving && !order.dragging) order.cancel();
+        return true;
+      },
+    );
     return () => subscription.remove();
   }, [order.editing, order.saving, order.dragging, order.cancel]);
 
   useEffect(() => {
-    void reloadChannels();
-  }, [reloadChannels]);
+    setCategories([]);
+    void reloadCategories();
+    return () => {
+      categoryRequest.current++;
+    };
+  }, [reloadCategories]);
 
   const orderRefresh = useRef<() => void>(() => {});
-  useServerOrderRealtime(server.id, () => orderRefresh.current(), !order.editing);
+  useServerOrderRealtime(
+    server.id,
+    () => orderRefresh.current(),
+    !order.editing,
+  );
 
   // Refresh on RabbitMQ notifications and foreground, preserving the draft.
   useEffect(() => {
     if (order.editing) return;
-    const controller = new AbortController();
-    let refreshing = false;
-    let pending = false;
-    const refresh = async () => {
-      if (controller.signal.aborted || AppState.currentState !== 'active') return;
-      if (refreshing) { pending = true; return; }
-      pending = false;
-      refreshing = true;
-      try {
-        const [loadedChannels, loadedCategories, servers] = await Promise.all([
-          serversApi.listChannels(server.id, controller.signal),
-          serversApi.listCategories(server.id, controller.signal),
-          serversApi.list(controller.signal),
-        ]);
-        if (controller.signal.aborted) return;
-        setChannels(loadedChannels);
-        setCategories(loadedCategories);
-        setOwnerId(servers.find((item) => item.id === server.id)?.ownerId ?? '');
-        setError(null);
-      } catch {
-        // Keep the last loaded list on transient background refresh failures.
-      } finally {
-        refreshing = false;
-        if (pending) void refresh();
-      }
+    orderRefresh.current = () => {
+      void reloadChannels();
     };
-
-    orderRefresh.current = refresh;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refresh();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void reloadCategories();
     });
-    return () => { controller.abort(); orderRefresh.current = () => {}; subscription.remove(); };
-  }, [server.id, order.editing]);
+    return () => {
+      orderRefresh.current = () => {};
+      subscription.remove();
+    };
+  }, [reloadChannels, reloadCategories, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
 
   const confirmLeave = () => {
-    Alert.alert('Abandonar servidor', `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Abandonar',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await serversApi.leave(server.id);
-            go({ name: 'home' });
-          } catch (caught) {
-            Alert.alert('Error', getUserErrorMessage(caught, 'No se pudo abandonar el servidor.'));
-          }
+    Alert.alert(
+      "Abandonar servidor",
+      `¿Abandonar "${server.name}"? Perdes el acceso a sus canales.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Abandonar",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await serversApi.leave(server.id);
+              go({ name: "home" });
+            } catch (caught) {
+              Alert.alert(
+                "Error",
+                getUserErrorMessage(
+                  caught,
+                  "No se pudo abandonar el servidor.",
+                ),
+              );
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable disabled={order.editing} onPress={() => go({ name: 'home' })} style={styles.backButton}>
+        <Pressable
+          disabled={order.editing}
+          onPress={() => go({ name: "home" })}
+          style={styles.backButton}
+        >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text numberOfLines={1} style={styles.headerTitle}>
           {server.name}
         </Text>
-        <Pressable disabled={order.editing} onPress={() => go({ name: 'members', server })} style={styles.headerAction}>
+        <Pressable
+          disabled={order.editing}
+          onPress={() => go({ name: "members", server })}
+          style={styles.headerAction}
+        >
           <Text style={styles.headerActionText}>Miembros</Text>
         </Pressable>
-        <Pressable disabled={order.editing} onPress={() => setIsInviteOpen(true)} style={styles.headerAction}>
+        <Pressable
+          disabled={order.editing}
+          onPress={() => setIsInviteOpen(true)}
+          style={styles.headerAction}
+        >
           <Text style={styles.headerActionText}>Invitar</Text>
         </Pressable>
-        <Pressable disabled={order.editing} onPress={() => setIsSettingsOpen(true)} style={styles.headerAction}>
+        <Pressable
+          disabled={order.editing}
+          onPress={() => setIsSettingsOpen(true)}
+          style={styles.headerAction}
+        >
           <Text style={styles.headerActionText}>Ajustes</Text>
         </Pressable>
       </View>
@@ -650,7 +808,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Buscar mensajes en este servidor"
-          onPress={() => go({ name: 'message-search', server })}
+          onPress={() => go({ name: "message-search", server })}
           style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
         >
           <Text style={styles.actionText}>Buscar mensajes</Text>
@@ -658,83 +816,196 @@ export function ServerScreen({ server }: ServerScreenProps) {
       )}
 
       {order.canManage && !order.editing && (
-        <Pressable accessibilityRole="button" disabled={isLoading || Boolean(error)}
-          onPress={order.start} style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}>
+        <Pressable
+          accessibilityRole="button"
+          disabled={isLoading || Boolean(error)}
+          onPress={order.start}
+          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
+        >
           <Text style={styles.actionText}>Editar orden</Text>
         </Pressable>
       )}
 
       {order.editing && (
         <View style={styles.editBar}>
-          <Text style={styles.editHint}>Arrastra desde ☰. Podes mover canales entre categorias y categorias completas.</Text>
+          <Text style={styles.editHint}>
+            Arrastra desde ☰. Podes mover canales entre categorias y categorias
+            completas.
+          </Text>
           <View style={styles.editActions}>
-            <Pressable accessibilityRole="button" disabled={order.saving || order.dragging} onPress={order.cancel} style={styles.actionButton}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={order.saving || order.dragging}
+              onPress={order.cancel}
+              style={styles.actionButton}
+            >
               <Text style={styles.actionText}>Cancelar</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" disabled={!order.canManage || !order.changed || order.saving || order.dragging}
-              onPress={order.save} style={[styles.actionButton, styles.saveOrderButton,
-                (!order.canManage || !order.changed || order.saving || order.dragging) && { opacity: 0.45 }]}>
-              <Text style={styles.saveOrderText}>{order.saving ? 'Guardando...' : 'Guardar orden'}</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={
+                !order.canManage ||
+                !order.changed ||
+                order.saving ||
+                order.dragging
+              }
+              onPress={order.save}
+              style={[
+                styles.actionButton,
+                styles.saveOrderButton,
+                (!order.canManage ||
+                  !order.changed ||
+                  order.saving ||
+                  order.dragging) && { opacity: 0.45 },
+              ]}
+            >
+              <Text style={styles.saveOrderText}>
+                {order.saving ? "Guardando..." : "Guardar orden"}
+              </Text>
             </Pressable>
           </View>
-          {order.error && <Text accessibilityRole="alert" style={styles.editError}>{order.error}</Text>}
+          {order.error && (
+            <Text accessibilityRole="alert" style={styles.editError}>
+              {order.error}
+            </Text>
+          )}
         </View>
       )}
 
       {isOwner && !order.editing && (
         <View style={styles.actions}>
-          <Pressable onPress={() => setChannelType('TEXT')} style={styles.actionButton}>
+          <Pressable
+            onPress={() => setChannelType("TEXT")}
+            style={styles.actionButton}
+          >
             <Text style={styles.actionText}>+ Canal texto</Text>
           </Pressable>
-          <Pressable onPress={() => setChannelType('VOICE')} style={styles.actionButton}>
+          <Pressable
+            onPress={() => setChannelType("VOICE")}
+            style={styles.actionButton}
+          >
             <Text style={styles.actionText}>+ Canal voz</Text>
           </Pressable>
-          <Pressable onPress={() => setIsCategoryOpen(true)} style={styles.actionButton}>
+          <Pressable
+            onPress={() => setIsCategoryOpen(true)}
+            style={styles.actionButton}
+          >
             <Text style={styles.actionText}>+ Categoría</Text>
           </Pressable>
         </View>
       )}
 
-      {error && !order.editing && (
+      {(error || access.error) && !order.editing && (
         <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.errorText}>{access.error ?? error}</Text>
           <Pressable onPress={reloadChannels}>
             <Text style={styles.retry}>Reintentar</Text>
           </Pressable>
         </View>
       )}
 
-      {channels.length === 0 && categories.length === 0 && !order.editing && (
-        <Text style={styles.empty}>{isLoading ? 'Cargando canales...' : 'Este servidor no tiene canales todavia.'}</Text>
+      {channels.length === 0 && !error && !access.error && !order.editing && (
+        <Text style={styles.empty}>
+          {isLoading || access.refreshing
+            ? "Cargando canales..."
+            : "No hay canales visibles en este servidor."}
+        </Text>
       )}
-      {!order.editing && <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />}
-      <DragOrderList items={order.editing ? order.items : decorateVoiceRows(order.items, voicePresence)} editable={order.editing && order.canManage} disabled={order.saving}
-        reorder={reorderRows} blockEnd={orderBlockEnd} accessibleDestination={accessibleOrderDestination}
-        onChange={order.change} onDragging={order.setDragging}
+      {!order.editing && (
+        <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />
+      )}
+      {!order.editing && canManageChannelPermissions && (
+        <Text style={styles.sectionHint}>
+          Mantené presionado un canal para editar sus permisos.
+        </Text>
+      )}
+      <DragOrderList
+        items={
+          order.editing
+            ? order.items
+            : decorateVoiceRows(order.items, voicePresence)
+        }
+        editable={order.editing && order.canManage}
+        disabled={order.saving}
+        reorder={reorderRows}
+        blockEnd={orderBlockEnd}
+        accessibleDestination={accessibleOrderDestination}
+        onChange={order.change}
+        onDragging={order.setDragging}
+        onItemLongPress={
+          canManageChannelPermissions && !order.editing
+            ? (item) => {
+                if (item.kind === "channel") setOptionsChannel(item.channel);
+              }
+            : undefined
+        }
         onItemPress={(item) => {
-          if (order.editing || item.kind !== 'channel') return;
+          if (order.editing || item.kind !== "channel") return;
+          if (!channels.some((channel) => channel.id === item.channel.id))
+            return;
           // Canal de voz: tocar = unirse a la llamada (SCRUM-21). El texto abre el chat.
-          if (item.channel.type === 'VOICE') {
-            if (voice.status !== 'connecting') {
-              void voice.join({ id: item.channel.id, name: item.channel.name, serverId: item.channel.serverId });
+          if (item.channel.type === "VOICE") {
+            if (voice.status !== "connecting") {
+              void voice.join({
+                id: item.channel.id,
+                name: item.channel.name,
+                serverId: item.channel.serverId,
+              });
             }
             return;
           }
-          go({ name: 'channel', channel: item.channel, server });
+          go({ name: "channel", channel: item.channel, server });
         }}
-        isUnread={(item) => item.kind === 'channel' && isChannelUnread(item.channel.id)}
+        isUnread={(item) =>
+          item.kind === "channel" && isChannelUnread(item.channel.id)
+        }
         trailing={(item) => {
           // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
-          if (item.kind !== 'channel' || item.channel.type === 'VOICE') return null;
+          if (item.kind !== "channel" || item.channel.type === "VOICE")
+            return null;
           const mentions = channelMentionCount(item.channel.id);
           return mentions > 0
-            ? { element: <MentionBadge count={mentions} />, label: mentionCountLabel(mentions) }
+            ? {
+                element: <MentionBadge count={mentions} />,
+                label: mentionCountLabel(mentions),
+              }
             : null;
         }}
-        onRefresh={order.editing ? undefined : reloadChannels} refreshing={isLoading}
+        onRefresh={order.editing ? undefined : reloadChannels}
+        refreshing={isLoading || access.refreshing}
         bottomInset={insets.bottom + spacing.lg}
       />
 
+      {optionsChannel &&
+        optionsChannel.serverId === server.id &&
+        channels.some((item) => item.id === optionsChannel.id) &&
+        canManageChannelPermissions && (
+          <ActionSheet
+            title={`Opciones de ${optionsChannel.name}`}
+            visible
+            onClose={() => setOptionsChannel(null)}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Editar permisos"
+              style={[styles.secondaryButton, { minHeight: 48 }]}
+              onPress={() => {
+                const channel = optionsChannel;
+                setOptionsChannel(null);
+                go({ name: "channel-permissions", channel, server });
+              }}
+            >
+              <Text style={styles.secondaryButtonText}>Editar permisos</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setOptionsChannel(null)}
+              style={[styles.secondaryButton, { minHeight: 48 }]}
+            >
+              <Text style={styles.secondaryButtonText}>Cerrar</Text>
+            </Pressable>
+          </ActionSheet>
+        )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
@@ -747,9 +1018,13 @@ export function ServerScreen({ server }: ServerScreenProps) {
             setIsSettingsOpen(false);
             confirmLeave();
           }}
+          onOpenRoles={() => {
+            setIsSettingsOpen(false);
+            go({ name: "roles", server });
+          }}
           onOpenTransfers={() => {
             setIsSettingsOpen(false);
-            go({ name: 'transfers', serverId: server.id, server });
+            go({ name: "transfers", serverId: server.id, server });
           }}
           server={server}
         />
@@ -758,12 +1033,14 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {isDeleting && (
         <DeleteServerModal
           onClose={() => setIsDeleting(false)}
-          onDeleted={() => go({ name: 'home' })}
+          onDeleted={() => go({ name: "home" })}
           server={server}
         />
       )}
 
-      {isInviteOpen && <InviteModal onClose={() => setIsInviteOpen(false)} server={server} />}
+      {isInviteOpen && (
+        <InviteModal onClose={() => setIsInviteOpen(false)} server={server} />
+      )}
 
       {channelType && (
         <CreateChannelModal
@@ -787,19 +1064,24 @@ export function ServerScreen({ server }: ServerScreenProps) {
 }
 
 const styles = StyleSheet.create({
-  editBar: { padding: spacing.md, gap: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.accent },
-  editActions: { flexDirection: 'row', gap: spacing.sm },
+  editBar: {
+    padding: spacing.md,
+    gap: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.accent,
+  },
+  editActions: { flexDirection: "row", gap: spacing.sm },
   editHint: { color: colors.textMuted, fontSize: 12 },
-  editError: { color: '#f08d91', fontSize: 13 },
+  editError: { color: "#f08d91", fontSize: 13 },
   saveOrderButton: { backgroundColor: colors.accent },
-  saveOrderText: { color: colors.text, fontWeight: '700', fontSize: 13 },
+  saveOrderText: { color: colors.text, fontWeight: "700", fontSize: 13 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -811,8 +1093,8 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
@@ -824,7 +1106,7 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   headerAction: {
     borderWidth: 1,
@@ -837,10 +1119,10 @@ const styles = StyleSheet.create({
   headerActionText: {
     color: colors.textMuted,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   actions: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
@@ -849,8 +1131,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 38,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.borderStrong,
     backgroundColor: colors.panel,
@@ -858,16 +1140,16 @@ const styles = StyleSheet.create({
   actionText: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   errorBox: {
     margin: spacing.lg,
     borderWidth: 1,
-    borderColor: '#58383d',
+    borderColor: "#58383d",
     borderRadius: radius.md,
     padding: spacing.md,
     gap: spacing.sm,
-    backgroundColor: '#24191d',
+    backgroundColor: "#24191d",
   },
   errorText: {
     color: colors.textMuted,
@@ -876,7 +1158,7 @@ const styles = StyleSheet.create({
   retry: {
     color: colors.accent,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   list: {
     padding: spacing.lg,
@@ -885,15 +1167,15 @@ const styles = StyleSheet.create({
   category: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
   },
   channel: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.md,
     borderRadius: radius.sm,
     paddingVertical: spacing.md,
@@ -906,7 +1188,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 16,
     width: 20,
-    textAlign: 'center',
+    textAlign: "center",
   },
   channelName: {
     flex: 1,
@@ -916,18 +1198,18 @@ const styles = StyleSheet.create({
   empty: {
     color: colors.textMuted,
     fontSize: 13,
-    textAlign: 'center',
+    textAlign: "center",
     marginTop: spacing.xl,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: "rgba(0,0,0,0.6)",
+    alignItems: "center",
+    justifyContent: "center",
     padding: spacing.xl,
   },
   modalCard: {
-    width: '100%',
+    width: "100%",
     maxWidth: 420,
     borderWidth: 1,
     borderColor: colors.borderStrong,
@@ -938,7 +1220,7 @@ const styles = StyleSheet.create({
   modalTitle: {
     color: colors.textStrong,
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   modalHint: {
     color: colors.textMuted,
@@ -949,7 +1231,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: colors.text,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: "800",
     marginTop: spacing.lg,
   },
   sectionHint: {
@@ -959,12 +1241,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   dangerZoneTitle: {
-    color: '#f08d91',
+    color: "#f08d91",
   },
   switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: spacing.md,
     marginBottom: spacing.sm,
   },
@@ -972,21 +1254,21 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   settingsError: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 12,
     marginTop: spacing.xs,
   },
   inlineStrong: {
     color: colors.text,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   label: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
     marginTop: spacing.md,
     marginBottom: spacing.xs,
   },
@@ -1000,13 +1282,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.input,
   },
   error: {
-    color: '#f08d91',
+    color: "#f08d91",
     fontSize: 13,
     marginTop: spacing.sm,
   },
   modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+    flexDirection: "row",
+    justifyContent: "flex-end",
     gap: spacing.sm,
     marginTop: spacing.xl,
   },
@@ -1014,22 +1296,22 @@ const styles = StyleSheet.create({
     minWidth: 96,
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.accent,
     paddingHorizontal: spacing.md,
     marginTop: spacing.lg,
   },
   primaryButtonText: {
-    color: '#fff',
-    fontWeight: '800',
+    color: "#fff",
+    fontWeight: "800",
   },
   secondaryButton: {
     minWidth: 96,
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.borderStrong,
     paddingHorizontal: spacing.md,
@@ -1037,34 +1319,34 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: colors.textMuted,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   dangerButton: {
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
-    borderColor: '#58383d',
-    backgroundColor: '#24191d',
+    borderColor: "#58383d",
+    backgroundColor: "#24191d",
     marginTop: spacing.md,
   },
   dangerButtonText: {
-    color: '#f08d91',
-    fontWeight: '700',
+    color: "#f08d91",
+    fontWeight: "700",
   },
   deleteButton: {
     minWidth: 96,
     minHeight: 44,
     borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#b52d3c',
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#b52d3c",
     paddingHorizontal: spacing.md,
   },
   deleteButtonText: {
-    color: '#fff',
-    fontWeight: '800',
+    color: "#fff",
+    fontWeight: "800",
   },
   codeBox: {
     borderWidth: 1,
@@ -1072,17 +1354,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.lg,
     backgroundColor: colors.input,
-    alignItems: 'center',
+    alignItems: "center",
   },
   codeText: {
     color: colors.text,
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1.5,
   },
   chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.xs,
     marginTop: spacing.xs,
   },
@@ -1100,9 +1382,9 @@ const styles = StyleSheet.create({
   chipText: {
     color: colors.textMuted,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   chipTextSelected: {
-    color: '#fff',
+    color: "#fff",
   },
 });

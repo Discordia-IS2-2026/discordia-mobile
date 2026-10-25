@@ -15,6 +15,7 @@ import {
   serversApi,
   useAuth,
   useMembershipEvents,
+  useServerPermissions,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
@@ -25,6 +26,7 @@ import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
+import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 
 interface MembersScreenProps {
   server: ServerSummary;
@@ -159,9 +161,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
   };
 
   const isOwner = user?.id.toLowerCase() === server.ownerId.toLowerCase();
+  // Moderan (vetar, ver y levantar vetos) el owner y quien tenga un rol con
+  // ADMINISTRATOR, que es lo que indica canManage. La jerarquía entre roles la
+  // valida discordia-servers al vetar (403 si el objetivo tiene un rol igual o superior).
+  const { permissions } = useServerPermissions(server.id);
+  const canModerate =
+    isOwner ||
+    (permissions?.serverId === server.id && permissions.canManage === true);
 
   const openMemberActions = (member: ServerMember) => {
-    if (!user || member.userId.toLowerCase() === user.id.toLowerCase()) return;
+    if (!user) return;
     setSelection({
       memberId: member.membershipId,
       serverId: server.id,
@@ -171,12 +180,11 @@ export function MembersScreen({ server }: MembersScreenProps) {
   const selected =
     selection?.serverId === server.id &&
     selection.actorId === user?.id.toLowerCase()
-      ? members.find(
-          (member) =>
-            member.membershipId === selection.memberId &&
-            member.userId.toLowerCase() !== user?.id.toLowerCase(),
-        )
+      ? members.find((member) => member.membershipId === selection.memberId)
       : undefined;
+  const selectedIsCurrentUser = Boolean(
+    selected && user && selected.userId.toLowerCase() === user.id.toLowerCase(),
+  );
   const selectedName = selected
     ? (profiles[selected.userId]?.name ?? selected.userId.slice(0, 8))
     : "";
@@ -193,7 +201,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
         <Text numberOfLines={1} style={styles.headerTitle}>
           Miembros de {server.name}
         </Text>
-        {isOwner && (
+        {canModerate && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Ver miembros vetados"
@@ -250,7 +258,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
             item.userId.toLowerCase() === server.ownerId.toLowerCase();
           const isCurrentUser =
             item.userId.toLowerCase() === user?.id.toLowerCase();
-          const actionable = Boolean(user && !isCurrentUser);
+          const actionable = Boolean(user);
           const profile = profiles[item.userId];
           const displayName = isCurrentUser
             ? "Vos"
@@ -262,7 +270,9 @@ export function MembersScreen({ server }: MembersScreenProps) {
               accessibilityLabel={`Acciones para ${profile?.name ?? displayName}`}
               accessibilityHint={
                 actionable
-                  ? "Tocá o mantené presionado para mandar un mensaje privado"
+                  ? isCurrentUser
+                    ? "Tocá o mantené presionado para consultar o gestionar tus roles"
+                    : "Tocá o mantené presionado para ver acciones y roles del miembro"
                   : undefined
               }
               disabled={!actionable}
@@ -294,61 +304,75 @@ export function MembersScreen({ server }: MembersScreenProps) {
                     : `ID ${item.userId.slice(0, 8)}${memberIsOwner ? " · Propietario" : ""}`}
                 </Text>
               </View>
-              {memberIsOwner && <Text style={styles.ownerBadge}>Propietario</Text>}
+              {memberIsOwner && (
+                <Text style={styles.ownerBadge}>Propietario</Text>
+              )}
             </Pressable>
           );
         }}
       />
-      {selected && (
+      {selected && user && (
         <ActionSheet
           title={`Acciones para ${selectedName}`}
           visible
           onClose={() => setSelection(null)}
         >
-          <Pressable
-            accessibilityRole="button"
-            style={styles.menuAction}
-            onPress={() => {
-              setSelection(null);
-              go({
-                name: "direct-message",
-                recipientId: selected.userId.toLowerCase(),
-              });
-            }}
-          >
-            <Text style={styles.menuText}>Mandar MD</Text>
-          </Pressable>
-          {isOwner && (
-            <Pressable
-              accessibilityRole="button"
-              style={styles.menuAction}
-              onPress={() => {
-                setSelection(null);
-                askTransfer(selected);
-              }}
-            >
-              <Text style={styles.menuText}>Transferir propiedad</Text>
-            </Pressable>
+          {!selectedIsCurrentUser && (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.menuAction}
+                onPress={() => {
+                  setSelection(null);
+                  go({
+                    name: "direct-message",
+                    recipientId: selected.userId.toLowerCase(),
+                  });
+                }}
+              >
+                <Text style={styles.menuText}>Mandar MD</Text>
+              </Pressable>
+              {isOwner && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.menuAction}
+                  onPress={() => {
+                    setSelection(null);
+                    askTransfer(selected);
+                  }}
+                >
+                  <Text style={styles.menuText}>Transferir propiedad</Text>
+                </Pressable>
+              )}
+              {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
+              {canModerate &&
+                selected.userId.toLowerCase() !==
+                  server.ownerId.toLowerCase() && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.menuAction, styles.menuActionDanger]}
+                    onPress={() => {
+                      setSelection(null);
+                      setBanning(selected);
+                    }}
+                  >
+                    <Text style={[styles.menuText, styles.menuTextDanger]}>
+                      Vetar
+                    </Text>
+                  </Pressable>
+                )}
+              <DirectBlockControl
+                userId={selected.userId}
+                actorId={user.id}
+                userName={selectedName}
+                hideUnknown
+              />
+            </>
           )}
-          {/* Como en web: por ahora solo el owner modera, y el menú nunca se abre
-              sobre uno mismo, así que el elegido no es el owner. */}
-          {isOwner && (
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.menuAction, styles.menuActionDanger]}
-              onPress={() => {
-                setSelection(null);
-                setBanning(selected);
-              }}
-            >
-              <Text style={[styles.menuText, styles.menuTextDanger]}>Vetar</Text>
-            </Pressable>
-          )}
-          <DirectBlockControl
-            userId={selected.userId}
-            actorId={user?.id}
-            userName={selectedName}
-            hideUnknown
+          <MemberRolesPanel
+            actorId={user.id}
+            membershipId={selected.membershipId}
+            serverId={server.id}
           />
           <Pressable
             accessibilityRole="button"
@@ -359,7 +383,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           </Pressable>
         </ActionSheet>
       )}
-      {banning && isOwner && (
+      {banning && canModerate && (
         <BanMemberSheet
           member={banning}
           memberName={

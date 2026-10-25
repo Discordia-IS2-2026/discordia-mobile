@@ -1,39 +1,46 @@
 import { useEffect, useState } from "react";
 
+// Antes que nada: qué hacer con un push que llega con la app abierta.
+import "./src/push/notificationHandler";
+
 import {
   AuthProvider,
   configureDiscordia,
   getUserErrorMessage,
   useAuth,
-} from '@discordia/core';
-import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+} from "@discordia/core";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { VoiceBar } from './src/components/voice/VoiceBar';
-import { DirectMessagesProvider } from './src/directMessages';
-import { DirectMessagesScreen } from './src/screens/DirectMessagesScreen';
-import { DirectMessageScreen } from './src/screens/DirectMessageScreen';
-import { buildConfig } from './src/config';
-import { NavigationProvider, useNav } from './src/navigation';
-import { createMobileStorage } from './src/storage';
-import { colors, spacing } from './src/theme';
-import { VoiceProvider } from './src/voice/VoiceProvider';
-import { BansScreen } from './src/screens/BansScreen';
-import { ChannelLinkScreen } from './src/screens/ChannelLinkScreen';
-import { ChannelScreen } from './src/screens/ChannelScreen';
-import { MessageSearchScreen } from './src/screens/MessageSearchScreen';
-import { ForgotPasswordScreen } from './src/screens/ForgotPasswordScreen';
-import { HomeScreen } from './src/screens/HomeScreen';
-import { LoginScreen } from './src/screens/LoginScreen';
-import { MembersScreen } from './src/screens/MembersScreen';
-import { NotificationsScreen } from './src/screens/NotificationsScreen';
-import { OwnershipTransfersScreen } from './src/screens/OwnershipTransfersScreen';
-import { ProfileScreen } from './src/screens/ProfileScreen';
-import { RegisterScreen } from './src/screens/RegisterScreen';
-import { ServerScreen } from './src/screens/ServerScreen';
-import { MobileUnreadProvider } from './src/unread/MobileUnreadProvider';
-import { MembershipRevocationWatcher } from './src/MembershipRevocationWatcher';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { VoiceBar } from "./src/components/voice/VoiceBar";
+import { usePushNavigation } from "./src/push/usePushNavigation";
+import { usePushRegistration } from "./src/push/usePushRegistration";
+import { DirectMessagesProvider } from "./src/directMessages";
+import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
+import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
+import { buildConfig } from "./src/config";
+import { NavigationProvider, useNav } from "./src/navigation";
+import { createMobileStorage } from "./src/storage";
+import { colors, spacing } from "./src/theme";
+import { VoiceProvider } from "./src/voice/VoiceProvider";
+import { BansScreen } from "./src/screens/BansScreen";
+import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
+import { ChannelScreen } from "./src/screens/ChannelScreen";
+import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
+import { HomeScreen } from "./src/screens/HomeScreen";
+import { LoginScreen } from "./src/screens/LoginScreen";
+import { MembersScreen } from "./src/screens/MembersScreen";
+import { NotificationsScreen } from "./src/screens/NotificationsScreen";
+import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
+import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { RegisterScreen } from "./src/screens/RegisterScreen";
+import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
+import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
+import { ServerScreen } from "./src/screens/ServerScreen";
+import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
+import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
   return (
@@ -53,6 +60,9 @@ function Screens() {
       go({ name: "login" });
     }
   }, [user, go]);
+
+  // Tocar un push abre su conversación; sin sesión, espera al login.
+  usePushNavigation(user?.id ?? null, go);
 
   if (!user) {
     switch (route.name) {
@@ -74,7 +84,10 @@ function Screens() {
 }
 
 function AuthenticatedContent() {
+  const { user } = useAuth();
   const { route } = useNav();
+  // Login o sesión restaurada: registra el teléfono para push (una vez por usuario).
+  usePushRegistration(user?.id ?? null);
   switch (route.name) {
     case "register":
     case "forgot":
@@ -95,6 +108,22 @@ function AuthenticatedContent() {
       return <MembersScreen server={route.server} />;
     case "bans":
       return <BansScreen server={route.server} />;
+    case "roles":
+      return (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+        />
+      );
+    case "role-editor":
+      return (
+        <ServerRolesScreen
+          key={`roles:${route.server.id}`}
+          server={route.server}
+          roleId={route.roleId}
+          initialTab={route.tab}
+        />
+      );
     case "transfers":
       return (
         <OwnershipTransfersScreen
@@ -103,7 +132,21 @@ function AuthenticatedContent() {
         />
       );
     case "channel":
-      return <ChannelScreen channel={route.channel} server={route.server} />;
+      return (
+        <ChannelScreen
+          key={`${route.server.id}:${route.channel.id}`}
+          channel={route.channel}
+          server={route.server}
+        />
+      );
+    case "channel-permissions":
+      return (
+        <ChannelPermissionsScreen
+          key={`${route.server.id}:${route.channel.id}`}
+          channel={route.channel}
+          server={route.server}
+        />
+      );
     case "channel-link":
       return (
         <ChannelLinkScreen
@@ -118,7 +161,12 @@ function AuthenticatedContent() {
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":
-      return <ServerScreen key={route.key ?? 0} server={route.server} />;
+      return (
+        <ServerScreen
+          key={`${route.server.id}:${route.key ?? 0}`}
+          server={route.server}
+        />
+      );
     case "home":
     default:
       return <HomeScreen />;

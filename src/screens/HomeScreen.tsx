@@ -28,6 +28,7 @@ import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
+import { unregisterForPush } from '../push/unregisterForPush';
 import { colors, radius, spacing } from '../theme';
 
 function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: number }) {
@@ -284,7 +285,16 @@ export function HomeScreen() {
   const handleLogout = () => {
     Alert.alert('Cerrar sesión', 'Se cierra en todas tus instancias', [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Salir', style: 'destructive', onPress: () => logout() },
+      {
+        text: 'Salir',
+        style: 'destructive',
+        // Primero la baja del push (necesita el token de acceso), después el logout.
+        // unregisterForPush nunca rechaza ni tarda más de 3 s.
+        onPress: async () => {
+          await unregisterForPush();
+          logout();
+        },
+      },
     ]);
   };
 

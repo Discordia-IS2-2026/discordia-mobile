@@ -29,6 +29,10 @@ vi.mock('react-native', () => import('./nativeTestHost'));
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+// Módulo nativo: PushPreferencesCard lee el permiso del sistema (en los tests se inyecta).
+vi.mock('expo-notifications', () => ({
+  getPermissionsAsync: async () => ({ status: 'undetermined' }),
+}));
 
 const PEOPLE: Record<string, { id: string; name: string; avatar_url: null }> = {
   bruno: { id: 'bruno', name: 'Bruno', avatar_url: null },
@@ -511,6 +515,29 @@ describe('PushPreferencesCard (81 CA2)', () => {
     setPreferences: vi.fn(async (preferences: PushPreferences) => preferences),
   });
   const label = 'Notificaciones push de menciones y mensajes directos';
+
+  it('con el permiso del sistema denegado avisa y abre los ajustes; con el permiso, no', async () => {
+    const openSettings = vi.fn();
+    render(
+      <PushPreferencesCard
+        api={fakeApi(true)}
+        getPermission={async () => 'denied'}
+        openSettings={openSettings}
+      />,
+    );
+    expect(
+      await screen.findByText('Las notificaciones están bloqueadas para Discordia en este teléfono.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir ajustes' }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    // El switch sigue manejando solo la preferencia de la cuenta.
+    expect(screen.getByRole('switch', { name: label })).toBeChecked();
+    cleanup();
+
+    render(<PushPreferencesCard api={fakeApi(true)} getPermission={async () => 'granted'} />);
+    await screen.findByRole('switch', { name: label });
+    expect(screen.queryByRole('button', { name: 'Abrir ajustes' })).toBeNull();
+  });
 
   it('carga la preferencia y la guarda al cambiar el switch', async () => {
     const api = fakeApi(false);

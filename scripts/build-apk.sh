@@ -43,7 +43,8 @@ detect_lan_ip() {
 if [[ "${DISCORDIA_ENV:-prod}" == "prod" && "${USE_LAN:-0}" != "1" ]]; then
   # Backend desplegado: todo por HTTPS/WSS (el micrófono y los sockets seguros lo exigen).
   export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://discordia-api.duckdns.org}"
-  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-ws.duckdns.org}"
+  # Same base as .env.production.example: the dedicated WS host lacks REST routes.
+  export EXPO_PUBLIC_MESSAGING_URL="${EXPO_PUBLIC_MESSAGING_URL:-https://discordia-api.duckdns.org}"
   export EXPO_PUBLIC_NOTIFICATIONS_URL="${EXPO_PUBLIC_NOTIFICATIONS_URL:-https://discordia-notif.duckdns.org}"
   export EXPO_PUBLIC_MEDIA_URL="${EXPO_PUBLIC_MEDIA_URL:-https://discordia-media.duckdns.org}"
   export EXPO_PUBLIC_RABBITMQ_WS_URL="${EXPO_PUBLIC_RABBITMQ_WS_URL:-wss://discordia-api.duckdns.org/ws}"
