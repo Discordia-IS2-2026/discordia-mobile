@@ -829,6 +829,7 @@ describe("Mobile direct messages", () => {
       options: [
         "Mandar MD",
         "Transferir propiedad",
+        "Vetar",
         "Bloquear usuario",
         "Cancelar",
       ],

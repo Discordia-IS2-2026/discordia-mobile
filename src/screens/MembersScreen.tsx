@@ -14,6 +14,8 @@ import {
   ownershipTransfersApi,
   serversApi,
   useAuth,
+  useMembershipEvents,
+  useServerPermissions,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
@@ -22,6 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
+import { BanMemberSheet } from "../components/BanMemberSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 
@@ -59,6 +62,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     serverId: string;
     actorId: string;
   } | null>(null);
+  const [banning, setBanning] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(
@@ -104,9 +108,24 @@ export function MembersScreen({ server }: MembersScreenProps) {
   useEffect(() => {
     setMembers([]);
     setSelection(null);
+    setBanning(null);
     void load();
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
+
+  // Alguien entró o salió (o lo vetaron) desde otro dispositivo: se vuelve a pedir
+  // la primera página sin vaciar la lista. Si el que se fue es el usuario actual,
+  // lo resuelve MembershipRevocationWatcher (vuelve al inicio).
+  useMembershipEvents({
+    onMemberAdded: (event) => {
+      if (event.serverId === server.id) void load();
+    },
+    onMemberRemoved: (event) => {
+      if (event.serverId !== server.id) return;
+      if (event.userId.toLowerCase() === user?.id.toLowerCase()) return;
+      void load();
+    },
+  });
 
   const memberIds = members.map((member) => member.userId);
   const profiles = useUserProfiles(memberIds);
@@ -142,6 +161,13 @@ export function MembersScreen({ server }: MembersScreenProps) {
   };
 
   const isOwner = user?.id.toLowerCase() === server.ownerId.toLowerCase();
+  // Moderan (vetar, ver y levantar vetos) el owner y quien tenga un rol con
+  // ADMINISTRATOR, que es lo que indica canManage. La jerarquía entre roles la
+  // valida discordia-servers al vetar (403 si el objetivo tiene un rol igual o superior).
+  const { permissions } = useServerPermissions(server.id);
+  const canModerate =
+    isOwner ||
+    (permissions?.serverId === server.id && permissions.canManage === true);
 
   const openMemberActions = (member: ServerMember) => {
     if (!user) return;
@@ -175,6 +201,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
         <Text numberOfLines={1} style={styles.headerTitle}>
           Miembros de {server.name}
         </Text>
+        {canModerate && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Ver miembros vetados"
+            onPress={() => go({ name: "bans", server })}
+            style={styles.headerAction}
+          >
+            <Text style={styles.headerActionText}>Vetados</Text>
+          </Pressable>
+        )}
       </View>
 
       {error && (
@@ -308,6 +344,23 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   <Text style={styles.menuText}>Transferir propiedad</Text>
                 </Pressable>
               )}
+              {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
+              {canModerate &&
+                selected.userId.toLowerCase() !==
+                  server.ownerId.toLowerCase() && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.menuAction, styles.menuActionDanger]}
+                    onPress={() => {
+                      setSelection(null);
+                      setBanning(selected);
+                    }}
+                  >
+                    <Text style={[styles.menuText, styles.menuTextDanger]}>
+                      Vetar
+                    </Text>
+                  </Pressable>
+                )}
               <DirectBlockControl
                 userId={selected.userId}
                 actorId={user.id}
@@ -330,6 +383,26 @@ export function MembersScreen({ server }: MembersScreenProps) {
           </Pressable>
         </ActionSheet>
       )}
+      {banning && canModerate && (
+        <BanMemberSheet
+          member={banning}
+          memberName={
+            profiles[banning.userId]?.name ?? banning.userId.slice(0, 8)
+          }
+          server={server}
+          onClose={() => setBanning(null)}
+          onBanned={() => {
+            const banned = banning;
+            setBanning(null);
+            setMembers((current) =>
+              current.filter(
+                (member) => member.membershipId !== banned.membershipId,
+              ),
+            );
+            void load();
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -345,6 +418,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     textAlign: "center",
+  },
+  menuActionDanger: {
+    borderWidth: 1,
+    borderColor: "#58383d",
+    backgroundColor: "#24191d",
+  },
+  menuTextDanger: {
+    color: "#f08d91",
+  },
+  headerAction: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.panelElevated,
+  },
+  headerActionText: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
   },
   container: {
     flex: 1,

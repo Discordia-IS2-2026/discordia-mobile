@@ -23,6 +23,7 @@ import { NavigationProvider, useNav } from "./src/navigation";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
+import { BansScreen } from "./src/screens/BansScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
@@ -38,6 +39,7 @@ import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
 import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
+import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
@@ -75,6 +77,7 @@ function Screens() {
 
   return (
     <DirectMessagesProvider key={user.id}>
+      <MembershipRevocationWatcher />
       <AuthenticatedContent />
     </DirectMessagesProvider>
   );
@@ -103,6 +106,8 @@ function AuthenticatedContent() {
       );
     case "members":
       return <MembersScreen server={route.server} />;
+    case "bans":
+      return <BansScreen server={route.server} />;
     case "roles":
       return (
         <ServerRolesScreen

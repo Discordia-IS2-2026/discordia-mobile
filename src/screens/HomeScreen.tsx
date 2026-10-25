@@ -18,11 +18,13 @@ import {
   getUserErrorMessage,
   serversApi,
   useAuth,
+  useMembershipEvents,
   useUnread,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
@@ -137,7 +139,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
         key: Date.now(),
       });
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos unirte al servidor.'));
+      setError(getJoinErrorMessage(caught));
     } finally {
       setIsJoining(false);
     }
@@ -257,6 +259,14 @@ export function HomeScreen() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Lo vetaron o salió desde otro dispositivo: el servidor deja de estar en la lista
+  // sin esperar a recargar. El aviso y la navegación los hace MembershipRevocationWatcher.
+  useMembershipEvents({
+    onRevoked: (event) => {
+      setServers((current) => current.filter((server) => server.id !== event.serverId));
+    },
+  });
 
   // Optimista: los indicadores se limpian ya; si el servidor falla, core los
   // repone en el próximo GET y avisamos.
