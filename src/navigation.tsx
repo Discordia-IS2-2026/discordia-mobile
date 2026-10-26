@@ -29,6 +29,8 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
+  /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
+  | { name: "public-profile"; userId: string; back?: Route }
   | { name: "direct-messages" }
   | { name: "direct-message"; conversationId: string; recipientId?: never }
   | { name: "direct-message"; recipientId: string; conversationId?: never }
