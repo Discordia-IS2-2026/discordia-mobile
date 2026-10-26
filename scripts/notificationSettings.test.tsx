@@ -1,0 +1,344 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  AuthContext,
+  NotificationSettingsProvider,
+  configureDiscordia,
+  createMemoryStorage,
+} from "@discordia/core";
+import type {
+  AuthContextValue,
+  Channel,
+  NotificationSettingsProviderProps,
+  NotificationSettingsResponse,
+  ServerSummary,
+} from "@discordia/core";
+
+import { NavigationProvider } from "../src/navigation";
+import { HomeScreen } from "../src/screens/HomeScreen";
+import { ServerScreen } from "../src/screens/ServerScreen";
+
+vi.mock("react-native", () => import("./nativeTestHost"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../src/voice/useVoice", () => ({
+  useVoice: () => ({
+    status: "idle",
+    activeChannel: null,
+    isMuted: false,
+    liveMuted: {},
+    speaking: {},
+    error: null,
+    micError: null,
+    join: vi.fn(),
+    leave: vi.fn(),
+    toggleMute: vi.fn(),
+    dismissError: vi.fn(),
+  }),
+}));
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  listChannels: vi.fn(),
+  listCategories: vi.fn(),
+  getDefaultPermissions: vi.fn(),
+  canManage: false,
+}));
+vi.mock("@discordia/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@discordia/core")>();
+  return {
+    ...actual,
+    serversApi: {
+      ...actual.serversApi,
+      list: mocks.list,
+      listChannels: mocks.listChannels,
+      listCategories: mocks.listCategories,
+      getDefaultPermissions: mocks.getDefaultPermissions,
+    },
+    useServerOrderRealtime: () => undefined,
+    useVoicePresence: () => ({ presence: {} }),
+    useServerPermissions: () => ({
+      permissions: mocks.canManage ? { canManage: true } : null,
+      isLoading: false,
+      error: null,
+    }),
+  };
+});
+
+const auth: AuthContextValue = {
+  user: {
+    id: "me",
+    name: "Ana",
+    email: "ana@test.local",
+    role: "user",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  accessToken: "token",
+  isAuthenticated: true,
+  login: vi.fn(),
+  logout: vi.fn(),
+  updateUser: vi.fn(),
+};
+
+const servers: ServerSummary[] = [
+  { id: "s1", name: "Alpha", iconUrl: null, ownerId: "other" },
+  { id: "s2", name: "Beta", iconUrl: null, ownerId: "other" },
+];
+const channel = (id: string, name: string, position: number): Channel => ({
+  id,
+  serverId: "s1",
+  name,
+  type: "TEXT",
+  topic: null,
+  categoryId: null,
+  position,
+  createdAt: "2026-01-01T00:00:00.000Z",
+});
+const channels = [channel("c1", "general", 0), channel("c2", "random", 1)];
+
+function renderWith(
+  children: ReactNode,
+  initial: NotificationSettingsResponse = { servers: [], channels: [] },
+) {
+  const api = {
+    list: vi.fn(async () => initial),
+    putServer: vi.fn(async () => ({})),
+    deleteServer: vi.fn(async () => undefined),
+    putChannel: vi.fn(async () => ({})),
+    deleteChannel: vi.fn(async () => undefined),
+  };
+  render(
+    <AuthContext.Provider value={auth}>
+      <NotificationSettingsProvider
+        api={
+          api as unknown as NonNullable<
+            NotificationSettingsProviderProps["api"]
+          >
+        }
+      >
+        <NavigationProvider>{children}</NavigationProvider>
+      </NotificationSettingsProvider>
+    </AuthContext.Provider>,
+  );
+  return { api };
+}
+
+const longPress = (name: string) =>
+  fireEvent.contextMenu(screen.getByText(name).closest("[tabindex]")!);
+
+beforeEach(() => {
+  configureDiscordia({
+    apiUrl: "https://example.test",
+    messagingUrl: "https://example.test",
+    storage: createMemoryStorage(),
+  });
+  mocks.list.mockResolvedValue(servers);
+  mocks.listChannels.mockResolvedValue(channels);
+  mocks.listCategories.mockResolvedValue([]);
+  mocks.getDefaultPermissions.mockResolvedValue({
+    serverId: "s1",
+    permissions: [],
+    canManage: false,
+  });
+  mocks.canManage = false;
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
+  it("cualquier miembro abre las opciones con long-press, sin Editar permisos", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+    expect(
+      screen.getByText(
+        "Mantené presionado un canal para elegir sus notificaciones.",
+      ),
+    ).toBeInTheDocument();
+
+    longPress("# general");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de general")).toBeInTheDocument();
+    expect(
+      within(sheet).queryByRole("button", { name: "Editar permisos" }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    );
+    expect(api.putChannel).toHaveBeenCalledWith("s1", "c1", {
+      level: null,
+      muted: true,
+    });
+    expect(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    ).toBeChecked();
+
+    // La fila queda atenuada y con su marca; random no.
+    expect(
+      screen.getByRole("button", { name: "# general, silenciado" }),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("button", { name: "# general, silenciado" }),
+      ).getByRole("img", { name: "silenciado" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /random, silenciado/ }),
+    ).toBeNull();
+  });
+
+  it("elige un nivel o vuelve al del servidor, que se muestra en la opción", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />, {
+      servers: [{ serverId: "s1", level: "all", muted: false }],
+      channels: [
+        { serverId: "s1", channelId: "c1", level: "none", muted: false },
+      ],
+    });
+    await screen.findByText("# general");
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    longPress("# general");
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "Ninguno" }),
+      ).toHaveTextContent("●"),
+    );
+    // Las opciones de nivel (radios en nativo), en orden; solo la elegida con ●.
+    const levels = [
+      "Todos",
+      "Solo menciones",
+      "Ninguno",
+      "Usar la del servidor (Todos)",
+    ].map((name) => within(sheet).getByRole("button", { name }));
+    expect(levels.map((level) => level.textContent)).toEqual([
+      "Todos",
+      "Solo menciones",
+      "Ninguno●",
+      "Usar la del servidor (Todos)",
+    ]);
+
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "Solo menciones" }),
+    );
+    expect(api.putChannel).toHaveBeenCalledWith("s1", "c1", {
+      level: "mentions",
+      muted: false,
+    });
+    fireEvent.click(
+      within(sheet).getByRole("button", {
+        name: "Usar la del servidor (Todos)",
+      }),
+    );
+    expect(api.deleteChannel).toHaveBeenCalledWith("c1");
+  });
+
+  it("si el backend rechaza el cambio, vuelve atrás y avisa", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+    let reject!: (error: Error) => void;
+    api.putChannel.mockReturnValueOnce(
+      new Promise((_, rejectPromise) => {
+        reject = rejectPromise;
+      }),
+    );
+
+    longPress("# general");
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    );
+    expect(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    ).toBeChecked();
+
+    await act(async () => reject(new Error("offline")));
+    expect(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    ).not.toBeChecked();
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
+      /No se pudo guardar la preferencia de notificaciones/,
+    );
+  });
+
+  it("con canManage conserva Editar permisos junto a las notificaciones", async () => {
+    mocks.canManage = true;
+    renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+
+    longPress("# general");
+    const sheet = await screen.findByRole("dialog");
+    expect(
+      within(sheet).getByRole("button", { name: "Editar permisos" }),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Ajustes del servidor silencia el servidor: todos sus canales quedan atenuados", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const settings = await screen.findByRole("dialog");
+    expect(
+      within(settings).getByRole("button", {
+        name: "Usar la predeterminada (Solo menciones)",
+      }),
+    ).toHaveTextContent("●");
+    fireEvent.click(
+      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+    expect(api.putServer).toHaveBeenCalledWith("s1", {
+      level: null,
+      muted: true,
+    });
+    fireEvent.click(within(settings).getByRole("button", { name: "Todos" }));
+    expect(api.putServer).toHaveBeenLastCalledWith("s1", {
+      level: "all",
+      muted: true,
+    });
+
+    expect(
+      screen.getByRole("button", { name: "# general, silenciado" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "# random, silenciado" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("HomeScreen: servidores silenciados", () => {
+  it("marca el servidor silenciado sin tocar el resto", async () => {
+    renderWith(<HomeScreen />, {
+      servers: [{ serverId: "s2", level: null, muted: true }],
+      channels: [],
+    });
+
+    const beta = await screen.findByRole("button", {
+      name: "Beta, Servidor, silenciado",
+    });
+    expect(
+      within(beta).getByRole("img", { name: "silenciado" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Alpha, Servidor, silenciado/ }),
+    ).toBeNull();
+  });
+});

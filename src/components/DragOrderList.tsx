@@ -19,6 +19,8 @@ interface Props<T extends Item> {
   onItemLongPress?: (item: T) => void;
   /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
   isUnread?: (item: T) => boolean;
+  /** Filas silenciadas: atenuadas y con una marca (no en modo edición). Los badges siguen. */
+  isMuted?: (item: T) => boolean;
   /**
    * Algo a la derecha del nombre (no en modo edición), por ejemplo el badge de
    * menciones, y su texto accesible: se suma al de la fila, que lo tapa.
@@ -31,7 +33,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, isUnread, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, isUnread, isMuted, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -118,8 +120,9 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
             }
           }
           const unread = !editable && !item.heading && Boolean(isUnread?.(item));
+          const muted = !editable && !item.heading && Boolean(isMuted?.(item));
           const extra = !editable && !item.heading ? (trailing?.(item) ?? null) : null;
-          const label = [item.name, unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
+          const label = [item.name, muted && 'silenciado', unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
               onLongPress={!editable && !item.heading && onItemLongPress ? () => onItemLongPress(item) : undefined}
@@ -128,10 +131,11 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
               onAccessibilityAction={(event) => {
                 if (!editable && !item.heading && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
               }}
-              accessibilityLabel={unread || extra ? label : undefined}
+              accessibilityLabel={unread || muted || extra ? label : undefined}
               style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
               {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}
-              <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName]} numberOfLines={1}>{item.name}</Text>
+              <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName, muted && styles.mutedName]} numberOfLines={1}>{item.name}</Text>
+              {muted && <View accessible accessibilityLabel="silenciado" style={styles.trailing}><Text style={styles.mutedIcon}>🔕</Text></View>}
               {extra && <View style={styles.trailing}>{extra.element}</View>}
               {editable && !item.pinned && (
               <View {...responders[index].panHandlers} style={styles.handle} accessible
@@ -170,6 +174,8 @@ const styles = StyleSheet.create({
   unreadMark: { position: 'absolute', left: 0, width: 4, height: 8, borderTopRightRadius: 4,
     borderBottomRightRadius: 4, backgroundColor: colors.text },
   unreadName: { color: colors.textStrong, fontWeight: '800' },
+  mutedName: { opacity: 0.5 },
+  mutedIcon: { fontSize: 13, opacity: 0.75 },
   trailing: { marginLeft: spacing.sm, marginRight: spacing.md },
   heading: { backgroundColor: colors.background },
   headingText: { color: colors.textMuted, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },

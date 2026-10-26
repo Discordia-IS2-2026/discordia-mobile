@@ -19,6 +19,7 @@ import {
   serversApi,
   useAuth,
   useMembershipEvents,
+  useNotificationSettings,
   useUnread,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
@@ -228,6 +229,7 @@ export function HomeScreen() {
     totalDirectUnreadCount,
     markAllRead,
   } = useUnread();
+  const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
   const notificationCount = totalMentionCount + totalDirectUnreadCount;
@@ -377,9 +379,12 @@ export function HomeScreen() {
           const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
           const unread = unreadServerIds.has(item.id);
           const mentions = serverMentionCount(item.id);
+          // Silenciado: se atenúa, pero el punto y el badge de menciones siguen.
+          const muted = serverSetting(item.id)?.muted ?? false;
           const label = [
             item.name,
             meta,
+            muted && 'silenciado',
             unread && 'tiene mensajes sin leer',
             mentions > 0 && mentionCountLabel(mentions),
           ]
@@ -387,7 +392,7 @@ export function HomeScreen() {
             .join(', ');
           return (
             <Pressable
-              accessibilityLabel={unread || mentions > 0 ? label : undefined}
+              accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
               onPress={() => go({ name: 'server', server: item, key: Date.now() })}
               style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
             >
@@ -397,9 +402,16 @@ export function HomeScreen() {
                 <MentionBadge count={mentions} style={styles.serverMentionBadge} />
               </View>
               <View style={styles.serverInfo}>
-                <Text style={[styles.serverName, unread && styles.serverNameUnread]}>{item.name}</Text>
+                <Text style={[styles.serverName, unread && styles.serverNameUnread, muted && styles.serverNameMuted]}>
+                  {item.name}
+                </Text>
                 <Text style={styles.serverMeta}>{meta}</Text>
               </View>
+              {muted && (
+                <View accessible accessibilityLabel="silenciado">
+                  <Text style={styles.mutedIcon}>🔕</Text>
+                </View>
+              )}
               {unread && (
                 <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
               )}
@@ -592,6 +604,13 @@ const styles = StyleSheet.create({
   serverNameUnread: {
     color: colors.textStrong,
     fontWeight: '800',
+  },
+  serverNameMuted: {
+    opacity: 0.5,
+  },
+  mutedIcon: {
+    fontSize: 14,
+    opacity: 0.75,
   },
   // Como en el rail de la web: punto claro.
   unreadDot: {

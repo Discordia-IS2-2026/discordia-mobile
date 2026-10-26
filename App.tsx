@@ -5,6 +5,7 @@ import "./src/push/notificationHandler";
 
 import {
   AuthProvider,
+  NotificationSettingsProvider,
   configureDiscordia,
   getUserErrorMessage,
   useAuth,
@@ -178,14 +179,16 @@ function AuthenticatedContent() {
 function Content() {
   return (
     <MobileUnreadProvider>
-      <VoiceProvider>
-        <View style={styles.root}>
-          <View style={styles.screen}>
-            <Screens />
+      <NotificationSettingsProvider>
+        <VoiceProvider>
+          <View style={styles.root}>
+            <View style={styles.screen}>
+              <Screens />
+            </View>
+            <VoiceBar />
           </View>
-          <VoiceBar />
-        </View>
-      </VoiceProvider>
+        </VoiceProvider>
+      </NotificationSettingsProvider>
     </MobileUnreadProvider>
   );
 }

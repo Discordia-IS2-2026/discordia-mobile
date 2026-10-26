@@ -5,6 +5,7 @@ import {
   BackHandler,
   Modal,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -14,11 +15,13 @@ import {
 } from "react-native";
 
 import {
+  DEFAULT_NOTIFICATION_LEVEL,
   clearServerPermissionsCache,
   getUserErrorMessage,
   invitesApi,
   serversApi,
   useAuth,
+  useNotificationSettings,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
@@ -36,6 +39,7 @@ import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
 import { ActionSheet } from "../components/ActionSheet";
+import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
 import { mentionCountLabel } from "../mentionCount";
@@ -76,6 +80,7 @@ function SettingsModal({
   );
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  const notificationSettings = useNotificationSettings();
 
   useEffect(() => {
     let cancelled = false;
@@ -137,118 +142,141 @@ function SettingsModal({
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Ajustes del servidor</Text>
-          <Text style={styles.modalHint}>{server.name}</Text>
+        <View style={[styles.modalCard, styles.settingsCard]}>
+          <ScrollView>
+            <Text style={styles.modalTitle}>Ajustes del servidor</Text>
+            <Text style={styles.modalHint}>{server.name}</Text>
 
-          <Text style={styles.sectionTitle}>Menciones a roles</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione un rol con @rol y notifique a
-            sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
-            tengan el permiso por alguno de sus roles.
-          </Text>
-          {permissions ? (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen roles
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen roles"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_ROLES", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionRolesAllowed}
-              />
-            </View>
-          ) : (
-            !permissionsError && (
-              <Text style={styles.sectionHint}>Cargando permisos...</Text>
-            )
-          )}
-          {isSavingPermissions && (
-            <Text style={styles.sectionHint}>Guardando...</Text>
-          )}
-          {permissionsError && (
-            <Text accessibilityRole="alert" style={styles.settingsError}>
-              {permissionsError}
-            </Text>
-          )}
-          {permissions && !permissions.canManage && (
+            <Text style={styles.sectionTitle}>Notificaciones</Text>
             <Text style={styles.sectionHint}>
-              Solo el dueño o un administrador puede cambiar esta opción.
+              Solo para vos. Los canales usan este nivel salvo que les elijas otro;
+              silenciar el servidor apaga los avisos de todos sus canales. Los no
+              leídos y las menciones se siguen contando.
             </Text>
-          )}
-
-          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione a todo el servidor con
-            @everyone. Está apagado por defecto: solo el dueño, los
-            administradores y quienes lo tengan por un rol pueden usarlo hasta
-            que lo actives.
-          </Text>
-          {permissions && (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen a todo el servidor
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_EVERYONE", value)
+            <NotificationSettingsOptions
+              muteLabel="Silenciar servidor"
+              setting={
+                notificationSettings.serverSetting(server.id) ?? {
+                  level: null,
+                  muted: false,
                 }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionEveryoneAllowed}
-              />
-            </View>
-          )}
+              }
+              inheritLabel="Usar la predeterminada"
+              inheritedLevel={DEFAULT_NOTIFICATION_LEVEL}
+              onChange={(setting) =>
+                notificationSettings.updateServer(server.id, setting)
+              }
+            />
 
-          <Text style={styles.sectionTitle}>Roles del servidor</Text>
-          <Text style={styles.sectionHint}>
-            Consulta la jerarquía de roles y administra sus permisos generales.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenRoles}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>Roles</Text>
-          </Pressable>
-
-          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
-          <Text style={styles.sectionHint}>
-            Revisa las solicitudes pendientes enviadas o recibidas.
-          </Text>
-          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>
-              Ver transferencias pendientes
+            <Text style={styles.sectionTitle}>Menciones a roles</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione un rol con @rol y notifique a
+              sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
+              tengan el permiso por alguno de sus roles.
             </Text>
-          </Pressable>
+            {permissions ? (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen roles
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen roles"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_ROLES", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionRolesAllowed}
+                />
+              </View>
+            ) : (
+              !permissionsError && (
+                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+              )
+            )}
+            {isSavingPermissions && (
+              <Text style={styles.sectionHint}>Guardando...</Text>
+            )}
+            {permissionsError && (
+              <Text accessibilityRole="alert" style={styles.settingsError}>
+                {permissionsError}
+              </Text>
+            )}
+            {permissions && !permissions.canManage && (
+              <Text style={styles.sectionHint}>
+                Solo el dueño o un administrador puede cambiar esta opción.
+              </Text>
+            )}
 
-          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
-            Zona de riesgo
-          </Text>
-          {isOwner ? (
-            <Pressable onPress={onDelete} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
-            </Pressable>
-          ) : (
-            <Pressable onPress={onLeave} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
-            </Pressable>
-          )}
+            <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione a todo el servidor con
+              @everyone. Está apagado por defecto: solo el dueño, los
+              administradores y quienes lo tengan por un rol pueden usarlo hasta
+              que lo actives.
+            </Text>
+            {permissions && (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen a todo el servidor
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_EVERYONE", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionEveryoneAllowed}
+                />
+              </View>
+            )}
 
-          <Pressable onPress={onClose} style={styles.primaryButton}>
-            <Text style={styles.primaryButtonText}>Cerrar</Text>
-          </Pressable>
+            <Text style={styles.sectionTitle}>Roles del servidor</Text>
+            <Text style={styles.sectionHint}>
+              Consulta la jerarquía de roles y administra sus permisos generales.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenRoles}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Roles</Text>
+            </Pressable>
+
+            <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+            <Text style={styles.sectionHint}>
+              Revisa las solicitudes pendientes enviadas o recibidas.
+            </Text>
+            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>
+                Ver transferencias pendientes
+              </Text>
+            </Pressable>
+
+            <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
+              Zona de riesgo
+            </Text>
+            {isOwner ? (
+              <Pressable onPress={onDelete} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={onLeave} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+              </Pressable>
+            )}
+
+            <Pressable onPress={onClose} style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>Cerrar</Text>
+            </Pressable>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -739,6 +767,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
 
   const isOwner = canReorder(ownerId, user?.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
+  const notificationSettings = useNotificationSettings();
 
   const confirmLeave = () => {
     Alert.alert(
@@ -914,9 +943,11 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {!order.editing && (
         <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />
       )}
-      {!order.editing && canManageChannelPermissions && (
+      {!order.editing && (
         <Text style={styles.sectionHint}>
-          Mantené presionado un canal para editar sus permisos.
+          {canManageChannelPermissions
+            ? "Mantené presionado un canal para editar sus permisos y sus notificaciones."
+            : "Mantené presionado un canal para elegir sus notificaciones."}
         </Text>
       )}
       <DragOrderList
@@ -933,7 +964,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
         onChange={order.change}
         onDragging={order.setDragging}
         onItemLongPress={
-          canManageChannelPermissions && !order.editing
+          !order.editing
             ? (item) => {
                 if (item.kind === "channel") setOptionsChannel(item.channel);
               }
@@ -959,6 +990,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
         isUnread={(item) =>
           item.kind === "channel" && isChannelUnread(item.channel.id)
         }
+        isMuted={(item) =>
+          item.kind === "channel" &&
+          notificationSettings.effectiveLevel(server.id, item.channel.id).muted
+        }
         trailing={(item) => {
           // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
           if (item.kind !== "channel" || item.channel.type === "VOICE")
@@ -978,25 +1013,44 @@ export function ServerScreen({ server }: ServerScreenProps) {
 
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
-        channels.some((item) => item.id === optionsChannel.id) &&
-        canManageChannelPermissions && (
+        channels.some((item) => item.id === optionsChannel.id) && (
           <ActionSheet
             title={`Opciones de ${optionsChannel.name}`}
             visible
             onClose={() => setOptionsChannel(null)}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Editar permisos"
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-              onPress={() => {
-                const channel = optionsChannel;
-                setOptionsChannel(null);
-                go({ name: "channel-permissions", channel, server });
-              }}
-            >
-              <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-            </Pressable>
+            {canManageChannelPermissions && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Editar permisos"
+                style={[styles.secondaryButton, { minHeight: 48 }]}
+                onPress={() => {
+                  const channel = optionsChannel;
+                  setOptionsChannel(null);
+                  go({ name: "channel-permissions", channel, server });
+                }}
+              >
+                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
+              </Pressable>
+            )}
+            <NotificationSettingsOptions
+              muteLabel="Silenciar canal"
+              setting={
+                notificationSettings.channelSetting(optionsChannel.id) ?? {
+                  level: null,
+                  muted: false,
+                }
+              }
+              inheritLabel="Usar la del servidor"
+              inheritedLevel={notificationSettings.effectiveLevel(server.id).level}
+              onChange={(setting) =>
+                notificationSettings.updateChannel(
+                  server.id,
+                  optionsChannel.id,
+                  setting,
+                )
+              }
+            />
             <Pressable
               accessibilityRole="button"
               onPress={() => setOptionsChannel(null)}
@@ -1208,6 +1262,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: spacing.xl,
   },
+  settingsCard: { maxHeight: "100%" },
   modalCard: {
     width: "100%",
     maxWidth: 420,
