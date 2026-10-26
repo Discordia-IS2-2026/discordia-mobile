@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  useAuth,
   useCommonServers,
   usePublicProfile,
   useUserPresence,
@@ -48,6 +49,7 @@ export function PublicProfileScreen({
   back = HOME,
 }: PublicProfileScreenProps) {
   const { go } = useNav();
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const { profile, isLoading, notFound, error, reload } =
     usePublicProfile(userId);
@@ -59,6 +61,7 @@ export function PublicProfileScreen({
   } = useCommonServers(userId, Boolean(profile));
   const { presence } = useUserPresence([userId]);
   const status = presence[userId] ?? 'offline';
+  const isSelf = user?.id.toLowerCase() === userId.toLowerCase();
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -97,8 +100,9 @@ export function PublicProfileScreen({
       {!isLoading && notFound && (
         <View style={styles.state}>
           <Text style={styles.stateTitle}>Perfil no disponible</Text>
+          <Text style={styles.stateText}>Este perfil no está disponible.</Text>
           <Text style={styles.stateText}>
-            No pudimos cargar este perfil.
+            La cuenta puede haber sido suspendida o eliminada.
           </Text>
         </View>
       )}
@@ -138,6 +142,18 @@ export function PublicProfileScreen({
               />
               <Text style={styles.statusText}>{PRESENCE_LABEL[status]}</Text>
             </View>
+            {!isSelf && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Mandar mensaje directo a ${profile.name}`}
+                onPress={() =>
+                  go({ name: 'direct-message', recipientId: userId })
+                }
+                style={styles.dmButton}
+              >
+                <Text style={styles.dmButtonText}>Mandar MD</Text>
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.card}>
@@ -282,6 +298,18 @@ const styles = StyleSheet.create({
   statusText: {
     color: colors.textSecondary,
     fontSize: 13,
+  },
+  dmButton: {
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+  },
+  dmButtonText: {
+    color: colors.textStrong,
+    fontSize: 14,
+    fontWeight: '600',
   },
   card: {
     padding: spacing.lg,
