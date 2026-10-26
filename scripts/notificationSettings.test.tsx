@@ -29,6 +29,8 @@ import { NavigationProvider } from "../src/navigation";
 import { colors } from "../src/theme";
 import { pushDestination } from "../src/push/pushDestination";
 import { HomeScreen } from "../src/screens/HomeScreen";
+import { ServersProvider } from "../src/servers";
+import { ServerRail } from "../src/components/ServerRail";
 import { ServerScreen } from "../src/screens/ServerScreen";
 
 vi.mock("react-native", () => import("./nativeTestHost"));
@@ -141,7 +143,10 @@ function renderWith(
           >
         }
       >
-        <NavigationProvider>{children}</NavigationProvider>
+        <NavigationProvider>
+          {/* Como en la app: HomeScreen y el rail leen la lista con useServers(). */}
+          <ServersProvider>{children}</ServersProvider>
+        </NavigationProvider>
       </NotificationSettingsProvider>
     </AuthContext.Provider>,
   );
@@ -329,8 +334,11 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
       muted: true,
     });
 
-    // El servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
-    expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
+    // El servidor silenciado se ve en el rail, el encabezado y el inicio, no en cada canal.
+    for (const name of ["# general", "# random"]) {
+      const row = screen.getByText(name).closest("[tabindex]") as HTMLElement;
+      expect(within(row).queryByRole("img", { name: "Silenciado" })).toBeNull();
+    }
     expect(screen.queryByRole("button", { name: /silenciado/ })).toBeNull();
   });
 
@@ -442,6 +450,61 @@ describe("HomeScreen: servidores silenciados", () => {
     expect(
       screen.queryByRole("button", { name: /Alpha, Servidor, silenciado/ }),
     ).toBeNull();
+  });
+});
+
+describe("ServerRail: servidores silenciados", () => {
+  it("muestra el badge de la campana solo en el servidor silenciado y suma silenciado al label", async () => {
+    const { api } = renderWith(<ServerRail />, {
+      servers: [{ serverId: "s2", level: null, muted: true }],
+      channels: [],
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    const beta = await screen.findByRole("tab", { name: "Beta, silenciado" });
+    expect(
+      within(beta).getByRole("img", { name: "Silenciado" }),
+    ).toBeInTheDocument();
+    // El ícono del servidor (sus iniciales) no cambia.
+    expect(beta).toHaveTextContent("B");
+
+    const alpha = screen.getByRole("tab", { name: "Alpha" });
+    expect(within(alpha).queryByRole("img", { name: "Silenciado" })).toBeNull();
+  });
+
+  it("sin servidores silenciados no hay badge y el label es solo el nombre", async () => {
+    renderWith(<ServerRail />);
+
+    await screen.findByRole("tab", { name: "Beta" });
+    expect(screen.getByRole("tab", { name: "Alpha" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /silenciado/ })).toBeNull();
+  });
+
+  it("se actualiza al silenciar el servidor desde Ajustes, junto con el encabezado", async () => {
+    renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+    // La barra superior: el bloque del título y sus botones (Ajustes, menú, ...).
+    const header = () =>
+      screen.getByRole("button", { name: "Ajustes" }).parentElement!;
+    expect(
+      within(header()).queryByRole("img", { name: "Silenciado" }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const settings = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+
+    expect(
+      within(
+        await screen.findByRole("tab", { name: "Alpha, silenciado" }),
+      ).getByRole("img", { name: "Silenciado" }),
+    ).toBeInTheDocument();
+    expect(
+      within(header()).getByRole("img", { name: "Silenciado" }),
+    ).toBeInTheDocument();
   });
 });
 

@@ -50,6 +50,7 @@ import {
   VolumeIcon,
 } from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
+import { MutedIcon } from "../components/MutedIcon";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -838,9 +839,15 @@ export function ServerScreen({ server }: ServerScreenProps) {
       <View style={styles.container}>
         <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
           <View style={styles.titleBlock}>
-            <Text numberOfLines={1} style={styles.title}>
-              {server.name}
-            </Text>
+            <View style={styles.titleRow}>
+              <Text numberOfLines={1} style={styles.title}>
+                {server.name}
+              </Text>
+              {/* Servidor silenciado: la campana junto al nombre, como el encabezado de la web. */}
+              {notificationSettings.serverSetting(server.id)?.muted ? (
+                <MutedIcon size={14} />
+              ) : null}
+            </View>
             <Text style={styles.subtitle}>
               {members.length} {members.length === 1 ? "miembro" : "miembros"}
             </Text>
@@ -1224,7 +1231,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     marginRight: 2,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   title: {
+    flexShrink: 1,
     color: colors.text,
     fontSize: 15,
     lineHeight: 22,
