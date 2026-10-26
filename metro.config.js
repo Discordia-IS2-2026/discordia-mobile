@@ -5,9 +5,10 @@
 //   core (socket.io-client, @stomp/stompjs), que mobile no instala.
 // - La búsqueda jerárquica queda activa (default de Metro): npm deja algunos
 //   paquetes anidados (ej. node_modules/expo/node_modules/expo-asset).
-// - react y react-native se resuelven SIEMPRE desde mobile: desde core, la
-//   búsqueda jerárquica encontraría primero la copia de discordia-web y el bundle
-//   tendría dos Reacts (hooks rotos).
+// - react y react-native se resuelven SIEMPRE desde index.ts de mobile (su
+//   node_modules o, si npm lo hoisteó, el de la raíz): desde core, la búsqueda
+//   jerárquica podría encontrar la copia de discordia-web y el bundle tendría dos
+//   Reacts (hooks rotos).
 const { getDefaultConfig } = require('expo/metro-config');
 const path = require('node:path');
 
@@ -29,7 +30,14 @@ config.resolver.nodeModulesPaths = [
 // el de mobile. Incluye los subpaths (react/jsx-runtime, react-native/Libraries/...).
 const SINGLETONS = ['react', 'react-native'];
 const projectOrigin = path.join(projectRoot, 'index.ts');
+// npm workspaces instala en la raíz de discordia/ y hoistea lo que no choca:
+// react queda anidado en mobile (mobile pide 19.2.3 y la web 19.3.x) y
+// react-native se instala una sola vez en discordia/node_modules. Las dos
+// ubicaciones son válidas; la que no vale es la copia de discordia-web.
 const projectNodeModules = path.join(projectRoot, 'node_modules') + path.sep;
+const rootNodeModules = path.join(monorepoRoot, 'node_modules') + path.sep;
+const isSingletonFromProject = (filePath) =>
+  filePath.startsWith(projectNodeModules) || filePath.startsWith(rootNodeModules);
 
 const isSingleton = (moduleName) =>
   SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
@@ -48,15 +56,16 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Los singletons se resuelven como si los importara index.ts de mobile, venga
   // de donde venga el import (core, una dependencia, mobile): la búsqueda
-  // jerárquica encuentra primero discordia-mobile/node_modules, exista o no
-  // discordia-web/node_modules. Si igual quedara afuera (mobile sin instalar),
-  // falla el bundle en vez de meter una segunda copia en silencio.
+  // jerárquica encuentra primero discordia-mobile/node_modules y, si npm lo
+  // hoisteó, discordia/node_modules. Así todos comparten la misma copia. Si
+  // igual resolviera afuera (p. ej. la copia de discordia-web), falla el bundle
+  // en vez de meter una segunda copia en silencio.
   if (isSingleton(moduleName)) {
     const resolution = resolve({ ...context, originModulePath: projectOrigin }, moduleName, platform);
-    if (resolution.type === 'sourceFile' && !resolution.filePath.startsWith(projectNodeModules)) {
+    if (resolution.type === 'sourceFile' && !isSingletonFromProject(resolution.filePath)) {
       throw new Error(
-        `${moduleName} se resolvió fuera de discordia-mobile/node_modules (${resolution.filePath}). ` +
-          'Corré npm install en discordia-mobile.',
+        `${moduleName} se resolvió fuera del workspace de mobile (${resolution.filePath}). ` +
+          'Corré npm install en discordia/.',
       );
     }
     return resolution;

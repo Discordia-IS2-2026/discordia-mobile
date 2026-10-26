@@ -5,6 +5,7 @@ import {
   BackHandler,
   Modal,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
@@ -22,6 +23,7 @@ import {
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
+  useServerMembers,
   useUnread,
 } from "@discordia/core";
 import type {
@@ -35,6 +37,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
+import { ServerRail } from "../components/ServerRail";
+import {
+  BellIcon,
+  ChevronDownIcon,
+  HashIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  UsersIcon,
+  VolumeIcon,
+} from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -62,6 +75,7 @@ function SettingsModal({
   onLeave,
   onOpenRoles,
   onOpenTransfers,
+  onOpenInvite,
 }: {
   server: ServerSummary;
   isOwner: boolean;
@@ -70,6 +84,7 @@ function SettingsModal({
   onLeave: () => void;
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
+  onOpenInvite: () => void;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
@@ -137,114 +152,136 @@ function SettingsModal({
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, styles.settingsCard]}>
           <Text style={styles.modalTitle}>Ajustes del servidor</Text>
           <Text style={styles.modalHint}>{server.name}</Text>
 
-          <Text style={styles.sectionTitle}>Menciones a roles</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione un rol con @rol y notifique a
-            sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
-            tengan el permiso por alguno de sus roles.
-          </Text>
-          {permissions ? (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen roles
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen roles"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_ROLES", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionRolesAllowed}
-              />
-            </View>
-          ) : (
-            !permissionsError && (
-              <Text style={styles.sectionHint}>Cargando permisos...</Text>
-            )
-          )}
-          {isSavingPermissions && (
-            <Text style={styles.sectionHint}>Guardando...</Text>
-          )}
-          {permissionsError && (
-            <Text accessibilityRole="alert" style={styles.settingsError}>
-              {permissionsError}
-            </Text>
-          )}
-          {permissions && !permissions.canManage && (
-            <Text style={styles.sectionHint}>
-              Solo el dueño o un administrador puede cambiar esta opción.
-            </Text>
-          )}
-
-          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione a todo el servidor con
-            @everyone. Está apagado por defecto: solo el dueño, los
-            administradores y quienes lo tengan por un rol pueden usarlo hasta
-            que lo actives.
-          </Text>
-          {permissions && (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen a todo el servidor
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_EVERYONE", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionEveryoneAllowed}
-              />
-            </View>
-          )}
-
-          <Text style={styles.sectionTitle}>Roles del servidor</Text>
-          <Text style={styles.sectionHint}>
-            Consulta la jerarquía de roles y administra sus permisos generales.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenRoles}
-            style={styles.secondaryButton}
+          <ScrollView
+            contentContainerStyle={styles.settingsScrollContent}
+            showsVerticalScrollIndicator={false}
+            style={styles.settingsScroll}
           >
-            <Text style={styles.secondaryButtonText}>Roles</Text>
-          </Pressable>
-
-          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
-          <Text style={styles.sectionHint}>
-            Revisa las solicitudes pendientes enviadas o recibidas.
-          </Text>
-          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>
-              Ver transferencias pendientes
+            <Text style={[styles.sectionTitle, styles.firstSectionTitle]}>
+              Invitar al servidor
             </Text>
-          </Pressable>
+            <Text style={styles.sectionHint}>
+              Generá un código y compartilo. La otra persona lo ingresa desde
+              Inicio → "Unirse con código".
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenInvite}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Invitar a personas</Text>
+            </Pressable>
 
-          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
-            Zona de riesgo
-          </Text>
-          {isOwner ? (
-            <Pressable onPress={onDelete} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+            <Text style={styles.sectionTitle}>Menciones a roles</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione un rol con @rol y notifique a
+              sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
+              tengan el permiso por alguno de sus roles.
+            </Text>
+            {permissions ? (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen roles
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen roles"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_ROLES", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionRolesAllowed}
+                />
+              </View>
+            ) : (
+              !permissionsError && (
+                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+              )
+            )}
+            {isSavingPermissions && (
+              <Text style={styles.sectionHint}>Guardando...</Text>
+            )}
+            {permissionsError && (
+              <Text accessibilityRole="alert" style={styles.settingsError}>
+                {permissionsError}
+              </Text>
+            )}
+            {permissions && !permissions.canManage && (
+              <Text style={styles.sectionHint}>
+                Solo el dueño o un administrador puede cambiar esta opción.
+              </Text>
+            )}
+
+            <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione a todo el servidor con
+              @everyone. Está apagado por defecto: solo el dueño, los
+              administradores y quienes lo tengan por un rol pueden usarlo hasta
+              que lo actives.
+            </Text>
+            {permissions && (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen a todo el servidor
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_EVERYONE", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionEveryoneAllowed}
+                />
+              </View>
+            )}
+
+            <Text style={styles.sectionTitle}>Roles del servidor</Text>
+            <Text style={styles.sectionHint}>
+              Consulta la jerarquía de roles y administra sus permisos generales.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenRoles}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Roles</Text>
             </Pressable>
-          ) : (
-            <Pressable onPress={onLeave} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+
+            <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+            <Text style={styles.sectionHint}>
+              Revisa las solicitudes pendientes enviadas o recibidas.
+            </Text>
+            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>
+                Ver transferencias pendientes
+              </Text>
             </Pressable>
-          )}
+
+            <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
+              Zona de riesgo
+            </Text>
+            {isOwner ? (
+              <Pressable onPress={onDelete} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={onLeave} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+              </Pressable>
+            )}
+
+          </ScrollView>
 
           <Pressable onPress={onClose} style={styles.primaryButton}>
             <Text style={styles.primaryButtonText}>Cerrar</Text>
@@ -738,6 +775,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [reloadChannels, reloadCategories, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { members } = useServerMembers(server.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
 
   const confirmLeave = () => {
@@ -769,62 +807,82 @@ export function ServerScreen({ server }: ServerScreenProps) {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "home" })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          {server.name}
-        </Text>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "members", server })}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Miembros</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsInviteOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Invitar</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsSettingsOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Ajustes</Text>
-        </Pressable>
-      </View>
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <View style={styles.container}>
+        <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+          <View style={styles.titleBlock}>
+            <Text numberOfLines={1} style={styles.title}>
+              {server.name}
+            </Text>
+            <Text style={styles.subtitle}>
+              {members.length} {members.length === 1 ? "miembro" : "miembros"}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityLabel="Ajustes"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ShieldIcon size={16} strokeWidth={1.2} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Menú del servidor"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ChevronDownIcon size={14} />
+          </Pressable>
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityLabel="Notificaciones"
+            disabled={order.editing}
+            onPress={() => go({ name: "notifications" })}
+          >
+            <BellIcon size={18} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Miembros"
+            disabled={order.editing}
+            onPress={() => go({ name: "members", server })}
+          >
+            <UsersIcon size={18} />
+          </Pressable>
+        </View>
 
-      {!order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buscar mensajes en este servidor"
-          onPress={() => go({ name: "message-search", server })}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Buscar mensajes</Text>
-        </Pressable>
-      )}
+        {!order.editing && (
+          <View style={styles.searchRow}>
+            <Pressable
+              accessibilityLabel="Buscar mensajes en este servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "message-search", server })}
+              style={styles.searchField}
+            >
+              <SearchIcon color={colors.textTertiary} size={16} />
+              <Text style={styles.searchText}>Buscar</Text>
+            </Pressable>
+          </View>
+        )}
 
-      {order.canManage && !order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={isLoading || Boolean(error)}
-          onPress={order.start}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Editar orden</Text>
-        </Pressable>
-      )}
+        {order.canManage && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={isLoading || Boolean(error)}
+            onPress={order.start}
+            style={styles.editOrderLink}
+          >
+            <Text style={styles.editOrderText}>Editar orden de canales</Text>
+          </Pressable>
+        )}
+        {isOwner && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsCategoryOpen(true)}
+            style={styles.newCategoryLink}
+          >
+            <Text style={styles.editOrderText}>+ Nueva categoría</Text>
+          </Pressable>
+        )}
 
       {order.editing && (
         <View style={styles.editBar}>
@@ -872,28 +930,6 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      {isOwner && !order.editing && (
-        <View style={styles.actions}>
-          <Pressable
-            onPress={() => setChannelType("TEXT")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal texto</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setChannelType("VOICE")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal voz</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setIsCategoryOpen(true)}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Categoría</Text>
-          </Pressable>
-        </View>
-      )}
 
       {(error || access.error) && !order.editing && (
         <View style={styles.errorBox}>
@@ -938,6 +974,29 @@ export function ServerScreen({ server }: ServerScreenProps) {
                 if (item.kind === "channel") setOptionsChannel(item.channel);
               }
             : undefined
+        }
+        leading={(item) =>
+          item.kind === "channel" && item.channel.type === "VOICE" ? (
+            <VolumeIcon size={16} />
+          ) : (
+            <HashIcon size={16} strokeWidth={1.4} />
+          )
+        }
+        headingAction={(item) =>
+          order.canManage ? (
+            <Pressable
+              accessibilityLabel={`Crear canal en ${item.name}`}
+              onPress={() =>
+                setChannelType(
+                  item.kind === "category" && /voz|voice/i.test(item.name)
+                    ? "VOICE"
+                    : "TEXT",
+                )
+              }
+            >
+              <PlusIcon size={14} strokeWidth={1.3} />
+            </Pressable>
+          ) : null
         }
         onItemPress={(item) => {
           if (order.editing || item.kind !== "channel") return;
@@ -1026,6 +1085,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
             setIsSettingsOpen(false);
             go({ name: "transfers", serverId: server.id, server });
           }}
+          onOpenInvite={() => {
+            setIsSettingsOpen(false);
+            setIsInviteOpen(true);
+          }}
           server={server}
         />
       )}
@@ -1059,6 +1122,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
           server={server}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -1075,9 +1139,73 @@ const styles = StyleSheet.create({
   editError: { color: "#f08d91", fontSize: 13 },
   saveOrderButton: { backgroundColor: colors.accent },
   saveOrderText: { color: colors.text, fontWeight: "700", fontSize: 13 },
+  shell: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
+  },
+  topbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.panelSunken,
+  },
+  titleBlock: {
+    flexShrink: 1,
+    marginRight: 2,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  subtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  spacer: {
+    flex: 1,
+  },
+  searchRow: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  searchField: {
+    height: 35,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: colors.panelElevated,
+  },
+  searchText: {
+    color: colors.textTertiary,
+    fontSize: 13,
+  },
+  editOrderLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingVertical: 4,
+  },
+  editOrderText: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  newCategoryLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    paddingVertical: 8,
   },
   header: {
     flexDirection: "row",
@@ -1085,41 +1213,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
     color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
+  },
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
-    flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 14,
   },
   headerAction: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 1,
     backgroundColor: colors.panelElevated,
   },
   headerActionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   actions: {
     flexDirection: "row",
@@ -1129,18 +1264,16 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: radius.sm,
+    minHeight: 40,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelElevated,
   },
   actionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   errorBox: {
     margin: spacing.lg,
@@ -1165,10 +1298,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   category: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+    color: colors.textTertiary,
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 0.6,
     textTransform: "uppercase",
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
@@ -1178,7 +1311,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     borderRadius: radius.sm,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.sm,
   },
   pressed: {
@@ -1216,6 +1349,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.xl,
     backgroundColor: colors.panel,
+  },
+  // Ajustes tiene muchas secciones: card más chica y con scroll propio.
+  settingsCard: {
+    maxWidth: 330,
+    maxHeight: "70%",
+    padding: spacing.lg,
+  },
+  settingsScroll: {
+    flexShrink: 1,
+  },
+  settingsScrollContent: {
+    paddingBottom: spacing.xs,
+  },
+  firstSectionTitle: {
+    marginTop: 0,
   },
   modalTitle: {
     color: colors.textStrong,

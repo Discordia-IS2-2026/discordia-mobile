@@ -16,9 +16,13 @@ import {
   ApiError,
   AuthContext,
   clearServerPermissionsCache,
+  clearServerRolesCache,
   clearUserProfilesCache,
+  configureDiscordia,
+  createMemoryStorage,
   invitesApi,
   serversApi,
+  storeSession,
   UnreadContext,
   usersApi,
 } from "@discordia/core";
@@ -38,6 +42,7 @@ import type { Route } from "../src/navigation";
 import { BansScreen } from "../src/screens/BansScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
+import { ServersProvider } from "../src/servers";
 import { VoiceContext } from "../src/voice/VoiceContext";
 import type { VoiceContextValue } from "../src/voice/VoiceContext";
 
@@ -189,12 +194,14 @@ function renderApp(
   return render(
     <AuthContext.Provider value={authFor(userId)}>
       <NavigationProvider>
-        <UnreadContext.Provider value={unreadValue()}>
-          <VoiceContext.Provider value={voiceValue}>
-            <MembershipRevocationWatcher />
-            {extra ?? <Router initial={initial} />}
-          </VoiceContext.Provider>
-        </UnreadContext.Provider>
+        <ServersProvider>
+          <UnreadContext.Provider value={unreadValue()}>
+            <VoiceContext.Provider value={voiceValue}>
+              <MembershipRevocationWatcher />
+              {extra ?? <Router initial={initial} />}
+            </VoiceContext.Provider>
+          </UnreadContext.Provider>
+        </ServersProvider>
       </NavigationProvider>
     </AuthContext.Provider>,
   );
@@ -211,8 +218,23 @@ const permissionsFor = (canManage: boolean) => ({
 });
 
 beforeEach(() => {
+  configureDiscordia({
+    apiUrl: "https://example.invalid",
+    messagingUrl: "https://example.invalid",
+    storage: createMemoryStorage(),
+  });
+  storeSession({
+    user: authFor(MEMBER).user!,
+    access_token: "test-token",
+    refresh_token: "test-refresh",
+    expires_in: 3600,
+  });
+  clearServerRolesCache();
   clearUserProfilesCache();
   clearServerPermissionsCache();
+  vi.spyOn(serversApi, "list").mockResolvedValue([server]);
+  // La sección por rol no es el objeto de estos tests: sin roles, todos caen en MIEMBROS.
+  vi.spyOn(serversApi, "listRoles").mockResolvedValue({ data: [] });
   vi.spyOn(serversApi, "getDefaultPermissions").mockResolvedValue(
     permissionsFor(false) as never,
   );
@@ -233,6 +255,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   membershipListeners.clear();
   clearUserProfilesCache();
+  clearServerRolesCache();
 });
 
 const openMemberActions = async (name: string) => {
