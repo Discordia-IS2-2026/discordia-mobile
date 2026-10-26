@@ -13,7 +13,8 @@
           "microphonePermission": "Discordia usa el micrófono para que los demás te escuchen en los canales de voz."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "expo-font"
     ],
     "orientation": "portrait",
     "icon": "./assets/icon.png",
