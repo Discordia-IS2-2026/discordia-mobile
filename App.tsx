@@ -39,6 +39,7 @@ import { MembersScreen } from "./src/screens/MembersScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
@@ -101,6 +102,14 @@ function AuthenticatedContent() {
       return <LoginScreen />;
     case "profile":
       return <ProfileScreen />;
+    case "public-profile":
+      return (
+        <PublicProfileScreen
+          key={route.userId}
+          userId={route.userId}
+          back={route.back}
+        />
+      );
     case "direct-messages":
       return <DirectMessagesScreen />;
     case "direct-message":

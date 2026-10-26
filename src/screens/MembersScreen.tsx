@@ -522,6 +522,20 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 onPress={() => {
                   setSelection(null);
                   go({
+                    name: "public-profile",
+                    userId: selected.userId.toLowerCase(),
+                    back: { name: "members", server },
+                  });
+                }}
+              >
+                <Text style={styles.menuText}>Ver perfil</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.menuAction}
+                onPress={() => {
+                  setSelection(null);
+                  go({
                     name: "direct-message",
                     recipientId: selected.userId.toLowerCase(),
                   });
