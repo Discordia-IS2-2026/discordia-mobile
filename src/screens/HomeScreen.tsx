@@ -30,7 +30,8 @@ import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
 import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
-import { BellIcon, MessageSquareIcon, PlusIcon } from '../components/icons';
+import { MessageSquareIcon, PlusIcon } from '../components/icons';
+import { NotificationBell } from '../components/NotificationBell';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
@@ -174,14 +175,6 @@ export function HomeScreen() {
   const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
-  const notificationCount = totalMentionCount + totalDirectUnreadCount;
-  const notificationsLabel = [
-    'Notificaciones',
-    totalMentionCount > 0 && mentionCountLabel(totalMentionCount),
-    totalDirectUnreadCount > 0 && unreadMessagesLabel(totalDirectUnreadCount),
-  ]
-    .filter(Boolean)
-    .join(', ');
   const directsLabel =
     totalDirectUnreadCount > 0
       ? `Mensajes directos, ${unreadMessagesLabel(totalDirectUnreadCount)}`
@@ -241,18 +234,7 @@ export function HomeScreen() {
               {servers.length} {servers.length === 1 ? 'servidor' : 'servidores'}
             </Text>
           </View>
-          <Pressable
-            accessibilityLabel={notificationsLabel}
-            accessibilityRole="button"
-            onPress={() => go({ name: 'notifications' })}
-          >
-            <BellIcon size={18} />
-            <MentionBadge
-              count={notificationCount}
-              label={(count) => (count === 1 ? '1 notificación' : `${count} notificaciones`)}
-              style={styles.bellBadge}
-            />
-          </Pressable>
+          <NotificationBell back={{ name: 'home' }} />
           <Pressable
             accessibilityLabel="Tu perfil"
             accessibilityRole="button"
@@ -545,20 +527,6 @@ const styles = StyleSheet.create({
   },
   bellIcon: {
     fontSize: 18,
-  },
-  // Como el de los servidores: sobresale de la esquina, con borde del color del header.
-  // El borde de 2 se suma afuera del badge de 18 (MentionBadge): si no se agranda la
-  // caja, el número queda sin lugar y se corre a la derecha (y se corta).
-  bellBadge: {
-    position: 'absolute',
-    right: -8,
-    top: -8,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 3,
-    borderWidth: 2,
-    borderColor: colors.panel,
   },
   actionText: {
     color: colors.textMuted,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -58,27 +58,35 @@ function useServerNames(): (serverId: string) => string {
  * (menciones y DMs de los últimos 30 días). Cada pestaña se monta al elegirla:
  * el historial se recarga cada vez.
  */
-export function NotificationsScreen({ initialTab = 'unread' }: { initialTab?: NotificationsTab }) {
+export function NotificationsScreen({
+  initialTab = 'unread',
+  back,
+}: {
+  initialTab?: NotificationsTab;
+  /** La pantalla que abrió la campana; sin ella, el inicio. */
+  back?: Route;
+}) {
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<NotificationsTab>(initialTab);
   const serverName = useServerNames();
+  const goBack = useCallback(() => go(back ?? { name: 'home' }), [go, back]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      go({ name: 'home' });
+      goBack();
       return true;
     });
     return () => subscription.remove();
-  }, [go]);
+  }, [goBack]);
 
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
         <Pressable
-          accessibilityLabel="Volver a servidores"
+          accessibilityLabel="Volver"
           accessibilityRole="button"
-          onPress={() => go({ name: 'home' })}
+          onPress={goBack}
           style={styles.back}
         >
           <Text style={styles.backText}>‹</Text>
@@ -104,9 +112,9 @@ export function NotificationsScreen({ initialTab = 'unread' }: { initialTab?: No
         })}
       </View>
       {tab === 'unread' ? (
-        <UnreadTab bottomInset={insets.bottom} serverName={serverName} />
+        <UnreadTab bottomInset={insets.bottom} serverName={serverName} back={back} />
       ) : (
-        <HistoryTab bottomInset={insets.bottom} serverName={serverName} />
+        <HistoryTab bottomInset={insets.bottom} serverName={serverName} back={back} />
       )}
     </View>
   );
@@ -115,16 +123,18 @@ export function NotificationsScreen({ initialTab = 'unread' }: { initialTab?: No
 interface TabProps {
   bottomInset: number;
   serverName: (serverId: string) => string;
+  /** El "volver" de Notificaciones: se conserva al abrir un canal y regresar. */
+  back?: Route;
 }
 
 /** Canales sin leer agrupados por servidor y DMs sin leer; el ack-all limpia los dos. */
-function UnreadTab({ bottomInset, serverName }: TabProps) {
+function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
   const { go } = useNav();
   const { user } = useAuth();
   const { unreadByServer, unreadDirects, markAllRead } = useUnread();
   const [isMarking, setIsMarking] = useState(false);
   const [participants, setParticipants] = useState<Record<string, string[]>>({});
-  const back: Route = { name: 'notifications', tab: 'unread' };
+  const back: Route = { name: 'notifications', tab: 'unread', back: origin };
 
   const unreadChannels = useMemo(
     () =>
@@ -249,7 +259,7 @@ function UnreadTab({ bottomInset, serverName }: TabProps) {
 }
 
 /** Menciones y DMs de los últimos 30 días, del más nuevo al más viejo. Sin contenido. */
-function HistoryTab({ bottomInset, serverName }: TabProps) {
+function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
   const { go } = useNav();
   const { items, isLoading, isLoadingMore, error, hasMore, hasLoaded, refresh, loadMore, retry } =
     useNotificationHistory();
@@ -285,7 +295,7 @@ function HistoryTab({ bottomInset, serverName }: TabProps) {
             name: 'channel-link',
             serverId: item.serverId,
             channelId: item.channelId,
-            back: { name: 'notifications', tab: 'history' },
+            back: { name: 'notifications', tab: 'history', back: origin },
           }
         : { name: 'direct-message', conversationId: item.conversationId },
     );

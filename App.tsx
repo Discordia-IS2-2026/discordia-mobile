@@ -175,7 +175,9 @@ function AuthenticatedContent() {
         />
       );
     case "notifications":
-      return <NotificationsScreen initialTab={route.tab} />;
+      return (
+        <NotificationsScreen initialTab={route.tab} back={route.back} />
+      );
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":

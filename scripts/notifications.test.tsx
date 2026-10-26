@@ -171,13 +171,16 @@ function Router({ initial }: { initial: Route }) {
   useEffect(() => go(initial), [go, initial]);
   switch (route.name) {
     case 'notifications':
-      return <NotificationsScreen initialTab={route.tab} />;
-    case 'channel-link':
+      return <NotificationsScreen initialTab={route.tab} back={route.back} />;
+    case 'channel-link': {
+      // Si se llegó desde Notificaciones, a dónde vuelve Notificaciones después.
+      const origin = route.back?.name === 'notifications' ? route.back.back?.name : undefined;
       return initial.name === 'channel-link' ? (
         <ChannelLinkScreen back={route.back} channelId={route.channelId} serverId={route.serverId} />
       ) : (
-        <p>{`link ${route.serverId}/${route.channelId} desde ${route.back?.name}`}</p>
+        <p>{`link ${route.serverId}/${route.channelId} desde ${route.back?.name}${origin ? ` (origen ${origin})` : ''}`}</p>
       );
+    }
     case 'channel':
       return <p>{`canal ${route.channel.name} en ${route.server.name}`}</p>;
     case 'server':
@@ -472,6 +475,50 @@ describe('NotificationsScreen: historial (82)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Historial' }));
     expect(screen.getByRole('tab', { name: 'Historial' })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('NotificationsScreen: volver', () => {
+  it('"Volver" regresa a la pantalla que abrió la campana', async () => {
+    mocks.history.mockResolvedValue({ items: [], nextCursor: null });
+    render(
+      providers(<Router initial={{ name: 'notifications', back: { name: 'server', server: servers[0]! } }} />),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver' }));
+    expect(await screen.findByText('servidor Alpha')).toBeInTheDocument();
+  });
+
+  it('sin pantalla de origen vuelve al inicio', async () => {
+    render(providers(<Router initial={{ name: 'notifications' }} />));
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver' }));
+    expect(await screen.findByText('inicio')).toBeInTheDocument();
+  });
+
+  it('al abrir un canal desde el historial se conserva el origen para volver después', async () => {
+    mocks.history.mockResolvedValue({
+      items: [
+        {
+          id: 'mention:m1',
+          type: 'mention',
+          createdAt: '2026-10-21T10:00:00.000Z',
+          read: false,
+          serverId: 's1',
+          channelId: 'c1',
+          messageId: 'm1',
+          authorId: 'bruno',
+        },
+      ],
+      nextCursor: null,
+    });
+    render(
+      providers(
+        <Router
+          initial={{ name: 'notifications', tab: 'history', back: { name: 'server', server: servers[0]! } }}
+        />,
+      ),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Bruno te mencionó/ }));
+    expect(await screen.findByText('link s1/c1 desde notifications (origen server)')).toBeInTheDocument();
   });
 });
 

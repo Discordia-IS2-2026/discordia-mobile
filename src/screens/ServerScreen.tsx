@@ -40,7 +40,6 @@ import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
 import { ServerRail } from "../components/ServerRail";
 import {
-  BellIcon,
   ChevronDownIcon,
   HashIcon,
   PlusIcon,
@@ -51,6 +50,7 @@ import {
 } from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
 import { MutedIcon } from "../components/MutedIcon";
+import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -867,13 +867,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
             <ChevronDownIcon size={14} />
           </Pressable>
           <View style={styles.spacer} />
-          <Pressable
-            accessibilityLabel="Notificaciones"
+          <NotificationBell
+            back={{ name: "server", server }}
             disabled={order.editing}
-            onPress={() => go({ name: "notifications" })}
-          >
-            <BellIcon size={18} />
-          </Pressable>
+          />
           <Pressable
             accessibilityLabel="Miembros"
             disabled={order.editing}
