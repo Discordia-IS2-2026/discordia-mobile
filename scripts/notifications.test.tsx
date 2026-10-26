@@ -236,14 +236,16 @@ afterEach(() => {
 });
 
 describe('HomeScreen: DMs y "marcar todo"', () => {
-  it('31: badge con los DMs sin leer en "Mensajes directos" y en la campana', async () => {
+  it('31: badge con los DMs sin leer en "Mensajes directos"; en la campana, el punto (el número son solo menciones)', async () => {
     render(providers(<HomeScreen />, unreadValue({ totalDirectUnreadCount: 3, totalMentionCount: 2 })));
 
     const directs = await screen.findByRole('button', { name: 'Mensajes directos, 3 mensajes sin leer' });
     expect(within(directs).getByRole('img', { name: '3 mensajes sin leer' })).toHaveTextContent('3');
 
-    const bell = screen.getByRole('button', { name: 'Notificaciones, 2 menciones, 3 mensajes sin leer' });
-    expect(within(bell).getByRole('img', { name: '5 notificaciones' })).toHaveTextContent('5');
+    // Como la web: el badge de la campana cuenta solo menciones; los DMs encienden el punto.
+    const bell = screen.getByRole('button', { name: 'Notificaciones, 2 menciones' });
+    expect(within(bell).getByRole('img', { name: '2 menciones' })).toHaveTextContent('2');
+    expect(within(bell).getByRole('img', { name: 'tiene mensajes sin leer' })).toBeInTheDocument();
   });
 
   it('31: sin DMs sin leer no hay badge', async () => {

@@ -371,54 +371,119 @@ describe('ServerScreen (channels)', () => {
     );
     act(() => handlers.get('connect')?.());
 
+    // El badge de la fila del canal (la campana también cuenta menciones: se mira la fila).
+    const generalRow = () =>
+      screen.getByText('# general').closest('[tabindex]') as HTMLElement;
+    await screen.findByText('# general');
     expect(
-      await screen.findByRole('img', { name: '2 menciones' }),
+      await within(generalRow()).findByRole('img', { name: '2 menciones' }),
     ).toBeInTheDocument();
 
     // El canal queda abierto (como lo registra ChannelScreen): sin badge.
     act(() => openChannel('c1'));
-    expect(screen.queryByRole('img', { name: '2 menciones' })).toBeNull();
+    expect(
+      within(generalRow()).queryByRole('img', { name: '2 menciones' }),
+    ).toBeNull();
 
     act(() => openChannel(null));
     expect(
-      screen.getByRole('img', { name: '2 menciones' }),
+      within(generalRow()).getByRole('img', { name: '2 menciones' }),
     ).toBeInTheDocument();
   });
 });
 
-describe('Campana del encabezado en servidor y canal', () => {
-  const totals = () =>
-    unreadValue({ totalMentionCount: 2, totalDirectUnreadCount: 3 });
+describe('Campana de notificaciones (como la web)', () => {
+  const dot = (bell: HTMLElement) =>
+    within(bell).queryByRole('img', { name: 'tiene mensajes sin leer' });
+  const badge = (bell: HTMLElement) =>
+    within(bell).queryByRole('img', { name: /menci/ });
 
-  it('el servidor muestra el badge de menciones + DMs sin leer, como el inicio', async () => {
-    render(providers(<ServerScreen server={servers[0]!} />, totals()));
+  it('no leídos sin menciones: solo el punto blanco', async () => {
+    render(
+      providers(<HomeScreen />, unreadValue({ unreadServerIds: new Set(['s1']) })),
+    );
     const bell = await screen.findByRole('button', {
-      name: 'Notificaciones, 2 menciones, 3 mensajes sin leer',
+      name: 'Notificaciones, tiene mensajes sin leer',
     });
-    expect(
-      within(bell).getByRole('img', { name: '5 notificaciones' }),
-    ).toHaveTextContent('5');
+    expect(dot(bell)).toBeInTheDocument();
+    expect(badge(bell)).toBeNull();
   });
 
-  it('el canal también', async () => {
+  it('DMs sin leer sin menciones: también el punto, sin número', async () => {
+    render(providers(<HomeScreen />, unreadValue({ totalDirectUnreadCount: 3 })));
+    const bell = await screen.findByRole('button', {
+      name: 'Notificaciones, tiene mensajes sin leer',
+    });
+    expect(dot(bell)).toBeInTheDocument();
+    expect(badge(bell)).toBeNull();
+  });
+
+  it('con menciones: el badge con las menciones, junto con el punto', async () => {
+    render(
+      providers(
+        <HomeScreen />,
+        unreadValue({
+          unreadServerIds: new Set(['s1']),
+          totalMentionCount: 2,
+          totalDirectUnreadCount: 3,
+        }),
+      ),
+    );
+    const bell = await screen.findByRole('button', {
+      name: 'Notificaciones, 2 menciones',
+    });
+    expect(badge(bell)).toHaveAccessibleName('2 menciones');
+    expect(badge(bell)).toHaveTextContent('2');
+    expect(dot(bell)).toBeInTheDocument();
+  });
+
+  it('el número tiene tope 9+, como la web (el label dice el número real)', async () => {
+    render(
+      providers(
+        <HomeScreen />,
+        unreadValue({ unreadServerIds: new Set(['s1']), totalMentionCount: 12 }),
+      ),
+    );
+    const bell = await screen.findByRole('button', {
+      name: 'Notificaciones, 12 menciones',
+    });
+    expect(badge(bell)).toHaveTextContent('9+');
+  });
+
+  it('todo leído: ni punto ni badge', async () => {
+    render(providers(<HomeScreen />, unreadValue()));
+    const bell = await screen.findByRole('button', { name: 'Notificaciones' });
+    expect(within(bell).queryByRole('img')).toBeNull();
+  });
+
+  it('el servidor y el canal usan la misma campana', async () => {
+    const totals = () =>
+      unreadValue({
+        unreadServerIds: new Set(['s1']),
+        totalMentionCount: 2,
+        totalDirectUnreadCount: 3,
+      });
+    const { unmount } = render(
+      providers(<ServerScreen server={servers[0]!} />, totals()),
+    );
+    let bell = await screen.findByRole('button', {
+      name: 'Notificaciones, 2 menciones',
+    });
+    expect(badge(bell)).toHaveTextContent('2');
+    expect(dot(bell)).toBeInTheDocument();
+    unmount();
+
     render(
       providers(
         <ChannelScreen channel={channels[0]!} server={servers[0]!} />,
         totals(),
       ),
     );
-    const bell = await screen.findByRole('button', {
-      name: 'Notificaciones, 2 menciones, 3 mensajes sin leer',
+    bell = await screen.findByRole('button', {
+      name: 'Notificaciones, 2 menciones',
     });
-    expect(
-      within(bell).getByRole('img', { name: '5 notificaciones' }),
-    ).toHaveTextContent('5');
-  });
-
-  it('sin nada sin leer no hay badge', async () => {
-    render(providers(<ServerScreen server={servers[0]!} />, unreadValue()));
-    const bell = await screen.findByRole('button', { name: 'Notificaciones' });
-    expect(within(bell).queryByRole('img')).toBeNull();
+    expect(badge(bell)).toHaveTextContent('2');
+    expect(dot(bell)).toBeInTheDocument();
   });
 });
 

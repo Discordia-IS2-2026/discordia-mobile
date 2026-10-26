@@ -55,6 +55,9 @@ vi.mock("@discordia/core", async (original) => ({
   useUnread: () => ({
     isChannelUnread: () => false,
     channelMentionCount: () => 0,
+    unreadServerIds: new Set(),
+    totalMentionCount: 0,
+    totalDirectUnreadCount: 0,
   }),
 }));
 
