@@ -4,6 +4,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useAuth, useNotificationSettings } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import logo from '../../assets/icon.png';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
@@ -20,7 +21,9 @@ interface ServerRailProps {
 export function ServerRail({ activeServerId }: ServerRailProps) {
   const { servers } = useServers();
   const { serverSetting } = useNotificationSettings();
-  const { go } = useNav();
+  const { go, route } = useNav();
+  // El inicio de la app (Home) es la pestaña del logo, como el botón de Discord.
+  const homeActive = !activeServerId && route.name === 'home';
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
@@ -42,6 +45,19 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
+        <Pressable
+          accessibilityLabel="Inicio"
+          accessibilityRole="tab"
+          accessibilityState={{ selected: homeActive }}
+          onPress={() => go({ name: 'home' })}
+          style={styles.item}
+        >
+          {homeActive ? <View style={styles.indicator} /> : null}
+          <Image source={logo} style={styles.logo} />
+        </Pressable>
+
+        <View style={styles.divider} />
+
         {servers.map((server) => {
           const active = server.id === activeServerId;
           // Silenciado: solo el badge de la campana en la esquina, como en la web.
@@ -169,6 +185,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.rail,
+  },
+  logo: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
   },
   avatarImage: {
     width: 40,

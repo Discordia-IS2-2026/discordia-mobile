@@ -66,6 +66,17 @@ function Screens() {
     }
   }, [user, go]);
 
+  // Con sesión (al abrir la app con la sesión guardada) se arranca en el inicio: la
+  // pestaña del logo del rail. Va antes que usePushNavigation para que tocar un push
+  // siga abriendo su destino.
+  const isAuthRoute =
+    route.name === "login" ||
+    route.name === "register" ||
+    route.name === "forgot";
+  useEffect(() => {
+    if (user && isAuthRoute) go({ name: "home" });
+  }, [user, isAuthRoute, go]);
+
   // Tocar un push abre su conversación; sin sesión, espera al login.
   usePushNavigation(user?.id ?? null, go);
 
