@@ -17,12 +17,14 @@ import {
   useMembershipEvents,
   useServerPermissions,
   useServerRoles,
+  useUserPresence,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Avatar } from "../components/Avatar";
+import { toAvatarStatus } from "../presence/avatarStatus";
 import { ServerRail } from "../components/ServerRail";
 import { ChevronDownIcon } from "../components/icons";
 import { useNav } from "../navigation";
@@ -249,6 +251,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
 
   const memberIds = members.map((member) => member.userId);
   const profiles = useUserProfiles(memberIds);
+  const { presence } = useUserPresence(memberIds);
 
   const items = useMemo<MemberItem[]>(() => {
     const known = new Set(roles.map((role) => role.id));
@@ -481,6 +484,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 name={profile?.name ?? member.userId}
                 uri={profile?.avatar_url}
                 size={36}
+                status={toAvatarStatus(presence[member.userId])}
               />
               <View style={styles.memberInfo}>
                 <Text
