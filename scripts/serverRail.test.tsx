@@ -1,10 +1,26 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AuthContext } from "@discordia/core";
-import type { AuthContextValue, ServerSummary } from "@discordia/core";
+import {
+  AuthContext,
+  NotificationSettingsContext,
+  UnreadContext,
+  resolveNotificationLevel,
+} from "@discordia/core";
+import type {
+  AuthContextValue,
+  NotificationSettingsContextValue,
+  ServerSummary,
+  UnreadContextValue,
+} from "@discordia/core";
 
 import { ServerRail } from "../src/components/ServerRail";
 import { NavigationProvider, useNav } from "../src/navigation";
@@ -39,7 +55,40 @@ const auth = {
 
 const servers: ServerSummary[] = [
   { id: "s1", name: "Alpha", iconUrl: null, ownerId: "other" },
+  { id: "s2", name: "Beta", iconUrl: null, ownerId: "other" },
 ];
+
+function unreadValue(
+  overrides: Partial<UnreadContextValue> = {},
+): UnreadContextValue {
+  return {
+    isChannelUnread: () => false,
+    unreadServerIds: new Set(),
+    unreadByServer: [],
+    channelMentionCount: () => 0,
+    serverMentionCount: () => 0,
+    totalMentionCount: 0,
+    directUnreadCount: () => 0,
+    totalDirectUnreadCount: 0,
+    unreadDirects: [],
+    markChannelRead: vi.fn(),
+    markDirectRead: vi.fn(),
+    markAllRead: vi.fn(async () => undefined),
+    setActiveChannel: vi.fn(),
+    setActiveConversation: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** Preferencias con estos servidores silenciados (el resto, sin configurar). */
+const mutedServers = (ids: string[]): NotificationSettingsContextValue => ({
+  serverSetting: (serverId) =>
+    ids.includes(serverId) ? { serverId, level: null, muted: true } : undefined,
+  channelSetting: () => undefined,
+  effectiveLevel: () => resolveNotificationLevel({}),
+  updateServer: vi.fn(),
+  updateChannel: vi.fn(),
+});
 
 /** Muestra la ruta actual y deja arrancar en una. */
 function RouteProbe({ start }: { start?: Route }) {
@@ -50,13 +99,22 @@ function RouteProbe({ start }: { start?: Route }) {
   return <span data-testid="route">{route.name}</span>;
 }
 
-const renderRail = (rail: ReactNode, start?: Route) =>
+const renderRail = (
+  rail: ReactNode,
+  start?: Route,
+  unread: UnreadContextValue = unreadValue(),
+  muted: string[] = [],
+) =>
   render(
     <AuthContext.Provider value={auth}>
       <NavigationProvider>
         <ServersProvider>
-          <RouteProbe start={start} />
-          {rail}
+          <UnreadContext.Provider value={unread}>
+            <NotificationSettingsContext.Provider value={mutedServers(muted)}>
+              <RouteProbe start={start} />
+              {rail}
+            </NotificationSettingsContext.Provider>
+          </UnreadContext.Provider>
         </ServersProvider>
       </NavigationProvider>
     </AuthContext.Provider>,
@@ -103,5 +161,87 @@ describe("ServerRail: pestaña de inicio", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Inicio" }));
 
     expect(screen.getByTestId("route")).toHaveTextContent("home");
+  });
+});
+
+describe("ServerRail: no leídos y menciones por servidor (como la web)", () => {
+  const pill = (tab: HTMLElement) =>
+    within(tab).queryByRole("img", { name: "tiene mensajes sin leer" });
+  const badge = (tab: HTMLElement) =>
+    within(tab).queryByRole("img", { name: /menci/ });
+
+  it("no leídos sin menciones: solo la barrita blanca", async () => {
+    renderRail(
+      <ServerRail />,
+      undefined,
+      unreadValue({ unreadServerIds: new Set(["s1"]) }),
+    );
+    const alpha = await screen.findByRole("tab", {
+      name: "Alpha, tiene mensajes sin leer",
+    });
+    expect(pill(alpha)).toBeInTheDocument();
+    expect(badge(alpha)).toBeNull();
+    // Beta no tiene nada.
+    const beta = screen.getByRole("tab", { name: "Beta" });
+    expect(within(beta).queryByRole("img")).toBeNull();
+  });
+
+  it("con menciones: el badge rojo junto con la barrita", async () => {
+    renderRail(
+      <ServerRail />,
+      undefined,
+      unreadValue({
+        unreadServerIds: new Set(["s1"]),
+        serverMentionCount: (id) => (id === "s1" ? 2 : 0),
+      }),
+    );
+    const alpha = await screen.findByRole("tab", {
+      name: "Alpha, tiene mensajes sin leer, 2 menciones",
+    });
+    expect(pill(alpha)).toBeInTheDocument();
+    expect(badge(alpha)).toHaveAccessibleName("2 menciones");
+    expect(badge(alpha)).toHaveTextContent("2");
+  });
+
+  it("en el servidor abierto la barrita no se dibuja (está la barra alta), pero el label lo dice", async () => {
+    renderRail(
+      <ServerRail activeServerId="s1" />,
+      undefined,
+      unreadValue({
+        unreadServerIds: new Set(["s1"]),
+        serverMentionCount: (id) => (id === "s1" ? 1 : 0),
+      }),
+    );
+    const alpha = await screen.findByRole("tab", {
+      name: "Alpha, tiene mensajes sin leer, 1 mención",
+    });
+    expect(pill(alpha)).toBeNull();
+    expect(badge(alpha)).toHaveTextContent("1");
+  });
+
+  it("silenciado no oculta la barrita ni el badge", async () => {
+    renderRail(
+      <ServerRail />,
+      undefined,
+      unreadValue({
+        unreadServerIds: new Set(["s1"]),
+        serverMentionCount: (id) => (id === "s1" ? 3 : 0),
+      }),
+      ["s1"],
+    );
+    const alpha = await screen.findByRole("tab", {
+      name: "Alpha, silenciado, tiene mensajes sin leer, 3 menciones",
+    });
+    expect(
+      within(alpha).getByRole("img", { name: "Silenciado" }),
+    ).toBeInTheDocument();
+    expect(pill(alpha)).toBeInTheDocument();
+    expect(badge(alpha)).toHaveTextContent("3");
+  });
+
+  it("todo leído: ni barrita ni badge", async () => {
+    renderRail(<ServerRail />);
+    const alpha = await screen.findByRole("tab", { name: "Alpha" });
+    expect(within(alpha).queryByRole("img")).toBeNull();
   });
 });
