@@ -311,11 +311,11 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     const settings = await screen.findByRole("dialog");
+    // Sin configuración: Solo menciones (el default) marcado; no hay "Usar la predeterminada".
     expect(
-      within(settings).getByRole("button", {
-        name: "Usar la predeterminada (Solo menciones)",
-      }),
+      within(settings).getByRole("button", { name: "Solo menciones" }),
     ).toHaveTextContent("●");
+    expect(within(settings).queryByText(/predeterminada/)).toBeNull();
     fireEvent.click(
       within(settings).getByRole("switch", { name: "Silenciar servidor" }),
     );
@@ -332,6 +332,56 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     // El servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
     expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
     expect(screen.queryByRole("button", { name: /silenciado/ })).toBeNull();
+  });
+
+  it("en el servidor, elegir Solo menciones guarda null (y borra la fila si queda vacía)", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />, {
+      servers: [{ serverId: "s1", level: "none", muted: false }],
+      channels: [],
+    });
+    await screen.findByText("# general");
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const settings = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(
+        within(settings).getByRole("button", { name: "Ninguno" }),
+      ).toHaveTextContent("●"),
+    );
+    fireEvent.click(
+      within(settings).getByRole("button", { name: "Solo menciones" }),
+    );
+    expect(api.deleteServer).toHaveBeenCalledWith("s1");
+    expect(api.putServer).not.toHaveBeenCalled();
+  });
+
+  it("explica Silenciar servidor y Ninguno en el servidor, pero no en el canal", async () => {
+    renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const settings = await screen.findByRole("dialog");
+    expect(
+      within(settings).getByText(
+        "No te avisa de nada en este servidor hasta que lo vuelvas a activar",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(settings).getByRole("button", { name: "Ninguno" }),
+      ).getByText("Sin avisos, salvo en los canales que configures aparte"),
+    ).toBeInTheDocument();
+    fireEvent.click(within(settings).getByRole("button", { name: "Cerrar" }));
+
+    longPress("# general");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).queryByText(/Sin avisos, salvo/)).toBeNull();
+    expect(
+      within(sheet).getByRole("button", {
+        name: "Usar la del servidor (Solo menciones)",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("los canales de voz no muestran el ícono ni las opciones de notificación", async () => {

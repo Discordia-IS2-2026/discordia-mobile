@@ -15,7 +15,6 @@ import {
 } from "react-native";
 
 import {
-  DEFAULT_NOTIFICATION_LEVEL,
   clearServerPermissionsCache,
   getUserErrorMessage,
   invitesApi,
@@ -155,14 +154,16 @@ function SettingsModal({
             </Text>
             <NotificationSettingsOptions
               muteLabel="Silenciar servidor"
+              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
+              levelHints={{
+                none: "Sin avisos, salvo en los canales que configures aparte",
+              }}
               setting={
                 notificationSettings.serverSetting(server.id) ?? {
                   level: null,
                   muted: false,
                 }
               }
-              inheritLabel="Usar la predeterminada"
-              inheritedLevel={DEFAULT_NOTIFICATION_LEVEL}
               onChange={(setting) =>
                 notificationSettings.updateServer(server.id, setting)
               }
@@ -1051,10 +1052,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
                     muted: false,
                   }
                 }
-                inheritLabel="Usar la del servidor"
-                inheritedLevel={
-                  notificationSettings.effectiveLevel(server.id).level
-                }
+                inherit={{
+                  label: "Usar la del servidor",
+                  level: notificationSettings.effectiveLevel(server.id).level,
+                }}
                 onChange={(setting) =>
                   notificationSettings.updateChannel(
                     server.id,
