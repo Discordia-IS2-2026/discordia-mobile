@@ -27,6 +27,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
+import { MutedIcon } from '../components/MutedIcon';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { unregisterForPush } from '../push/unregisterForPush';
@@ -379,7 +380,7 @@ export function HomeScreen() {
           const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
           const unread = unreadServerIds.has(item.id);
           const mentions = serverMentionCount(item.id);
-          // Silenciado: se atenúa, pero el punto y el badge de menciones siguen.
+          // Silenciado: solo la campana tachada; el nombre, el punto y el badge no cambian.
           const muted = serverSetting(item.id)?.muted ?? false;
           const label = [
             item.name,
@@ -402,16 +403,10 @@ export function HomeScreen() {
                 <MentionBadge count={mentions} style={styles.serverMentionBadge} />
               </View>
               <View style={styles.serverInfo}>
-                <Text style={[styles.serverName, unread && styles.serverNameUnread, muted && styles.serverNameMuted]}>
-                  {item.name}
-                </Text>
+                <Text style={[styles.serverName, unread && styles.serverNameUnread]}>{item.name}</Text>
                 <Text style={styles.serverMeta}>{meta}</Text>
               </View>
-              {muted && (
-                <View accessible accessibilityLabel="silenciado">
-                  <Text style={styles.mutedIcon}>🔕</Text>
-                </View>
-              )}
+              {muted && <MutedIcon size={16} />}
               {unread && (
                 <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
               )}
@@ -604,13 +599,6 @@ const styles = StyleSheet.create({
   serverNameUnread: {
     color: colors.textStrong,
     fontWeight: '800',
-  },
-  serverNameMuted: {
-    opacity: 0.5,
-  },
-  mutedIcon: {
-    fontSize: 14,
-    opacity: 0.75,
   },
   // Como en el rail de la web: punto claro.
   unreadDot: {

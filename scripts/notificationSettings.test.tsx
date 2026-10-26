@@ -24,7 +24,9 @@ import type {
   ServerSummary,
 } from "@discordia/core";
 
+import { MutedIcon } from "../src/components/MutedIcon";
 import { NavigationProvider } from "../src/navigation";
+import { colors } from "../src/theme";
 import { pushDestination } from "../src/push/pushDestination";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { ServerScreen } from "../src/screens/ServerScreen";
@@ -98,17 +100,26 @@ const servers: ServerSummary[] = [
   { id: "s1", name: "Alpha", iconUrl: null, ownerId: "other" },
   { id: "s2", name: "Beta", iconUrl: null, ownerId: "other" },
 ];
-const channel = (id: string, name: string, position: number): Channel => ({
+const channel = (
+  id: string,
+  name: string,
+  position: number,
+  type: "TEXT" | "VOICE" = "TEXT",
+): Channel => ({
   id,
   serverId: "s1",
   name,
-  type: "TEXT",
+  type,
   topic: null,
   categoryId: null,
   position,
   createdAt: "2026-01-01T00:00:00.000Z",
 });
-const channels = [channel("c1", "general", 0), channel("c2", "random", 1)];
+const channels = [
+  channel("c1", "general", 0),
+  channel("c2", "random", 1),
+  channel("c3", "charla", 2, "VOICE"),
+];
 
 function renderWith(
   children: ReactNode,
@@ -198,7 +209,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     expect(
       within(
         screen.getByRole("button", { name: "# general, silenciado" }),
-      ).getByRole("img", { name: "silenciado" }),
+      ).getByRole("img", { name: "Silenciado" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /random, silenciado/ }),
@@ -294,7 +305,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     ).toBeInTheDocument();
   });
 
-  it("Ajustes del servidor silencia el servidor: todos sus canales quedan atenuados", async () => {
+  it("Ajustes del servidor silencia el servidor: los canales no heredan el ícono", async () => {
     const { api } = renderWith(<ServerScreen server={servers[0]!} />);
     await screen.findByText("# general");
 
@@ -318,12 +329,50 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
       muted: true,
     });
 
+    // El servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
+    expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /silenciado/ })).toBeNull();
+  });
+
+  it("los canales de voz no muestran el ícono ni las opciones de notificación", async () => {
+    renderWith(<ServerScreen server={servers[0]!} />, {
+      servers: [],
+      channels: [{ serverId: "s1", channelId: "c3", level: null, muted: true }],
+    });
+    const voice = await screen.findByText("🔊 charla");
+    await act(async () => {});
+    expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
+
+    // Sin permisos de edición, el long-press no abre nada (no hay qué ofrecer).
+    fireEvent.contextMenu(voice.closest("[tabindex]")!);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("con canManage, el canal de voz solo ofrece Editar permisos", async () => {
+    mocks.canManage = true;
+    renderWith(<ServerScreen server={servers[0]!} />);
+    longPress(
+      await screen.findByText("🔊 charla").then((el) => el.textContent!),
+    );
+    const sheet = await screen.findByRole("dialog");
     expect(
-      screen.getByRole("button", { name: "# general, silenciado" }),
+      within(sheet).getByRole("button", { name: "Editar permisos" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "# random, silenciado" }),
-    ).toBeInTheDocument();
+      within(sheet).queryByRole("switch", { name: "Silenciar canal" }),
+    ).toBeNull();
+    expect(within(sheet).queryByText("Notificaciones")).toBeNull();
+  });
+});
+
+describe("MutedIcon", () => {
+  it("es la campana tachada de Feather con el gris atenuado del tema, no el emoji", () => {
+    render(<MutedIcon />);
+    const icon = screen.getByRole("img", { name: "Silenciado" });
+    const glyph = icon.querySelector("[data-icon]")!;
+    expect(glyph).toHaveAttribute("data-icon", "bell-off");
+    expect(glyph).toHaveAttribute("data-color", colors.textMuted);
+    expect(icon).not.toHaveTextContent("🔕");
   });
 });
 
@@ -338,7 +387,7 @@ describe("HomeScreen: servidores silenciados", () => {
       name: "Beta, Servidor, silenciado",
     });
     expect(
-      within(beta).getByRole("img", { name: "silenciado" }),
+      within(beta).getByRole("img", { name: "Silenciado" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Alpha, Servidor, silenciado/ }),

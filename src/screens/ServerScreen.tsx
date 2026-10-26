@@ -970,6 +970,11 @@ export function ServerScreen({ server }: ServerScreenProps) {
               }
             : undefined
         }
+        // Los de voz no notifican: solo tienen opciones (Editar permisos) para quien puede editarlos.
+        hasItemOptions={(item) =>
+          item.kind === "channel" &&
+          (item.channel.type === "TEXT" || canManageChannelPermissions)
+        }
         onItemPress={(item) => {
           if (order.editing || item.kind !== "channel") return;
           if (!channels.some((channel) => channel.id === item.channel.id))
@@ -990,9 +995,12 @@ export function ServerScreen({ server }: ServerScreenProps) {
         isUnread={(item) =>
           item.kind === "channel" && isChannelUnread(item.channel.id)
         }
+        // Solo si ESTE canal de texto está silenciado: el servidor silenciado se ve en el
+        // inicio (HomeScreen), no en cada canal.
         isMuted={(item) =>
           item.kind === "channel" &&
-          notificationSettings.effectiveLevel(server.id, item.channel.id).muted
+          item.channel.type === "TEXT" &&
+          Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
         }
         trailing={(item) => {
           // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
@@ -1013,7 +1021,8 @@ export function ServerScreen({ server }: ServerScreenProps) {
 
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
-        channels.some((item) => item.id === optionsChannel.id) && (
+        channels.some((item) => item.id === optionsChannel.id) &&
+        (optionsChannel.type === "TEXT" || canManageChannelPermissions) && (
           <ActionSheet
             title={`Opciones de ${optionsChannel.name}`}
             visible
@@ -1033,24 +1042,28 @@ export function ServerScreen({ server }: ServerScreenProps) {
                 <Text style={styles.secondaryButtonText}>Editar permisos</Text>
               </Pressable>
             )}
-            <NotificationSettingsOptions
-              muteLabel="Silenciar canal"
-              setting={
-                notificationSettings.channelSetting(optionsChannel.id) ?? {
-                  level: null,
-                  muted: false,
+            {optionsChannel.type === "TEXT" && (
+              <NotificationSettingsOptions
+                muteLabel="Silenciar canal"
+                setting={
+                  notificationSettings.channelSetting(optionsChannel.id) ?? {
+                    level: null,
+                    muted: false,
+                  }
                 }
-              }
-              inheritLabel="Usar la del servidor"
-              inheritedLevel={notificationSettings.effectiveLevel(server.id).level}
-              onChange={(setting) =>
-                notificationSettings.updateChannel(
-                  server.id,
-                  optionsChannel.id,
-                  setting,
-                )
-              }
-            />
+                inheritLabel="Usar la del servidor"
+                inheritedLevel={
+                  notificationSettings.effectiveLevel(server.id).level
+                }
+                onChange={(setting) =>
+                  notificationSettings.updateChannel(
+                    server.id,
+                    optionsChannel.id,
+                    setting,
+                  )
+                }
+              />
+            )}
             <Pressable
               accessibilityRole="button"
               onPress={() => setOptionsChannel(null)}

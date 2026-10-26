@@ -45,6 +45,11 @@ export default {
           ),
         ),
       },
+      // Los íconos son fuentes nativas: en jsdom, un stub con el nombre del ícono.
+      {
+        find: /^@expo\/vector-icons\/.+$/,
+        replacement: fileURLToPath(new URL("scripts/vectorIconsStub.tsx", import.meta.url)),
+      },
       // Use the same React instance as the DOM renderer used by these hook tests.
       { find: /^react$/, replacement: webRequire.resolve("react") },
     ],
