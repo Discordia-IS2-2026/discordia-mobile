@@ -25,6 +25,7 @@ import type {
 } from "@discordia/core";
 
 import { NavigationProvider } from "../src/navigation";
+import { pushDestination } from "../src/push/pushDestination";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { ServerScreen } from "../src/screens/ServerScreen";
 
@@ -91,6 +92,8 @@ const auth: AuthContextValue = {
   updateUser: vi.fn(),
 };
 
+const SERVER = "11111111-1111-4111-8111-111111111111";
+const CHANNEL = "33333333-3333-4333-8333-333333333333";
 const servers: ServerSummary[] = [
   { id: "s1", name: "Alpha", iconUrl: null, ownerId: "other" },
   { id: "s2", name: "Beta", iconUrl: null, ownerId: "other" },
@@ -340,5 +343,18 @@ describe("HomeScreen: servidores silenciados", () => {
     expect(
       screen.queryByRole("button", { name: /Alpha, Servidor, silenciado/ }),
     ).toBeNull();
+  });
+});
+
+describe("pushDestination: mensajes de canales con nivel Todos", () => {
+  it("un push de tipo message abre su canal como una mención", () => {
+    expect(
+      pushDestination({
+        type: "message",
+        serverId: SERVER,
+        channelId: CHANNEL,
+      }),
+    ).toEqual({ name: "channel-link", serverId: SERVER, channelId: CHANNEL });
+    expect(pushDestination({ type: "message", serverId: SERVER })).toBeNull();
   });
 });
