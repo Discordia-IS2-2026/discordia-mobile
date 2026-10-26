@@ -52,6 +52,14 @@ export default {
       },
       // Use the same React instance as the DOM renderer used by these hook tests.
       { find: /^react$/, replacement: webRequire.resolve("react") },
+      // lucide-react-native -> react-native-svg -> react-native (Flow): no parseable
+      // en jsdom. Los tests no verifican íconos.
+      {
+        find: /^lucide-react-native$/,
+        replacement: fileURLToPath(
+          new URL("scripts/lucideStub.mjs", import.meta.url),
+        ),
+      },
     ],
   },
   test: {
@@ -67,6 +75,8 @@ export default {
       "scripts/messageSearch.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/bans.test.tsx",
+      "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
     ],

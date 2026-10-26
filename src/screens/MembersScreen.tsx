@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   ActivityIndicator,
@@ -16,11 +16,17 @@ import {
   useAuth,
   useMembershipEvents,
   useServerPermissions,
+  useServerRoles,
+  useUserPresence,
   useUserProfiles,
 } from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Avatar } from "../components/Avatar";
+import { toAvatarStatus } from "../presence/avatarStatus";
+import { ServerRail } from "../components/ServerRail";
+import { ChevronDownIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
@@ -31,6 +37,20 @@ import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 interface MembersScreenProps {
   server: ServerSummary;
 }
+
+/** Colores de las secciones por rol, en orden de jerarquía (frame 02 — Miembros). */
+const SECTION_COLORS = [
+  "#ec4899",
+  "#a855f7",
+  "#22c55e",
+  "#38bdf8",
+  "#f59e0b",
+  "#f472b6",
+];
+
+type MemberItem =
+  | { kind: "section"; key: string; label: string; color: string; count: number }
+  | { kind: "member"; key: string; member: ServerMember };
 
 function friendInitial(
   profileName: string | undefined,
@@ -64,6 +84,12 @@ export function MembersScreen({ server }: MembersScreenProps) {
   } | null>(null);
   const [banning, setBanning] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+
+  const { roles, isLoading: rolesLoading } = useServerRoles(server.id);
+  const [roleMap, setRoleMap] = useState<Record<string, string> | null>(null);
+  const [roleSource, setRoleSource] = useState<"roles" | "members">("roles");
+  const classifiedRef = useRef<Set<string>>(new Set());
+  const rolesKey = roles.map((role) => role.id).join(",");
 
   const load = useCallback(
     async (cursor?: string) => {
@@ -113,6 +139,102 @@ export function MembersScreen({ server }: MembersScreenProps) {
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
 
+  // Agrupa por el rol de mayor jerarquía. Primero por rol (una request por
+  // rol); si el usuario no puede listar miembros por rol, cada miembro expone
+  // los suyos con `getMemberRoles`, que sí está disponible para cualquier
+  // miembro real.
+  useEffect(() => {
+    setRoleMap(null);
+    setRoleSource("roles");
+    classifiedRef.current = new Set();
+    if (rolesLoading) return;
+    const controller = new AbortController();
+    const loadRoleMap = async () => {
+      if (!roles.length) {
+        setRoleMap({});
+        return;
+      }
+      let failed = 0;
+      const entries = await Promise.all(
+        roles.map(async (role) => {
+          const ids: string[] = [];
+          let cursor: string | undefined;
+          try {
+            for (let page = 0; page < 5; page += 1) {
+              const result = await serversApi.listRoleMembers(
+                server.id,
+                role.id,
+                cursor,
+                controller.signal,
+                100,
+              );
+              ids.push(...result.data.map((member) => member.membershipId));
+              if (!result.nextCursor) break;
+              cursor = result.nextCursor;
+            }
+          } catch {
+            failed += 1;
+          }
+          return { roleId: role.id, ids };
+        }),
+      );
+      if (controller.signal.aborted) return;
+      if (failed === roles.length) {
+        setRoleSource("members");
+        return;
+      }
+      const next: Record<string, string> = {};
+      // `roles` viene de mayor a menor jerarquía: el primero que aparece gana.
+      for (const entry of entries) {
+        for (const id of entry.ids) if (!next[id]) next[id] = entry.roleId;
+      }
+      setRoleMap(next);
+    };
+    void loadRoleMap();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server.id, rolesKey, rolesLoading]);
+
+  // Fallback sin permisos de gestión: una request por miembro cargado.
+  useEffect(() => {
+    if (roleSource !== "members") return;
+    const pending = members.filter(
+      (member) => !classifiedRef.current.has(member.membershipId),
+    );
+    if (!pending.length) return;
+    const controller = new AbortController();
+    const classify = async () => {
+      const results = await Promise.all(
+        pending.map(async (member) => {
+          classifiedRef.current.add(member.membershipId);
+          try {
+            const context = await serversApi.getMemberRoles(
+              server.id,
+              member.membershipId,
+              controller.signal,
+            );
+            const assigned = context.roles
+              .filter((role) => role.assigned)
+              .sort((a, b) => b.position - a.position)[0];
+            return [member.membershipId, assigned?.roleId ?? null] as const;
+          } catch {
+            return [member.membershipId, null] as const;
+          }
+        }),
+      );
+      if (controller.signal.aborted) return;
+      setRoleMap((current) => {
+        const next = { ...(current ?? {}) };
+        for (const [membershipId, roleId] of results) {
+          if (roleId) next[membershipId] = roleId;
+        }
+        return next;
+      });
+    };
+    void classify();
+    return () => controller.abort();
+  }, [roleSource, members, server.id]);
+
   // Alguien entró o salió (o lo vetaron) desde otro dispositivo: se vuelve a pedir
   // la primera página sin vaciar la lista. Si el que se fue es el usuario actual,
   // lo resuelve MembershipRevocationWatcher (vuelve al inicio).
@@ -129,6 +251,63 @@ export function MembersScreen({ server }: MembersScreenProps) {
 
   const memberIds = members.map((member) => member.userId);
   const profiles = useUserProfiles(memberIds);
+  const { presence } = useUserPresence(memberIds);
+
+  const items = useMemo<MemberItem[]>(() => {
+    const known = new Set(roles.map((role) => role.id));
+    const groups = new Map<string | null, ServerMember[]>();
+    for (const member of members) {
+      const assigned = roleMap?.[member.membershipId];
+      const key = assigned && known.has(assigned) ? assigned : null;
+      const group = groups.get(key);
+      if (group) group.push(member);
+      else groups.set(key, [member]);
+    }
+    const ordered = (list: ServerMember[]) =>
+      [...list].sort((a, b) => {
+        const aOwner = a.userId.toLowerCase() === server.ownerId.toLowerCase();
+        const bOwner = b.userId.toLowerCase() === server.ownerId.toLowerCase();
+        if (aOwner !== bOwner) return aOwner ? -1 : 1;
+        return a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId);
+      });
+
+    const result: MemberItem[] = [];
+    let colorIndex = 0;
+    for (const role of roles) {
+      const group = groups.get(role.id);
+      if (!group?.length) continue;
+      result.push({
+        kind: "section",
+        key: `section:${role.id}`,
+        label: role.name,
+        color: SECTION_COLORS[colorIndex % SECTION_COLORS.length],
+        count: group.length,
+      });
+      colorIndex += 1;
+      for (const member of ordered(group)) {
+        result.push({ kind: "member", key: member.membershipId, member });
+      }
+    }
+    const rest = groups.get(null);
+    if (rest?.length) {
+      // Mientras se resuelven los roles no se rotula "MIEMBROS" para no
+      // mostrar una sección que después desaparece.
+      const grouping = roles.length > 0 && roleMap === null;
+      if (!grouping) {
+        result.push({
+          kind: "section",
+          key: "section:none",
+          label: "MIEMBROS",
+          color: colors.textTertiary,
+          count: rest.length,
+        });
+      }
+      for (const member of ordered(rest)) {
+        result.push({ kind: "member", key: member.membershipId, member });
+      }
+    }
+    return result;
+  }, [members, roleMap, roles, server.ownerId]);
 
   const askTransfer = (member: ServerMember) => {
     const memberName =
@@ -190,28 +369,34 @@ export function MembersScreen({ server }: MembersScreenProps) {
     : "";
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          onPress={() => go({ name: "server", server, key: Date.now() })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          Miembros de {server.name}
-        </Text>
-        {canModerate && (
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <View style={styles.container}>
+        <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
           <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ver miembros vetados"
-            onPress={() => go({ name: "bans", server })}
-            style={styles.headerAction}
+            accessibilityLabel="Volver al servidor"
+            onPress={() => go({ name: "server", server, key: Date.now() })}
+            style={styles.headerText}
           >
-            <Text style={styles.headerActionText}>Vetados</Text>
+            <Text numberOfLines={1} style={styles.headerTitle}>
+              Miembros de {server.name}
+            </Text>
+            <Text numberOfLines={1} style={styles.headerSubtitle}>
+              {members.length} conectados
+            </Text>
           </Pressable>
-        )}
-      </View>
+          {canModerate && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ver miembros vetados"
+              onPress={() => go({ name: "bans", server })}
+              style={styles.headerAction}
+            >
+              <Text style={styles.headerActionText}>Vetados</Text>
+            </Pressable>
+          )}
+          <ChevronDownIcon size={16} />
+        </View>
 
       {error && (
         <View style={styles.errorBox}>
@@ -227,8 +412,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
           styles.list,
           { paddingBottom: insets.bottom + spacing.lg },
         ]}
-        data={members}
-        keyExtractor={(member) => member.membershipId}
+        data={items}
+        keyExtractor={(item) => item.key}
         ListEmptyComponent={
           isLoading ? (
             <Text style={styles.empty}>Cargando miembros...</Text>
@@ -254,15 +439,26 @@ export function MembersScreen({ server }: MembersScreenProps) {
           ) : null
         }
         renderItem={({ item }) => {
+          if (item.kind === "section") {
+            return (
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionLabel, { color: item.color }]}>
+                  {item.label}
+                </Text>
+                <Text style={styles.sectionCount}>— {item.count}</Text>
+              </View>
+            );
+          }
+          const member = item.member;
           const memberIsOwner =
-            item.userId.toLowerCase() === server.ownerId.toLowerCase();
+            member.userId.toLowerCase() === server.ownerId.toLowerCase();
           const isCurrentUser =
-            item.userId.toLowerCase() === user?.id.toLowerCase();
+            member.userId.toLowerCase() === user?.id.toLowerCase();
           const actionable = Boolean(user);
-          const profile = profiles[item.userId];
+          const profile = profiles[member.userId];
           const displayName = isCurrentUser
             ? "Vos"
-            : (profile?.name ?? item.userId.slice(0, 8));
+            : (profile?.name ?? member.userId.slice(0, 8));
 
           return (
             <Pressable
@@ -276,21 +472,23 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   : undefined
               }
               disabled={!actionable}
-              onPress={() => openMemberActions(item)}
-              onLongPress={() => openMemberActions(item)}
+              onPress={() => openMemberActions(member)}
+              onLongPress={() => openMemberActions(member)}
               style={({ pressed }) => [
                 styles.memberRow,
                 actionable && styles.memberRowActionable,
                 pressed && styles.pressed,
               ]}
             >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {friendInitial(profile?.name, item.userId)}
-                </Text>
-              </View>
+              <Avatar
+                name={profile?.name ?? member.userId}
+                uri={profile?.avatar_url}
+                size={36}
+                status={toAvatarStatus(presence[member.userId])}
+              />
               <View style={styles.memberInfo}>
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.memberName,
                     isCurrentUser && styles.memberNameMe,
@@ -298,15 +496,14 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 >
                   {isCurrentUser && profile ? profile.name : displayName}
                 </Text>
-                <Text style={styles.memberMeta}>
-                  {isCurrentUser
-                    ? "Vos"
-                    : `ID ${item.userId.slice(0, 8)}${memberIsOwner ? " · Propietario" : ""}`}
+                <Text numberOfLines={1} style={styles.memberMeta}>
+                  {memberIsOwner
+                    ? "Propietario"
+                    : isCurrentUser
+                      ? "Vos"
+                      : "Miembro"}
                 </Text>
               </View>
-              {memberIsOwner && (
-                <Text style={styles.ownerBadge}>Propietario</Text>
-              )}
             </Pressable>
           );
         }}
@@ -403,6 +600,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           }}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -418,6 +616,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     textAlign: "center",
+  },
+  shell: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.panel,
   },
   menuActionDanger: {
     borderWidth: 1,
@@ -442,90 +645,89 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    backgroundColor: colors.panelSunken,
   },
-  backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.panelElevated,
-  },
-  backText: {
-    color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
-    flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
   },
   list: {
-    padding: spacing.lg,
-    gap: spacing.sm,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    gap: 2,
   },
-  memberRow: {
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: colors.panel,
+    gap: 4,
+    height: 34,
+    paddingHorizontal: 6,
   },
-  memberRowActionable: {
-    borderColor: colors.borderStrong,
+  sectionLabel: {
+    color: colors.accentSoft,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "600",
+    letterSpacing: 0.6,
   },
+  sectionCount: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: "600",
+  },
+  memberRow: {
+    height: 46,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 10,
+    paddingHorizontal: 4,
+  },
+  memberRowActionable: {},
   pressed: {
     backgroundColor: colors.panelElevated,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.avatar,
-  },
-  avatarText: {
-    color: colors.background,
-    fontSize: 16,
-    fontWeight: "800",
   },
   memberInfo: {
     flex: 1,
   },
   memberName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: "700",
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "500",
   },
   memberNameMe: {
-    color: colors.accent,
+    color: colors.accentSoft,
   },
   memberMeta: {
-    color: colors.textMuted,
+    color: colors.textTertiary,
     fontSize: 12,
-    marginTop: 2,
+    lineHeight: 16,
+    fontWeight: "500",
   },
   ownerBadge: {
-    color: colors.accent,
-    fontSize: 11,
-    fontWeight: "800",
+    color: colors.accentSoft,
+    fontSize: 10,
+    fontWeight: "600",
     textTransform: "uppercase",
   },
   errorBox: {

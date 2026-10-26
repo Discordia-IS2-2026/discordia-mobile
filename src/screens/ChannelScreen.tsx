@@ -7,7 +7,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -48,9 +47,23 @@ import type {
   VisibleChannel,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
+import { Avatar, avatarColor } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { ServerRail } from '../components/ServerRail';
+import {
+  BellIcon,
+  ChevronDownIcon,
+  GiftIcon,
+  HashIcon,
+  PlusIcon,
+  SearchIcon,
+  SendIcon,
+  SmileIcon,
+  UsersIcon,
+} from '../components/icons';
 import {
   emptyMentionDraft,
   insertMentionIntoDraft,
@@ -191,15 +204,17 @@ function MessageRow({
       onLongPress={canReact ? openReactions : undefined}
       style={[styles.row, mentionsMe && styles.rowMentioned]}
     >
-      <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
-        <Text style={styles.avatarText}>
-          {avatarLetter || (content || '?').charAt(0).toUpperCase()}
-        </Text>
-      </View>
+      <Avatar name={authorName || avatarLetter || '?'} size={32} />
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
-            <Text style={[styles.author, isOwn && styles.authorOwn]}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.author,
+                { color: isOwn ? colors.accentSoft : avatarColor(authorName || '?') },
+              ]}
+            >
               {authorName}
             </Text>
           )}
@@ -557,16 +572,18 @@ function AuthorizedChannelScreen({
     if (ok) closeReactions();
   };
 
-  const rows: Message[] = [
-    ...pending.map((p) => ({ ...p }) as unknown as Message),
-    ...messages,
-  ];
+  const listRef = useRef<FlatList<Message>>(null);
+  const stickToBottom = useRef(true);
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+
+  const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
   // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
   // más nuevo, así que van primero (y en orden inverso al de envío).
   const newestFirst: Message[] = [
     ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
   ];
+  const oldestFirst: Message[] = [...newestFirst].reverse();
 
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
@@ -653,39 +670,58 @@ function AuthorizedChannelScreen({
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior="padding"
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
-      style={styles.container}
-    >
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          onPress={() => go({ name: 'server', server, key: Date.now() })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          <Text style={styles.hashSymbol}>#</Text> {channel.name}
-        </Text>
-        <View style={styles.status}>
-          {connectionError ? (
-            <Text style={styles.statusTextError}>{connectionError}</Text>
-          ) : (
-            <>
-              <View
-                style={[
-                  styles.statusDot,
-                  isConnected ? styles.statusReady : styles.statusOff,
-                ]}
-              />
-              <Text style={styles.statusText}>
-                {isConnected ? 'Conectado' : 'Reconectando'}
-              </Text>
-            </>
-          )}
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <KeyboardAvoidingView
+        // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
+        // así que el padding es lo que sube el composer por encima del teclado.
+        behavior="padding"
+        keyboardVerticalOffset={0}
+        style={styles.container}
+      >
+        <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+          <Pressable
+            accessibilityLabel="Canales del servidor"
+            onPress={() => go({ name: 'server', server, key: Date.now() })}
+            style={styles.hashButton}
+          >
+            <HashIcon size={20} strokeWidth={1.5} />
+          </Pressable>
+          <Pressable
+            onPress={() => go({ name: 'server', server, key: Date.now() })}
+            style={styles.titleBlock}
+          >
+            <Text numberOfLines={1} style={styles.title}>
+              {channel.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.subtitle, (!isConnected || connectionError) && styles.subtitleOffline]}
+            >
+              {connectionError ?? (isConnected ? server.name : 'Reconectando…')}
+            </Text>
+          </Pressable>
+          <ChevronDownIcon size={14} />
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityLabel="Buscar mensajes"
+            onPress={() => go({ name: 'message-search', server })}
+          >
+            <SearchIcon size={18} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Notificaciones"
+            onPress={() => go({ name: 'notifications' })}
+          >
+            <BellIcon size={18} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Miembros"
+            onPress={() => go({ name: 'members', server })}
+          >
+            <UsersIcon size={18} />
+          </Pressable>
         </View>
-      </View>
 
       {access.error && (
         <View style={styles.errorBar}>
@@ -731,13 +767,43 @@ function AuthorizedChannelScreen({
 
       <FlatList
         contentContainerStyle={styles.list}
-        data={newestFirst}
-        inverted
+        data={oldestFirst}
         keyExtractor={(row, index) => row.messageId ?? `pending-${index}`}
-        onEndReached={() => {
+        onContentSizeChange={() => {
+          if (stickToBottom.current) listRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          stickToBottom.current =
+            contentOffset.y + layoutMeasurement.height >= contentSize.height - 140;
+        }}
+        onStartReached={() => {
           if (hasMore && !isLoadingOlder) void loadOlder();
         }}
-        onEndReachedThreshold={0.4}
+        onStartReachedThreshold={0.4}
+        ref={listRef}
+        scrollEventThrottle={16}
+        ListHeaderComponent={
+          <View style={styles.welcome}>
+            <LinearGradient
+              colors={['#8b5cf6', '#c026d3']}
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.heroAvatar}
+            >
+              <Text style={styles.heroHash}>#</Text>
+            </LinearGradient>
+            <Text style={styles.welcomeTitle}>Bienvenido a #{channel.name}</Text>
+            <Text style={styles.welcomeText}>
+              Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.
+            </Text>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerLabel}>HOY</Text>
+              <View style={styles.dividerLine} />
+            </View>
+          </View>
+        }
         ListEmptyComponent={
           isLoading ? (
             <Text style={styles.empty}>Cargando mensajes...</Text>
@@ -906,15 +972,15 @@ function AuthorizedChannelScreen({
         visible={isReactionPickerOpen && Boolean(reactionTarget)}
       />
 
-      <View
-        style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}
-      >
-        <View
-          style={[
-            styles.inputContainer,
-            !sendingAllowed && styles.inputDisabled,
-          ]}
-        >
+      <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+        <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
+          <Pressable
+            accessibilityLabel="Adjuntar"
+            onPress={() => Alert.alert('Próximamente', 'Los adjuntos llegan en una próxima versión.')}
+            style={styles.plus}
+          >
+            <PlusIcon size={16} strokeWidth={1.2} />
+          </Pressable>
           {channel.type === 'TEXT' && (!hasSendPermission || sendDenied) && (
             <Text
               accessibilityElementsHidden
@@ -937,12 +1003,8 @@ function AuthorizedChannelScreen({
             editable={sendingAllowed}
             maxLength={2000}
             multiline
-            onChangeText={(text) =>
-              setDraft((current) => updateMentionDraft(current, text))
-            }
-            onSelectionChange={(event) =>
-              setCursor(event.nativeEvent.selection.start)
-            }
+            onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
+            onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
             placeholder={
               channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                 ? `No podés enviar mensajes en #${channel.name}`
@@ -950,92 +1012,144 @@ function AuthorizedChannelScreen({
                   ? 'Comprobando permisos…'
                   : `Mandale un mensaje a #${channel.name}`
             }
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.textTertiary}
             ref={inputRef}
             style={styles.input}
             value={draft.text}
           />
+          <Pressable
+            accessibilityLabel="Enviar"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            onPress={handleSend}
+            style={({ pressed }) => [
+              styles.sendButton,
+              !canSend && styles.sendButtonDisabled,
+              pressed && canSend && styles.pressed,
+            ]}
+          >
+            <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+          </Pressable>
+          {!canSend && sendingAllowed && (
+            <>
+              <Pressable
+                accessibilityLabel="Regalos"
+                onPress={() => Alert.alert('Próximamente', 'Los regalos llegan en una próxima versión.')}
+              >
+                <GiftIcon size={18} />
+              </Pressable>
+              <Pressable accessibilityLabel="Emojis" onPress={() => setComposerEmojiOpen(true)}>
+                <SmileIcon size={18} />
+              </Pressable>
+            </>
+          )}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enviar"
-          accessibilityState={{ disabled: !canSend }}
-          disabled={!canSend}
-          onPress={handleSend}
-          style={({ pressed }) => [
-            styles.sendButton,
-            !canSend && styles.sendButtonDisabled,
-            pressed && canSend && styles.pressed,
-          ]}
-        >
-          <Text style={styles.sendButtonText}>➤</Text>
-        </Pressable>
       </View>
-    </KeyboardAvoidingView>
+
+      <EmojiPicker
+        onClose={() => setComposerEmojiOpen(false)}
+        onSelect={(emoji) =>
+          setDraft((current) => updateMentionDraft(current, `${current.text}${emoji}`))
+        }
+        recentEmojis={recentReactions}
+        visible={composerEmojiOpen}
+      />
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  shell: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
   },
-  header: {
+  topbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.panelSunken,
   },
-  backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+  hashButton: {
+    width: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.panelElevated,
   },
-  backText: {
+  titleBlock: {
+    flexShrink: 1,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  subtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  subtitleOffline: {
+    color: colors.statusAway,
+  },
+  spacer: {
+    flex: 1,
+  },
+  welcome: {
+    gap: 18,
+  },
+  heroAvatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroHash: {
+    color: colors.textStrong,
+    fontSize: 28,
+    lineHeight: 30,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+  welcomeTitle: {
     color: colors.text,
     fontSize: 20,
-    lineHeight: 22,
+    lineHeight: 26,
+    fontWeight: '600',
+    marginTop: 4,
   },
-  headerTitle: {
-    flex: 1,
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+  welcomeText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: -8,
   },
-  hashSymbol: {
-    color: colors.textMuted,
-  },
-  status: {
+  dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 12,
   },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
   },
-  statusReady: {
-    backgroundColor: colors.green,
-  },
-  statusOff: {
-    backgroundColor: '#f2b14b',
-  },
-  statusText: {
-    color: colors.textMuted,
-    fontSize: 11,
-  },
-  statusTextError: {
-    color: '#f08d91',
-    fontSize: 11,
-    maxWidth: 140,
+  dividerLabel: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
   },
   errorBar: {
     flexDirection: 'row',
@@ -1059,54 +1173,41 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   list: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingHorizontal: 18,
+    paddingTop: 22,
+    paddingBottom: 16,
+    gap: 20,
   },
   row: {
     flexDirection: 'row',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.avatar,
-  },
-  avatarOwn: {
-    backgroundColor: '#8b8fd6',
-  },
-  avatarText: {
-    color: colors.background,
-    fontSize: 16,
-    fontWeight: '800',
+    gap: 12,
+    alignItems: 'flex-start',
   },
   messageBody: {
     flex: 1,
+    gap: 4,
   },
   messageHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: spacing.sm,
+    gap: 8,
   },
   author: {
-    color: colors.text,
-    fontWeight: '700',
+    flexShrink: 1,
+    fontWeight: '600',
     fontSize: 14,
-  },
-  authorOwn: {
-    color: colors.accent,
+    lineHeight: 20,
   },
   timestamp: {
-    color: colors.textMuted,
+    flexShrink: 0,
+    color: colors.textTertiary,
     fontSize: 11,
+    lineHeight: 14,
   },
   content: {
-    color: colors.text,
-    fontSize: 14,
-    marginTop: 1,
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
   },
   contentFailed: {
     color: '#f08d91',
@@ -1115,7 +1216,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 2,
     borderLeftColor: colors.accent,
     borderRadius: radius.sm,
-    backgroundColor: 'rgba(98, 102, 232, 0.12)',
+    backgroundColor: 'rgba(124, 92, 252, 0.12)',
     paddingLeft: spacing.sm,
   },
   contentMentioned: {
@@ -1131,17 +1232,17 @@ const styles = StyleSheet.create({
   reactionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: spacing.sm,
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     backgroundColor: colors.panelElevated,
   },
   reactionChipMine: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(98, 102, 232, 0.18)',
+    backgroundColor: 'rgba(124, 92, 252, 0.18)',
   },
   reactionChipPressed: {
     opacity: 0.7,
@@ -1333,14 +1434,29 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   composer: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    backgroundColor: colors.panel,
+  },
+  inputPill: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 10,
+    minHeight: 42,
+    borderRadius: radius.full,
+    paddingLeft: 8,
+    paddingRight: 14,
+    paddingVertical: 6,
+    backgroundColor: colors.panelElevated,
+  },
+  plus: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2e2e36',
+    marginBottom: 1,
   },
   inputContainer: {
     flex: 1,
@@ -1358,28 +1474,25 @@ const styles = StyleSheet.create({
   banIcon: { color: colors.textMuted, fontSize: 22, paddingLeft: spacing.sm },
   input: {
     flex: 1,
-    minHeight: 40,
     maxHeight: 120,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
+    paddingTop: 6,
+    paddingBottom: 6,
     color: colors.text,
+    fontSize: 13,
+    lineHeight: 19,
     backgroundColor: 'transparent',
   },
   sendButton: {
-    width: 44,
-    height: 40,
-    borderRadius: radius.md,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
+    marginBottom: 1,
   },
   sendButtonDisabled: {
     backgroundColor: colors.borderStrong,
-  },
-  sendButtonText: {
-    color: '#fff',
-    fontSize: 16,
   },
   pressed: {
     backgroundColor: colors.accentHover,
