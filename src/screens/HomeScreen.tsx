@@ -547,10 +547,16 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   // Como el de los servidores: sobresale de la esquina, con borde del color del header.
+  // El borde de 2 se suma afuera del badge de 18 (MentionBadge): si no se agranda la
+  // caja, el número queda sin lugar y se corre a la derecha (y se corta).
   bellBadge: {
     position: 'absolute',
-    right: -6,
-    top: -6,
+    right: -8,
+    top: -8,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 3,
     borderWidth: 2,
     borderColor: colors.panel,
   },
@@ -597,11 +603,16 @@ const styles = StyleSheet.create({
   avatarWrap: {
     position: 'relative',
   },
-  // Sobresale del avatar, con un borde del color de la tarjeta para separarlo.
+  // Sobresale del avatar, con un borde del color de la tarjeta para separarlo. Mismo
+  // ajuste que bellBadge: la caja crece por el borde para no apretar el número.
   serverMentionBadge: {
     position: 'absolute',
-    right: -6,
-    bottom: -6,
+    right: -8,
+    bottom: -8,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 3,
     borderWidth: 2,
     borderColor: colors.panel,
   },
