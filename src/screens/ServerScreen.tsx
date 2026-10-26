@@ -20,6 +20,7 @@ import {
   invitesApi,
   serversApi,
   useAuth,
+  useNotificationSettings,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
@@ -49,6 +50,8 @@ import {
   VolumeIcon,
 } from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
+import { MutedIcon } from "../components/MutedIcon";
+import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
 import { mentionCountLabel } from "../mentionCount";
@@ -91,6 +94,7 @@ function SettingsModal({
   );
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  const notificationSettings = useNotificationSettings();
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +179,29 @@ function SettingsModal({
             >
               <Text style={styles.secondaryButtonText}>Invitar a personas</Text>
             </Pressable>
+
+            <Text style={styles.sectionTitle}>Notificaciones</Text>
+            <Text style={styles.sectionHint}>
+              Solo para vos. Los canales usan este nivel salvo que les elijas otro;
+              silenciar el servidor apaga los avisos de todos sus canales. Los no
+              leídos y las menciones se siguen contando.
+            </Text>
+            <NotificationSettingsOptions
+              muteLabel="Silenciar servidor"
+              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
+              levelHints={{
+                none: "Sin avisos, salvo en los canales que configures aparte",
+              }}
+              setting={
+                notificationSettings.serverSetting(server.id) ?? {
+                  level: null,
+                  muted: false,
+                }
+              }
+              onChange={(setting) =>
+                notificationSettings.updateServer(server.id, setting)
+              }
+            />
 
             <Text style={styles.sectionTitle}>Menciones a roles</Text>
             <Text style={styles.sectionHint}>
@@ -280,7 +307,6 @@ function SettingsModal({
                 <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
               </Pressable>
             )}
-
           </ScrollView>
 
           <Pressable onPress={onClose} style={styles.primaryButton}>
@@ -777,6 +803,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const isOwner = canReorder(ownerId, user?.id);
   const { members } = useServerMembers(server.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
+  const notificationSettings = useNotificationSettings();
 
   const confirmLeave = () => {
     Alert.alert(
@@ -812,9 +839,15 @@ export function ServerScreen({ server }: ServerScreenProps) {
       <View style={styles.container}>
         <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
           <View style={styles.titleBlock}>
-            <Text numberOfLines={1} style={styles.title}>
-              {server.name}
-            </Text>
+            <View style={styles.titleRow}>
+              <Text numberOfLines={1} style={styles.title}>
+                {server.name}
+              </Text>
+              {/* Servidor silenciado: la campana junto al nombre, como el encabezado de la web. */}
+              {notificationSettings.serverSetting(server.id)?.muted ? (
+                <MutedIcon size={14} />
+              ) : null}
+            </View>
             <Text style={styles.subtitle}>
               {members.length} {members.length === 1 ? "miembro" : "miembros"}
             </Text>
@@ -950,9 +983,11 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {!order.editing && (
         <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />
       )}
-      {!order.editing && canManageChannelPermissions && (
+      {!order.editing && (
         <Text style={styles.sectionHint}>
-          Mantené presionado un canal para editar sus permisos.
+          {canManageChannelPermissions
+            ? "Mantené presionado un canal para editar sus permisos y sus notificaciones."
+            : "Mantené presionado un canal para elegir sus notificaciones."}
         </Text>
       )}
       <DragOrderList
@@ -969,11 +1004,16 @@ export function ServerScreen({ server }: ServerScreenProps) {
         onChange={order.change}
         onDragging={order.setDragging}
         onItemLongPress={
-          canManageChannelPermissions && !order.editing
+          !order.editing
             ? (item) => {
                 if (item.kind === "channel") setOptionsChannel(item.channel);
               }
             : undefined
+        }
+        // Los de voz no notifican: solo tienen opciones (Editar permisos) para quien puede editarlos.
+        hasItemOptions={(item) =>
+          item.kind === "channel" &&
+          (item.channel.type === "TEXT" || canManageChannelPermissions)
         }
         leading={(item) =>
           item.kind === "channel" && item.channel.type === "VOICE" ? (
@@ -1018,6 +1058,13 @@ export function ServerScreen({ server }: ServerScreenProps) {
         isUnread={(item) =>
           item.kind === "channel" && isChannelUnread(item.channel.id)
         }
+        // Solo si ESTE canal de texto está silenciado: el servidor silenciado se ve en el
+        // inicio (HomeScreen), no en cada canal.
+        isMuted={(item) =>
+          item.kind === "channel" &&
+          item.channel.type === "TEXT" &&
+          Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
+        }
         trailing={(item) => {
           // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
           if (item.kind !== "channel" || item.channel.type === "VOICE")
@@ -1038,24 +1085,48 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
         channels.some((item) => item.id === optionsChannel.id) &&
-        canManageChannelPermissions && (
+        (optionsChannel.type === "TEXT" || canManageChannelPermissions) && (
           <ActionSheet
             title={`Opciones de ${optionsChannel.name}`}
             visible
             onClose={() => setOptionsChannel(null)}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Editar permisos"
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-              onPress={() => {
-                const channel = optionsChannel;
-                setOptionsChannel(null);
-                go({ name: "channel-permissions", channel, server });
-              }}
-            >
-              <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-            </Pressable>
+            {canManageChannelPermissions && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Editar permisos"
+                style={[styles.secondaryButton, { minHeight: 48 }]}
+                onPress={() => {
+                  const channel = optionsChannel;
+                  setOptionsChannel(null);
+                  go({ name: "channel-permissions", channel, server });
+                }}
+              >
+                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
+              </Pressable>
+            )}
+            {optionsChannel.type === "TEXT" && (
+              <NotificationSettingsOptions
+                muteLabel="Silenciar canal"
+                setting={
+                  notificationSettings.channelSetting(optionsChannel.id) ?? {
+                    level: null,
+                    muted: false,
+                  }
+                }
+                inherit={{
+                  label: "Usar la del servidor",
+                  level: notificationSettings.effectiveLevel(server.id).level,
+                }}
+                onChange={(setting) =>
+                  notificationSettings.updateChannel(
+                    server.id,
+                    optionsChannel.id,
+                    setting,
+                  )
+                }
+              />
+            )}
             <Pressable
               accessibilityRole="button"
               onPress={() => setOptionsChannel(null)}
@@ -1160,7 +1231,13 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     marginRight: 2,
   },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   title: {
+    flexShrink: 1,
     color: colors.text,
     fontSize: 15,
     lineHeight: 22,

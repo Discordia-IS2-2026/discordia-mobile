@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useAuth } from '@discordia/core';
+import { useAuth, useNotificationSettings } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
@@ -10,6 +10,7 @@ import { colors, radius, spacing } from '../theme';
 import { avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
 import { CompassIcon, PlusIcon } from './icons';
+import { MutedIcon } from './MutedIcon';
 
 interface ServerRailProps {
   activeServerId?: string | null;
@@ -18,6 +19,7 @@ interface ServerRailProps {
 /** Rail de servidores del diseño: 56pt a la izquierda de cada pantalla. */
 export function ServerRail({ activeServerId }: ServerRailProps) {
   const { servers } = useServers();
+  const { serverSetting } = useNotificationSettings();
   const { go } = useNav();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -42,9 +44,11 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
       >
         {servers.map((server) => {
           const active = server.id === activeServerId;
+          // Silenciado: solo el badge de la campana en la esquina, como en la web.
+          const muted = serverSetting(server.id)?.muted ?? false;
           return (
             <Pressable
-              accessibilityLabel={server.name}
+              accessibilityLabel={muted ? `${server.name}, silenciado` : server.name}
               accessibilityRole="tab"
               key={server.id}
               onPress={() => go({ name: 'server', server, key: Date.now() })}
@@ -66,6 +70,11 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
                   </Text>
                 )}
               </View>
+              {muted ? (
+                <View style={styles.mutedBadge}>
+                  <MutedIcon color={colors.textSecondary} size={10} />
+                </View>
+              ) : null}
             </Pressable>
           );
         })}
@@ -146,6 +155,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  // Abajo a la izquierda, recortado contra el fondo del rail (como el badge de la web).
+  mutedBadge: {
+    position: 'absolute',
+    left: -3,
+    bottom: -3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: colors.rail,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.rail,
   },
   avatarImage: {
     width: 40,

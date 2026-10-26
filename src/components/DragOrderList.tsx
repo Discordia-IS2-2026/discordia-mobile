@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../theme';
 import { moveItem } from '../reordering';
+import { MutedIcon } from './MutedIcon';
 
 const ROW_HEIGHT = 34;
 interface Item { id: string; name: string; pinned?: boolean; heading?: boolean }
@@ -17,8 +18,12 @@ interface Props<T extends Item> {
   accessibleDestination?: (items: readonly T[], from: number, direction: number) => number;
   onItemPress?: (item: T) => void;
   onItemLongPress?: (item: T) => void;
+  /** Qué filas tienen opciones por long-press (por defecto, todas las que no son encabezado). */
+  hasItemOptions?: (item: T) => boolean;
   /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
   isUnread?: (item: T) => boolean;
+  /** Filas silenciadas: con la campana tachada (no en modo edición). Nombre y badges no cambian. */
+  isMuted?: (item: T) => boolean;
   /**
    * Algo a la derecha del nombre (no en modo edición), por ejemplo el badge de
    * menciones, y su texto accesible: se suma al de la fila, que lo tapa.
@@ -37,7 +42,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, isUnread, trailing, leading, headingAction, selectedId, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, hasItemOptions = () => true, isUnread, isMuted, trailing, leading, headingAction, selectedId, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -124,21 +129,24 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
             }
           }
           const unread = !editable && !item.heading && Boolean(isUnread?.(item));
+          const muted = !editable && !item.heading && Boolean(isMuted?.(item));
           const extra = !editable && !item.heading ? (trailing?.(item) ?? null) : null;
-          const label = [item.name, unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
+          const longPress = !editable && !item.heading && Boolean(onItemLongPress) && hasItemOptions(item);
+          const label = [item.name, muted && 'silenciado', unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
-              onLongPress={!editable && !item.heading && onItemLongPress ? () => onItemLongPress(item) : undefined}
-              accessibilityHint={!editable && !item.heading && onItemLongPress ? 'Mantené presionado para abrir las opciones del canal' : undefined}
-              accessibilityActions={!editable && !item.heading && onItemLongPress ? [{ name: 'longpress', label: 'Opciones del canal' }] : undefined}
+              onLongPress={longPress ? () => onItemLongPress?.(item) : undefined}
+              accessibilityHint={longPress ? 'Mantené presionado para abrir las opciones del canal' : undefined}
+              accessibilityActions={longPress ? [{ name: 'longpress', label: 'Opciones del canal' }] : undefined}
               onAccessibilityAction={(event) => {
-                if (!editable && !item.heading && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
+                if (longPress && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
               }}
-              accessibilityLabel={unread || extra ? label : undefined}
+              accessibilityLabel={unread || muted || extra ? label : undefined}
               style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active, !item.heading && item.id === selectedId && styles.selected]}>
               {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}
               {!item.heading && leading ? <View style={styles.leading}>{leading(item)}</View> : null}
               <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName, !item.heading && item.id === selectedId && styles.selectedName]} numberOfLines={1}>{item.name}</Text>
+              {muted && <View style={styles.trailing}><MutedIcon /></View>}
               {item.heading && headingAction ? <View style={styles.headingAction}>{headingAction(item)}</View> : null}
               {extra && <View style={styles.trailing}>{extra.element}</View>}
               {editable && !item.pinned && (

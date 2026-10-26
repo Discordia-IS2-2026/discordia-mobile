@@ -18,6 +18,7 @@ import {
   getUserErrorMessage,
   useAuth,
   useMembershipEvents,
+  useNotificationSettings,
   useUnread,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
@@ -27,6 +28,7 @@ import { Avatar } from '../components/Avatar';
 import { CreateServerModal } from '../components/CreateServerModal';
 import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
+import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
 import { BellIcon, MessageSquareIcon, PlusIcon } from '../components/icons';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
@@ -169,6 +171,7 @@ export function HomeScreen() {
     totalDirectUnreadCount,
     markAllRead,
   } = useUnread();
+  const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
   const notificationCount = totalMentionCount + totalDirectUnreadCount;
@@ -337,9 +340,12 @@ export function HomeScreen() {
             const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
             const unread = unreadServerIds.has(item.id);
             const mentions = serverMentionCount(item.id);
+            // Silenciado: solo la campana tachada; el nombre, el punto y el badge no cambian.
+            const muted = serverSetting(item.id)?.muted ?? false;
             const label = [
               item.name,
               meta,
+              muted && 'silenciado',
               unread && 'tiene mensajes sin leer',
               mentions > 0 && mentionCountLabel(mentions),
             ]
@@ -347,7 +353,7 @@ export function HomeScreen() {
               .join(', ');
             return (
               <Pressable
-                accessibilityLabel={unread || mentions > 0 ? label : undefined}
+                accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
                 onPress={() => go({ name: 'server', server: item, key: Date.now() })}
                 style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
               >
@@ -363,6 +369,7 @@ export function HomeScreen() {
                     {unread ? 'Mensajes sin leer' : meta}
                   </Text>
                 </View>
+                {muted && <MutedIcon size={16} />}
                 {unread && (
                   <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
                 )}

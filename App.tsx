@@ -6,6 +6,7 @@ import "./src/push/notificationHandler";
 
 import {
   AuthProvider,
+  NotificationSettingsProvider,
   configureDiscordia,
   getUserErrorMessage,
   PresenceProvider,
@@ -210,14 +211,16 @@ function Content() {
   return (
     <PresenceProvider>
       <MobileUnreadProvider>
-        <VoiceProvider>
-          <ActivityRoot>
-            <View style={styles.screen}>
-              <Screens />
-            </View>
-            <VoiceBar />
-          </ActivityRoot>
-        </VoiceProvider>
+        <NotificationSettingsProvider>
+          <VoiceProvider>
+            <ActivityRoot>
+              <View style={styles.screen}>
+                <Screens />
+              </View>
+              <VoiceBar />
+            </ActivityRoot>
+          </VoiceProvider>
+        </NotificationSettingsProvider>
       </MobileUnreadProvider>
     </PresenceProvider>
   );
