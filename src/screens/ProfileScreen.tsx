@@ -10,12 +10,21 @@ import {
   View,
 } from 'react-native';
 
-import { ApiError, profileApi, useAuth, useUnread, useUserPresence } from '@discordia/core';
+import {
+  ApiError,
+  formatCustomStatus,
+  profileApi,
+  updateCachedUserProfile,
+  useAuth,
+  useUnread,
+  useUserPresence,
+} from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
+import { EmojiPicker } from '../components/EmojiPicker';
 import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import { CalendarIcon, XIcon } from '../components/icons';
@@ -53,6 +62,9 @@ export function ProfileScreen() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
+  const [customStatus, setCustomStatus] = useState('');
+  const [customStatusEmoji, setCustomStatusEmoji] = useState<string | null>(null);
+  const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -68,6 +80,8 @@ export function ProfileScreen() {
         setProfile(data);
         setName(data.name);
         setBio(data.bio ?? '');
+        setCustomStatus(data.custom_status ?? '');
+        setCustomStatusEmoji(data.custom_status_emoji ?? null);
       })
       .catch(() => {
         if (cancelled) return;
@@ -88,13 +102,23 @@ export function ProfileScreen() {
 
     try {
       const avatar_url = profile?.avatar_url ?? null;
+      const custom_status = customStatus.trim() || null;
       const updated = await profileApi.updateMe({
         name: name.trim(),
         bio: bio.trim() || null,
         avatar_url,
+        custom_status,
+        custom_status_emoji: customStatusEmoji,
       });
       setProfile(updated);
       updateUser({ name: updated.name });
+      // Mantiene al dia la cache de perfiles que usan las listas de miembros.
+      updateCachedUserProfile(updated.id, {
+        name: updated.name,
+        avatar_url: updated.avatar_url,
+        custom_status: updated.custom_status ?? null,
+        custom_status_emoji: updated.custom_status_emoji ?? null,
+      });
       setIsEditing(false);
     } catch (caught) {
       setError(
@@ -110,6 +134,7 @@ export function ProfileScreen() {
   const handle = email.includes('@') ? email.slice(0, email.indexOf('@')) : email;
   const joined = profile?.created_at ? formatJoinDate(profile.created_at) : '';
   const currentBio = profile?.bio ?? '';
+  const currentCustomStatus = formatCustomStatus(profile);
 
   return (
     <KeyboardAvoidingView
@@ -181,6 +206,50 @@ export function ProfileScreen() {
                 style={[styles.input, styles.bioInput]}
                 value={bio}
               />
+              <Text style={styles.label}>Estado personalizado</Text>
+              <View style={styles.statusRow}>
+                <Pressable
+                  accessibilityLabel={
+                    customStatusEmoji
+                      ? 'Cambiar emoji del estado'
+                      : 'Elegir emoji para el estado'
+                  }
+                  accessibilityRole="button"
+                  onPress={() => setIsEmojiPickerOpen(true)}
+                  style={({ pressed }) => [
+                    styles.statusEmojiButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.statusEmoji}>
+                    {customStatusEmoji ?? '😀'}
+                  </Text>
+                </Pressable>
+                <TextInput
+                  maxLength={64}
+                  onChangeText={setCustomStatus}
+                  placeholder="¿Qué estás haciendo?"
+                  placeholderTextColor={colors.textTertiary}
+                  style={[styles.input, styles.statusInput]}
+                  value={customStatus}
+                />
+                {customStatusEmoji ? (
+                  <Pressable
+                    accessibilityLabel="Quitar emoji del estado"
+                    accessibilityRole="button"
+                    onPress={() => setCustomStatusEmoji(null)}
+                    style={({ pressed }) => [
+                      styles.statusEmojiClear,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <XIcon color={colors.textSecondary} size={14} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={styles.hint}>
+                Hasta 64 caracteres. Elegí un emoji y contá qué estás haciendo.
+              </Text>
               {error ? (
                 <Text accessibilityRole="alert" style={styles.error}>
                   {error}
@@ -202,6 +271,8 @@ export function ProfileScreen() {
                 onPress={() => {
                   setName(profile?.name ?? user?.name ?? '');
                   setBio(profile?.bio ?? '');
+                  setCustomStatus(profile?.custom_status ?? '');
+                  setCustomStatusEmoji(profile?.custom_status_emoji ?? null);
                   setError(null);
                   setIsEditing(false);
                 }}
@@ -216,6 +287,9 @@ export function ProfileScreen() {
                 <Text numberOfLines={1} style={styles.name}>
                   {displayName}
                 </Text>
+                {currentCustomStatus ? (
+                  <Text style={styles.customStatus}>{currentCustomStatus}</Text>
+                ) : null}
                 {handle ? <Text style={styles.handle}>@{handle}</Text> : null}
                 {currentBio ? <Text style={styles.bio}>{currentBio}</Text> : null}
               </View>
@@ -260,6 +334,16 @@ export function ProfileScreen() {
           <PushPreferencesCard />
         </View>
       </ScrollView>
+
+      <EmojiPicker
+        visible={isEmojiPickerOpen}
+        recentEmojis={[]}
+        onClose={() => setIsEmojiPickerOpen(false)}
+        onSelect={(emoji) => {
+          setCustomStatusEmoji(emoji);
+          setIsEmojiPickerOpen(false);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -325,6 +409,17 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     fontWeight: '600',
   },
+  customStatus: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  hint: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    lineHeight: 15,
+  },
   handle: {
     color: colors.textTertiary,
     fontSize: 14,
@@ -334,6 +429,34 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 13,
     lineHeight: 19,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusEmojiButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.panelSunken,
+  },
+  statusEmoji: {
+    fontSize: 19,
+    lineHeight: 24,
+  },
+  statusInput: {
+    flex: 1,
+  },
+  statusEmojiClear: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.panelSunken,
   },
   chips: {
     flexDirection: 'row',

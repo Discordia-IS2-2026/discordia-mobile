@@ -286,3 +286,52 @@ describe("Miembros — secciones por rol", () => {
     expect(serversApi.getMemberRoles).not.toHaveBeenCalled();
   });
 });
+
+describe("Miembros — estado personalizado", () => {
+  it("muestra el estado personalizado junto al nombre del miembro (CA1)", async () => {
+    vi.mocked(usersApi.getByIds).mockResolvedValue([
+      { id: OWNER_ID, name: "Luna", avatar_url: null },
+      {
+        id: MATEO_ID,
+        name: "Mateo",
+        avatar_url: null,
+        custom_status: "Programando el TP",
+        custom_status_emoji: "💻",
+      },
+      { id: SOFI_ID, name: "Sofi", avatar_url: null },
+      { id: ALE_ID, name: "Ale", avatar_url: null },
+      { id: NICO_ID, name: "Nico", avatar_url: null },
+    ]);
+
+    renderScreen();
+
+    expect(await screen.findByText("💻 Programando el TP")).toBeInTheDocument();
+  });
+
+  it("muestra un estado solo con emoji (CA1)", async () => {
+    vi.mocked(usersApi.getByIds).mockResolvedValue([
+      { id: OWNER_ID, name: "Luna", avatar_url: null },
+      {
+        id: MATEO_ID,
+        name: "Mateo",
+        avatar_url: null,
+        custom_status: null,
+        custom_status_emoji: "🔥",
+      },
+      { id: SOFI_ID, name: "Sofi", avatar_url: null },
+      { id: ALE_ID, name: "Ale", avatar_url: null },
+      { id: NICO_ID, name: "Nico", avatar_url: null },
+    ]);
+
+    renderScreen();
+
+    expect(await screen.findByText("🔥")).toBeInTheDocument();
+  });
+
+  it("no muestra estado personalizado cuando el miembro no configuró uno (CA2)", async () => {
+    renderScreen();
+
+    await waitFor(() => expect(screen.getByText("Mateo")).toBeInTheDocument());
+    expect(screen.queryByText("Programando el TP")).not.toBeInTheDocument();
+  });
+});
