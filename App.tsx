@@ -16,7 +16,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
+import { VideoStage } from "./src/components/voice/VideoStage";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -242,7 +242,7 @@ function Content() {
               </View>
               <VoiceBar />
               {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
-              <ScreenShareStage />
+              <VideoStage />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>

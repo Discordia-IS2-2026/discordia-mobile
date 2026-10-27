@@ -15,8 +15,8 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 // <VideoTrack> es una vista nativa (RTCView): en jsdom, un marcador con la pista que recibe.
 vi.mock('@livekit/react-native', () => ({
-  VideoTrack: ({ trackRef }: { trackRef: { publication: { id: string } } }) => (
-    <div data-testid="video-track" data-track={trackRef.publication.id} />
+  VideoTrack: ({ trackRef, mirror }: { trackRef: { publication: { id: string } }; mirror?: boolean }) => (
+    <div data-testid="video-track" data-track={trackRef.publication.id} data-mirror={String(!!mirror)} />
   ),
 }));
 
@@ -25,7 +25,7 @@ vi.mock('../../src/voice/useVoice', () => ({ useVoice: () => voice.value }));
 
 const { VoiceBar } = await import('../../src/components/voice/VoiceBar');
 const { VoiceParticipantList } = await import('../../src/components/voice/VoiceParticipantList');
-const { ScreenShareStage, clampPosition } = await import('../../src/components/voice/ScreenShareStage');
+const { VideoStage, clampPosition } = await import('../../src/components/voice/VideoStage');
 
 const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   status: 'idle',
@@ -42,9 +42,13 @@ const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   screenError: null,
   closedScreenShares: {},
   screenFocus: null,
+  isCameraOn: false,
+  cameraShares: [],
+  cameraError: null,
   join: vi.fn(),
   leave: vi.fn().mockResolvedValue(undefined),
   toggleMute: vi.fn().mockResolvedValue(undefined),
+  toggleCamera: vi.fn().mockResolvedValue(undefined),
   toggleScreenShare: vi.fn().mockResolvedValue(undefined),
   closeScreenShare: vi.fn(),
   watchScreenShare: vi.fn(),
@@ -62,8 +66,39 @@ const share = (identity: string, isLocal = false) =>
     trackRef: { participant: {}, publication: { id: `pista-${identity}` }, source: 'screen_share' },
   }) as unknown as VoiceContextValue['screenShares'][number];
 
+const camera = (identity: string, isLocal = false) =>
+  ({
+    identity,
+    name: `Nombre ${identity}`,
+    isLocal,
+    trackRef: { participant: {}, publication: { id: `camara-${identity}` }, source: 'camera' },
+  }) as unknown as VoiceContextValue['cameraShares'][number];
+
 beforeEach(() => {
   voice.value = base();
+});
+
+describe('VoiceBar — camara', () => {
+  it('CA1: el botón enciende la camara', async () => {
+    voice.value = connected();
+    render(<VoiceBar />);
+    await userEvent.click(screen.getByRole('button', { name: 'Encender cámara' }));
+    expect(voice.value.toggleCamera).toHaveBeenCalled();
+  });
+
+  it('CA2: con la camara encendida el botón la apaga y no toca el micrófono', async () => {
+    voice.value = connected({ isCameraOn: true });
+    render(<VoiceBar />);
+    await userEvent.click(screen.getByRole('button', { name: 'Apagar cámara' }));
+    expect(voice.value.toggleCamera).toHaveBeenCalled();
+    expect(voice.value.toggleMute).not.toHaveBeenCalled();
+  });
+
+  it('muestra el error de la camara', () => {
+    voice.value = connected({ cameraError: 'No pudimos usar tu cámara. Revisá el permiso de la app.' });
+    render(<VoiceBar />);
+    expect(screen.getByRole('alert')).toHaveTextContent('No pudimos usar tu cámara');
+  });
 });
 
 describe('VoiceBar — compartir pantalla', () => {
@@ -114,22 +149,22 @@ describe('VoiceParticipantList — EN VIVO', () => {
   });
 });
 
-describe('ScreenShareStage', () => {
+describe('VideoStage', () => {
   it('CA2: sin pantallas compartidas no renderiza nada', () => {
-    const { container } = render(<ScreenShareStage />);
+    const { container } = render(<VideoStage />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('CA1: muestra la pantalla de otro con su pista', () => {
     voice.value = connected({ screenShares: [share('beto')] });
-    render(<ScreenShareStage />);
+    render(<VideoStage />);
     expect(screen.getByText('Pantalla de Nombre beto')).toBeInTheDocument();
     expect(screen.getByTestId('video-track')).toHaveAttribute('data-track', 'pista-beto');
   });
 
   it('mi propia pantalla no se muestra como video (espejo infinito): ofrece dejar de compartir', async () => {
     voice.value = connected({ screenShares: [share('me', true)] });
-    render(<ScreenShareStage />);
+    render(<VideoStage />);
     expect(screen.getByText('Estás compartiendo tu pantalla')).toBeInTheDocument();
     expect(screen.queryByTestId('video-track')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Dejar de compartir pantalla' }));
@@ -138,7 +173,7 @@ describe('ScreenShareStage', () => {
 
   it('con varias pantallas prefiere la de otro y deja elegir', async () => {
     voice.value = connected({ screenShares: [share('me', true), share('beto'), share('ana')] });
-    render(<ScreenShareStage />);
+    render(<VideoStage />);
     expect(screen.getByText('Pantalla de Nombre beto')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Ver pantalla de Nombre ana' }));
     expect(screen.getByTestId('video-track')).toHaveAttribute('data-track', 'pista-ana');
@@ -146,31 +181,54 @@ describe('ScreenShareStage', () => {
 
   it('se puede cerrar; si todas están cerradas no hay tarjeta', async () => {
     voice.value = connected({ screenShares: [share('beto')] });
-    const { rerender, container } = render(<ScreenShareStage />);
+    const { rerender, container } = render(<VideoStage />);
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar pantalla de Nombre beto' }));
     expect(voice.value.closeScreenShare).toHaveBeenCalledWith('beto');
 
     voice.value = connected({ screenShares: [share('beto')], closedScreenShares: { beto: true } });
-    rerender(<ScreenShareStage />);
+    rerender(<VideoStage />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('se minimiza sin dejar de recibirla, y pedir verla la despliega', async () => {
     const shares = [share('beto')];
     voice.value = connected({ screenShares: shares });
-    const { rerender } = render(<ScreenShareStage />);
+    const { rerender } = render(<VideoStage />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Minimizar pantalla compartida' }));
     expect(screen.queryByTestId('video-track')).not.toBeInTheDocument();
 
     voice.value = connected({ screenShares: shares, screenFocus: { identity: 'beto' } });
-    rerender(<ScreenShareStage />);
+    rerender(<VideoStage />);
     expect(screen.getByTestId('video-track')).toBeInTheDocument();
+  });
+
+  it('CA1: muestra la camara de otro con su pista, sin espejo', () => {
+    voice.value = connected({ cameraShares: [camera('beto')] });
+    render(<VideoStage />);
+    expect(screen.getByText('Cámara de Nombre beto')).toBeInTheDocument();
+    expect(screen.getByTestId('video-track')).toHaveAttribute('data-track', 'camara-beto');
+    expect(screen.getByTestId('video-track')).toHaveAttribute('data-mirror', 'false');
+  });
+
+  it('mi propia camara se muestra como vista previa espejada', () => {
+    voice.value = connected({ cameraShares: [camera('me', true)] });
+    render(<VideoStage />);
+    expect(screen.getByText('Tu cámara')).toBeInTheDocument();
+    expect(screen.getByTestId('video-track')).toHaveAttribute('data-mirror', 'true');
+  });
+
+  it('pantalla y camara de la misma persona son pestañas distintas', async () => {
+    voice.value = connected({ screenShares: [share('beto')], cameraShares: [camera('beto')] });
+    render(<VideoStage />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Ver cámara de Nombre beto' }));
+    expect(screen.getByTestId('video-track')).toHaveAttribute('data-track', 'camara-beto');
+    expect(screen.queryByRole('button', { name: 'Cerrar pantalla de Nombre beto' })).not.toBeInTheDocument();
   });
 
   it('pantalla completa abre la pantalla en un modal y se cierra', async () => {
     voice.value = connected({ screenShares: [share('beto')] });
-    render(<ScreenShareStage />);
+    render(<VideoStage />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Pantalla completa' }));
     expect(screen.getByRole('dialog')).toContainElement(screen.getAllByTestId('video-track')[1]);

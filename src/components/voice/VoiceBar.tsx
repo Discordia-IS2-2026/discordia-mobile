@@ -18,14 +18,18 @@ export function VoiceBar() {
     isMuted,
     error,
     micError,
+    isCameraOn,
+    cameraError,
     canShareScreen,
     isSharingScreen,
     screenError,
     toggleMute,
+    toggleCamera,
     toggleScreenShare,
     leave,
     dismissError,
   } = useVoice();
+  const cameraLabel = isCameraOn ? 'Apagar cámara' : 'Encender cámara';
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -72,6 +76,16 @@ export function VoiceBar() {
             >
               <Text style={styles.buttonText}>{isMuted ? '🔇 Activar' : '🎙 Silenciar'}</Text>
             </Pressable>
+            <Pressable
+              accessibilityLabel={cameraLabel}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isCameraOn, disabled: status !== 'connected' }}
+              disabled={status !== 'connected'}
+              onPress={() => void toggleCamera()}
+              style={[styles.button, isCameraOn && styles.buttonSharing, status !== 'connected' && styles.buttonDisabled]}
+            >
+              <Text style={styles.buttonText}>{isCameraOn ? '📷 Apagar' : '📷 Cámara'}</Text>
+            </Pressable>
             {canShareScreen && (
               <Pressable
                 accessibilityLabel={isSharingScreen ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
@@ -101,6 +115,11 @@ export function VoiceBar() {
           {micError && (
             <Text accessibilityRole="alert" style={styles.warning}>
               {micError}
+            </Text>
+          )}
+          {cameraError && (
+            <Text accessibilityRole="alert" style={styles.warning}>
+              {cameraError}
             </Text>
           )}
           {screenError && (
