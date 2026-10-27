@@ -79,6 +79,7 @@ export default {
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
+      "scripts/serverRail.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

@@ -10,18 +10,22 @@ interface MentionBadgeProps {
   style?: StyleProp<ViewStyle>;
   /** Texto accesible; por defecto "N menciones" (los DMs usan "N mensajes sin leer"). */
   label?: (count: number) => string;
+  /** Tope visible (por defecto 99): la campana usa 9, como la web. */
+  max?: number;
 }
 
 /**
  * Badge rojo con un contador (menciones o DMs sin leer), como en la web:
  * distingue "te mencionaron" del punto de actividad sin leer. No se muestra en 0.
  */
-export function MentionBadge({ count, style, label = mentionCountLabel }: MentionBadgeProps) {
+export function MentionBadge({ count, style, label = mentionCountLabel, max }: MentionBadgeProps) {
   if (count <= 0) return null;
 
   return (
     <View accessible accessibilityLabel={label(count)} style={[styles.badge, style]}>
-      <Text style={styles.text}>{formatMentionCount(count)}</Text>
+      <Text numberOfLines={1} style={styles.text}>
+        {formatMentionCount(count, max)}
+      </Text>
     </View>
   );
 }
