@@ -1210,12 +1210,17 @@ const styles = StyleSheet.create({
   contentFailed: {
     color: '#f08d91',
   },
+  // El chip sale hacia afuera con márgenes negativos (igual al padding y al borde) para que el
+  // contenido quede alineado con las filas sin mención y el avatar no toque el borde.
   rowMentioned: {
+    marginLeft: -(2 + spacing.sm),
+    marginVertical: -spacing.xs,
     borderLeftWidth: 2,
     borderLeftColor: colors.accent,
     borderRadius: radius.sm,
     backgroundColor: 'rgba(124, 92, 252, 0.12)',
     paddingLeft: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   contentMentioned: {
     color: colors.textStrong,
