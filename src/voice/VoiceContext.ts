@@ -20,6 +20,26 @@ export interface ScreenShare {
   trackRef: { participant: Participant; publication: TrackPublication; source: Track.Source };
 }
 
+/** Una camara encendida en el canal activo (la mia incluida, como vista previa). */
+export interface CameraShare {
+  /** userId de quien tiene la camara encendida. */
+  identity: string;
+  name: string;
+  isLocal: boolean;
+  /** Lo que pide <VideoTrack trackRef> de @livekit/react-native para mostrarla. */
+  trackRef: { participant: Participant; publication: TrackPublication; source: Track.Source };
+}
+
+/** Quien esta en la llamada, con o sin camara (para la cuadricula de video). */
+export interface CallParticipant {
+  identity: string;
+  name: string;
+  avatarUrl: string | null;
+  isLocal: boolean;
+  /** Su camara, si la tiene encendida; null = camara apagada (se ve su avatar). */
+  camera: CameraShare | null;
+}
+
 export interface VoiceContextValue {
   status: VoiceStatus;
   /** Canal al que estoy conectado (o intentando conectarme). */
@@ -57,6 +77,16 @@ export interface VoiceContextValue {
   closeScreenShare: (identity: string) => void;
   /** Vuelve a mostrar (y pone al frente) la pantalla de alguien. */
   watchScreenShare: (identity: string) => void;
+  /** Estoy con la camara encendida. */
+  isCameraOn: boolean;
+  /** Camaras encendidas en el canal activo (con la pista ya recibida). */
+  cameraShares: CameraShare[];
+  /** No se pudo encender la camara (la llamada sigue). */
+  cameraError: string | null;
+  /** Todos los de la llamada (yo incluido), para la cuadricula de video. */
+  callParticipants: CallParticipant[];
+  /** Prende o apaga mi camara (CA1/CA2). No toca el microfono. */
+  toggleCamera: () => Promise<void>;
   dismissError: () => void;
 }
 

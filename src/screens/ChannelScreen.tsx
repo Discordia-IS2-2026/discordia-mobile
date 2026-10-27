@@ -96,6 +96,7 @@ function MessageRow({
   currentUserId,
   authorName,
   avatarLetter,
+  avatarUrl,
   isPending,
   mentionedUsers,
   roleNames,
@@ -110,6 +111,7 @@ function MessageRow({
   currentUserId: string | null;
   authorName: string;
   avatarLetter: string;
+  avatarUrl: string | null;
   isPending: boolean;
   mentionedUsers: Record<string, PublicUser>;
   roleNames: Record<string, string>;
@@ -204,7 +206,7 @@ function MessageRow({
       onLongPress={canReact ? openReactions : undefined}
       style={[styles.row, mentionsMe && styles.rowMentioned]}
     >
-      <Avatar name={authorName || avatarLetter || '?'} size={32} />
+      <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
@@ -830,6 +832,7 @@ function AuthorizedChannelScreen({
                 profile?.name,
               )}
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
+              avatarUrl={profile?.avatar_url ?? null}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
               canRetry={sendingAllowed && !isLoading && !error}
@@ -1207,12 +1210,17 @@ const styles = StyleSheet.create({
   contentFailed: {
     color: '#f08d91',
   },
+  // El chip sale hacia afuera con márgenes negativos (igual al padding y al borde) para que el
+  // contenido quede alineado con las filas sin mención y el avatar no toque el borde.
   rowMentioned: {
+    marginLeft: -(2 + spacing.sm),
+    marginVertical: -spacing.xs,
     borderLeftWidth: 2,
     borderLeftColor: colors.accent,
     borderRadius: radius.sm,
     backgroundColor: 'rgba(124, 92, 252, 0.12)',
     paddingLeft: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   contentMentioned: {
     color: colors.textStrong,

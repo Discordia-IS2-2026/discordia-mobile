@@ -17,10 +17,17 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "microphonePermission": "Discordia usa el micrófono para que los demás te escuchen en los canales de voz."
+          "microphonePermission": "Discordia usa el micrófono para que los demás te escuchen en los canales de voz.",
+          "cameraPermission": "Discordia usa la cámara para que los demás te vean en los canales de voz."
         }
       ],
       "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Discordia usa tus fotos para que elijas tu foto de perfil."
+        }
+      ],
       "expo-font"
     ],
     "orientation": "portrait",
@@ -62,7 +69,6 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"
       ],
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },

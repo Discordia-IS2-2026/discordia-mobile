@@ -118,17 +118,18 @@ El audio va directo entre la app y LiveKit Cloud.
    no del snapshot de presencia.
 
 ```
-src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, voiceLogic (puro)
-src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList
+src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, cameraPermission, voiceLogic (puro)
+src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList, ScreenShareStage (pantallas flotante), CameraGrid (cuadricula de camaras, arriba de la pantalla)
 ```
 
 **Requiere un build nativo (dev build o APK), NO funciona en Expo Go**: usa módulos nativos
 de WebRTC. Los plugins de `app.json` (`@livekit/react-native-expo-plugin`,
 `@config-plugins/react-native-webrtc`) los configuran en `expo prebuild`.
 
-Permisos: Android `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` (se bloquean
-`CAMERA` y `SYSTEM_ALERT_WINDOW`, que la voz no usa). iOS: `NSMicrophoneUsageDescription` y
-`UIBackgroundModes: audio`.
+Permisos: Android `RECORD_AUDIO`, `CAMERA` (solo para encender la cámara), `MODIFY_AUDIO_SETTINGS`,
+`BLUETOOTH_CONNECT` (se bloquea `SYSTEM_ALERT_WINDOW`, que la voz no usa). iOS:
+`NSMicrophoneUsageDescription`, `NSCameraUsageDescription` y `UIBackgroundModes: audio`. Cambiar
+permisos o plugins de `app.json` requiere `expo prebuild` y un rebuild nativo.
 
 **Límite conocido.** En Android, si la app pasa a segundo plano mucho tiempo el sistema puede
 cortar el micrófono: mantener la llamada con la pantalla apagada requeriría un *foreground

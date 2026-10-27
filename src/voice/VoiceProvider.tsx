@@ -9,15 +9,28 @@ import type { Participant, Room } from 'livekit-client';
 
 import { ApiError, getUserErrorMessage, useAuth, voiceApi } from '@discordia/core';
 
+import { ensureCameraPermission } from './cameraPermission';
 import { ensureMicPermission } from './micPermission';
 import { VoiceContext } from './VoiceContext';
-import type { ScreenShare, VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
+import type { CallParticipant, CameraShare, ScreenShare, VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
 
 type LiveKitModule = typeof LiveKit;
 
 // Valor de Track.Source.ScreenShare. Va como constante porque livekit-client se carga recien
 // al unirse y la foto de pantallas se arma tambien desde toggleScreenShare.
 const SCREEN_SHARE_SOURCE = 'screen_share' as LiveKit.Track.Source.ScreenShare;
+// Valor de Track.Source.Camera, por el mismo motivo que SCREEN_SHARE_SOURCE.
+const CAMERA_SOURCE = 'camera' as LiveKit.Track.Source.Camera;
+
+/** El avatar viaja en la metadata del participante, firmada por el servidor de voz. */
+const avatarFromMetadata = (metadata: string | undefined): string | null => {
+  try {
+    const value = JSON.parse(metadata || '{}') as { avatarUrl?: unknown };
+    return typeof value.avatarUrl === 'string' ? value.avatarUrl : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Rechazar el permiso de captura de Android ("Cancelar" en el dialogo del sistema) no es un
@@ -57,6 +70,10 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const [screenError, setScreenError] = useState<string | null>(null);
   const [closedScreenShares, setClosedScreenShares] = useState<Record<string, boolean>>({});
   const [screenFocus, setScreenFocus] = useState<{ identity: string } | null>(null);
+  const [isCameraOn, setIsCameraOn] = useState(false);
+  const [cameraShares, setCameraShares] = useState<CameraShare[]>([]);
+  const [callParticipants, setCallParticipants] = useState<CallParticipant[]>([]);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   // Android captura con MediaProjection + un servicio en primer plano (app.json). iOS
   // necesitaria una Broadcast Upload Extension: por ahora solo mira.
   const canShareScreen = Platform.OS === 'android';
@@ -69,6 +86,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const joiningRef = useRef(false);
   // Evita pedir dos veces el permiso de captura (doble toque mientras Android pregunta).
   const sharingRef = useRef(false);
+  // Evita dos pedidos de camara seguidos (doble toque mientras Android pregunta).
+  const cameraRef = useRef(false);
 
   /** Foto del estado de microfono de todos los presentes (yo incluido). */
   const syncMuted = useCallback((room: Room) => {
@@ -117,6 +136,35 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
+  /**
+   * Foto de la llamada y de las camaras encendidas (CA1/CA2), armada de cero igual que las
+   * pantallas. Una camara apagada NO se quita de la publicacion: LiveKit la deja muteada, asi
+   * que hay que mirar isMuted o el video apagado seguiria mostrandose.
+   */
+  const syncCameras = useCallback((room: Room) => {
+    const people: CallParticipant[] = [];
+    const add = (participant: Participant, isLocal: boolean) => {
+      const publication = participant.getTrackPublication(CAMERA_SOURCE);
+      // La pista remota existe recien cuando termina la suscripcion (TrackSubscribed).
+      const live = publication && !publication.isMuted && publication.videoTrack ? publication : undefined;
+      const name = participant.name || 'Usuario';
+      people.push({
+        identity: participant.identity,
+        name,
+        avatarUrl: avatarFromMetadata(participant.metadata),
+        isLocal,
+        camera: live
+          ? { identity: participant.identity, name, isLocal, trackRef: { participant, publication: live, source: CAMERA_SOURCE } }
+          : null,
+      });
+    };
+    add(room.localParticipant, true);
+    room.remoteParticipants.forEach((participant) => add(participant, false));
+    setCallParticipants(people);
+    setCameraShares(people.flatMap((person) => (person.camera ? [person.camera] : [])));
+    setIsCameraOn(room.localParticipant.isCameraEnabled);
+  }, []);
+
   /** Corta la conexion local y limpia el estado. NO avisa al servidor (lo hace leave()). */
   const teardown = useCallback(async () => {
     const room = roomRef.current;
@@ -139,6 +187,10 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     setScreenError(null);
     setClosedScreenShares({});
     setScreenFocus(null);
+    setIsCameraOn(false);
+    setCameraShares([]);
+    setCallParticipants([]);
+    setCameraError(null);
   }, []);
 
   const wireRoom = useCallback(
@@ -149,10 +201,11 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       // la pista de microfono todavia y LiveKit la publica DESPUES de conectarse: publicar o
       // suscribir una pista no dispara TrackMuted/TrackUnmuted, asi que hay que escuchar
       // tambien esos eventos; si no, queda "silenciado" aunque el microfono este abierto.
-      // Los mismos eventos mantienen al dia las pantallas compartidas.
+      // Los mismos eventos mantienen al dia las pantallas compartidas y las camaras.
       const refresh = () => {
         syncMuted(room);
         syncScreenShares(room);
+        syncCameras(room);
       };
       room.on(RoomEvent.TrackMuted, refresh);
       room.on(RoomEvent.TrackUnmuted, refresh);
@@ -186,7 +239,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         });
       });
     },
-    [syncMuted, syncScreenShares, teardown],
+    [syncMuted, syncScreenShares, syncCameras, teardown],
   );
 
   const join = useCallback(
@@ -301,6 +354,25 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     }
   }, [canShareScreen, syncScreenShares]);
 
+  const toggleCamera = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || cameraRef.current) return;
+    cameraRef.current = true;
+    const enable = !room.localParticipant.isCameraEnabled;
+    try {
+      // Si el usuario niega el permiso de camara, no se enciende; la llamada sigue.
+      if (enable && !(await ensureCameraPermission())) throw new Error('camera-denied');
+      // CA1/CA2: publica (o despublica) la pista de camara. Solo toca el video: el microfono sigue igual.
+      await room.localParticipant.setCameraEnabled(enable);
+      setCameraError(null);
+    } catch {
+      setCameraError('No pudimos usar tu cámara. Revisá el permiso de la app en Ajustes.');
+    } finally {
+      cameraRef.current = false;
+      if (roomRef.current === room) syncCameras(room);
+    }
+  }, [syncCameras]);
+
   const closeScreenShare = useCallback((identity: string) => {
     setClosedScreenShares((closed) => ({ ...closed, [identity]: true }));
   }, []);
@@ -348,6 +420,11 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       toggleScreenShare,
       closeScreenShare,
       watchScreenShare,
+      isCameraOn,
+      cameraShares,
+      callParticipants,
+      cameraError,
+      toggleCamera,
       dismissError: () => setError(null),
     }),
     [
@@ -371,6 +448,11 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       toggleScreenShare,
       closeScreenShare,
       watchScreenShare,
+      isCameraOn,
+      cameraShares,
+      callParticipants,
+      cameraError,
+      toggleCamera,
     ],
   );
 

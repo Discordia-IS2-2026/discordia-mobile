@@ -11,8 +11,8 @@ import {
 } from 'react-native';
 
 import {
-  ApiError,
   formatCustomStatus,
+  getUserErrorMessage,
   profileApi,
   updateCachedUserProfile,
   useAuth,
@@ -20,14 +20,18 @@ import {
   useUserPresence,
 } from '@discordia/core';
 import type { UserProfile } from '@discordia/core';
+import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { avatarProblem, uploadAvatar } from '../avatarUpload';
+import type { PickedAvatar } from '../avatarUpload';
+import { ActionSheet } from '../components/ActionSheet';
 import { Avatar } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
-import { CalendarIcon, XIcon } from '../components/icons';
+import { CalendarIcon, CameraIcon, XIcon } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
 import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
@@ -65,7 +69,11 @@ export function ProfileScreen() {
   const [customStatus, setCustomStatus] = useState('');
   const [customStatusEmoji, setCustomStatusEmoji] = useState<string | null>(null);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
+  // Foto nueva elegida (se sube al guardar, como en la web) o quitar la actual.
+  const [avatarPicked, setAvatarPicked] = useState<PickedAvatar | null>(null);
+  const [avatarRemoved, setAvatarRemoved] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [isAvatarSheetOpen, setIsAvatarSheetOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +109,9 @@ export function ProfileScreen() {
     setIsSubmitting(true);
 
     try {
-      const avatar_url = profile?.avatar_url ?? null;
+      let avatar_url = profile?.avatar_url ?? null;
+      if (avatarPicked) avatar_url = await uploadAvatar(avatarPicked);
+      else if (avatarRemoved) avatar_url = null;
       const custom_status = customStatus.trim() || null;
       const updated = await profileApi.updateMe({
         name: name.trim(),
@@ -111,6 +121,8 @@ export function ProfileScreen() {
         custom_status_emoji: customStatusEmoji,
       });
       setProfile(updated);
+      setAvatarPicked(null);
+      setAvatarRemoved(false);
       updateUser({ name: updated.name });
       // Mantiene al dia la cache de perfiles que usan las listas de miembros.
       updateCachedUserProfile(updated.id, {
@@ -121,15 +133,45 @@ export function ProfileScreen() {
       });
       setIsEditing(false);
     } catch (caught) {
-      setError(
-        caught instanceof ApiError ? caught.message : 'No pudimos guardar el perfil.',
-      );
+      setError(getUserErrorMessage(caught, 'No pudimos guardar el perfil.'));
     } finally {
       setIsSubmitting(false);
     }
   }
 
+  async function handlePickAvatar() {
+    setError(null);
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setError('Necesitamos acceso a tus fotos para elegir una imagen.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+    });
+    const asset = result.assets?.[0];
+    if (result.canceled || !asset) return;
+    const picked = { uri: asset.uri, mimeType: asset.mimeType, fileSize: asset.fileSize };
+    const problem = avatarProblem(picked);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setAvatarPicked(picked);
+    setAvatarRemoved(false);
+  }
+
+  function resetAvatarEdits() {
+    setAvatarPicked(null);
+    setAvatarRemoved(false);
+  }
+
   const displayName = profile?.name ?? user?.name ?? '';
+  // Lo que se ve: la foto elegida, o la actual salvo que la hayan quitado.
+  const shownAvatar = avatarPicked?.uri ?? (avatarRemoved ? null : profile?.avatar_url);
   const email = profile?.email ?? user?.email ?? '';
   const handle = email.includes('@') ? email.slice(0, email.indexOf('@')) : email;
   const joined = profile?.created_at ? formatJoinDate(profile.created_at) : '';
@@ -163,14 +205,35 @@ export function ProfileScreen() {
             <XIcon color={colors.textStrong} size={18} strokeWidth={1.35} />
           </Pressable>
 
-          <Avatar
-            name={displayName || '?'}
-            status={toAvatarStatus(user ? presence[user.id] : undefined)}
-            statusBorderColor={colors.background}
-            style={styles.avatar}
-            uri={profile?.avatar_url}
-            size={104}
-          />
+          {isEditing ? (
+            <Pressable
+              accessibilityLabel="Cambiar foto de perfil"
+              accessibilityRole="button"
+              disabled={isSubmitting}
+              onPress={() => setIsAvatarSheetOpen(true)}
+              style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+            >
+              <Avatar
+                name={displayName || '?'}
+                status={toAvatarStatus(user ? presence[user.id] : undefined)}
+                statusBorderColor={colors.background}
+                uri={shownAvatar}
+                size={104}
+              />
+              <View pointerEvents="none" style={styles.avatarOverlay}>
+                <CameraIcon size={26} />
+              </View>
+            </Pressable>
+          ) : (
+            <Avatar
+              name={displayName || '?'}
+              status={toAvatarStatus(user ? presence[user.id] : undefined)}
+              statusBorderColor={colors.background}
+              style={styles.avatar}
+              uri={shownAvatar}
+              size={104}
+            />
+          )}
 
           {!isEditing ? (
             <Pressable
@@ -273,6 +336,7 @@ export function ProfileScreen() {
                   setBio(profile?.bio ?? '');
                   setCustomStatus(profile?.custom_status ?? '');
                   setCustomStatusEmoji(profile?.custom_status_emoji ?? null);
+                  resetAvatarEdits();
                   setError(null);
                   setIsEditing(false);
                 }}
@@ -335,6 +399,44 @@ export function ProfileScreen() {
         </View>
       </ScrollView>
 
+      <ActionSheet
+        title="Foto de perfil"
+        visible={isAvatarSheetOpen}
+        onClose={() => setIsAvatarSheetOpen(false)}
+      >
+        <Text style={styles.hint}>JPG, PNG o WebP de hasta 5 MB.</Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setIsAvatarSheetOpen(false);
+            void handlePickAvatar();
+          }}
+          style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+        >
+          <Text style={styles.sheetOptionText}>Elegir foto</Text>
+        </Pressable>
+        {shownAvatar ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setAvatarPicked(null);
+              setAvatarRemoved(true);
+              setIsAvatarSheetOpen(false);
+            }}
+            style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+          >
+            <Text style={[styles.sheetOptionText, styles.sheetDangerText]}>Quitar foto</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setIsAvatarSheetOpen(false)}
+          style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+        >
+          <Text style={styles.sheetOptionText}>Cancelar</Text>
+        </Pressable>
+      </ActionSheet>
+
       <EmojiPicker
         visible={isEmojiPickerOpen}
         recentEmojis={[]}
@@ -377,6 +479,33 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 24,
     top: 150,
+  },
+  // Mismo radio que el Avatar de 104 px, para que el velo lo cubra entero.
+  avatarOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  sheetOption: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.panelElevated,
+  },
+  sheetOptionText: {
+    color: colors.textStrong,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  sheetDangerText: {
+    color: colors.danger,
   },
   editButton: {
     position: 'absolute',

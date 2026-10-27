@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { useAuth, useNotificationSettings, useUnread } from '@discordia/core';
+import { useAuth, useNotificationSettings, useUnread, useUserProfiles } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logo from '../../assets/icon.png';
@@ -28,6 +28,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   // El inicio de la app (Home) es la pestaña del logo, como el botón de Discord.
   const homeActive = !activeServerId && route.name === 'home';
   const { user } = useAuth();
+  const selfAvatarUrl = useUserProfiles(user ? [user.id] : [])[user?.id ?? '']?.avatar_url;
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
 
@@ -146,11 +147,15 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         onPress={() => go({ name: 'profile' })}
         style={styles.userButton}
       >
-        <View style={[styles.userAvatar, { backgroundColor: avatarColor(userName) }]}>
-          <Text numberOfLines={1} style={styles.userInitials}>
-            {initialsOf(userName)}
-          </Text>
-        </View>
+        {selfAvatarUrl ? (
+          <Image source={{ uri: selfAvatarUrl }} style={styles.userAvatar} />
+        ) : (
+          <View style={[styles.userAvatar, { backgroundColor: avatarColor(userName) }]}>
+            <Text numberOfLines={1} style={styles.userInitials}>
+              {initialsOf(userName)}
+            </Text>
+          </View>
+        )}
       </Pressable>
 
       {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
