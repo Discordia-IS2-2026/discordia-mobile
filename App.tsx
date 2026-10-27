@@ -238,7 +238,7 @@ function Content() {
         <NotificationSettingsProvider>
           <VoiceProvider>
             <ActivityRoot>
-              {/* Arriba de la pantalla (empuja el contenido): solo si alguien tiene la camara encendida. */}
+              {/* Overlay arriba de la pantalla: solo si alguien tiene la camara encendida. */}
               <CameraGrid />
               <View style={styles.screen}>
                 <Screens />

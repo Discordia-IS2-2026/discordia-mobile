@@ -1,5 +1,6 @@
 import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { VideoTrack } from '@livekit/react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
@@ -7,35 +8,40 @@ import type { CallParticipant } from '../../voice/VoiceContext';
 
 /**
  * Cuadricula de video del canal de voz, como en Discord: una tarjeta por cada persona de la
- * llamada. Con la camara encendida muestra el video; si no, su avatar. Va arriba de la pantalla
- * que se esta viendo (empuja el contenido, no lo tapa). Aparece cuando alguien tiene la camara
- * encendida y desaparece cuando se apagan todas (CA2).
+ * llamada. Con la camara encendida muestra el video; si no, su avatar. Es un overlay debajo de
+ * la barra superior: se superpone a la pantalla sin empujarla, asi el campo de escribir queda
+ * donde siempre. Aparece cuando alguien tiene la camara encendida y desaparece cuando se apagan
+ * todas (CA2).
  */
 export function CameraGrid() {
   const { cameraShares, callParticipants, liveMuted, speaking } = useVoice();
   const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   if (cameraShares.length === 0) return null;
 
   const fullWidth = callParticipants.length === 1;
+  // Debajo de la barra superior (mismo margen que la tarjeta de pantalla compartida).
   return (
-    <ScrollView
-      accessibilityLabel="Cámaras"
-      contentContainerStyle={styles.grid}
-      style={[styles.container, { maxHeight: height * 0.4 }]}
-    >
-      {callParticipants.map((participant) => {
-        const muted = liveMuted[participant.identity] === true;
-        return (
-          <View key={participant.identity} style={[styles.cell, { width: fullWidth ? '100%' : '50%' }]}>
-            <ParticipantTile
-              isMuted={muted}
-              isSpeaking={!muted && speaking[participant.identity] === true}
-              participant={participant}
-            />
-          </View>
-        );
-      })}
-    </ScrollView>
+    <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 56 }]}>
+      <ScrollView
+        accessibilityLabel="Cámaras"
+        contentContainerStyle={styles.grid}
+        style={[styles.container, { maxHeight: height * 0.4 }]}
+      >
+        {callParticipants.map((participant) => {
+          const muted = liveMuted[participant.identity] === true;
+          return (
+            <View key={participant.identity} style={[styles.cell, { width: fullWidth ? '100%' : '50%' }]}>
+              <ParticipantTile
+                isMuted={muted}
+                isSpeaking={!muted && speaking[participant.identity] === true}
+                participant={participant}
+              />
+            </View>
+          );
+        })}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -82,6 +88,13 @@ function ParticipantTile({ participant, isMuted, isSpeaking }: ParticipantTilePr
 }
 
 const styles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 30,
+    elevation: 10,
+  },
   container: {
     backgroundColor: '#0b0d11',
     borderBottomWidth: 1,
