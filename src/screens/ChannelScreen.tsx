@@ -52,9 +52,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { Avatar, avatarColor } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
-  BellIcon,
   ChevronDownIcon,
   GiftIcon,
   HashIcon,
@@ -709,12 +709,7 @@ function AuthorizedChannelScreen({
           >
             <SearchIcon size={18} />
           </Pressable>
-          <Pressable
-            accessibilityLabel="Notificaciones"
-            onPress={() => go({ name: 'notifications' })}
-          >
-            <BellIcon size={18} />
-          </Pressable>
+          <NotificationBell back={{ name: 'channel', channel, server }} />
           <Pressable
             accessibilityLabel="Miembros"
             onPress={() => go({ name: 'members', server })}

@@ -26,7 +26,8 @@ export type Route =
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
-  | { name: "notifications"; tab?: NotificationsTab }
+  /** `back`: a dónde vuelve (la pantalla que abrió la campana); sin él, al inicio. */
+  | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
