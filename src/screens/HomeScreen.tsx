@@ -20,6 +20,7 @@ import {
   useMembershipEvents,
   useNotificationSettings,
   useUnread,
+  useUserProfiles,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -160,6 +161,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
 
 export function HomeScreen() {
   const { user, logout } = useAuth();
+  const selfProfile = useUserProfiles(user ? [user.id] : [])[user?.id ?? ''];
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const { servers, loading: isLoading, error, reload, removeServer } = useServers();
@@ -240,7 +242,12 @@ export function HomeScreen() {
             accessibilityRole="button"
             onPress={() => go({ name: 'profile' })}
           >
-            <Avatar name={user?.name ?? '?'} size={32} shape="circle" />
+            <Avatar
+              name={user?.name ?? '?'}
+              size={32}
+              shape="circle"
+              uri={selfProfile?.avatar_url}
+            />
           </Pressable>
         </View>
 

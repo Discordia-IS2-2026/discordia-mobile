@@ -96,6 +96,7 @@ function MessageRow({
   currentUserId,
   authorName,
   avatarLetter,
+  avatarUrl,
   isPending,
   mentionedUsers,
   roleNames,
@@ -110,6 +111,7 @@ function MessageRow({
   currentUserId: string | null;
   authorName: string;
   avatarLetter: string;
+  avatarUrl: string | null;
   isPending: boolean;
   mentionedUsers: Record<string, PublicUser>;
   roleNames: Record<string, string>;
@@ -204,7 +206,7 @@ function MessageRow({
       onLongPress={canReact ? openReactions : undefined}
       style={[styles.row, mentionsMe && styles.rowMentioned]}
     >
-      <Avatar name={authorName || avatarLetter || '?'} size={32} />
+      <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
@@ -830,6 +832,7 @@ function AuthorizedChannelScreen({
                 profile?.name,
               )}
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
+              avatarUrl={profile?.avatar_url ?? null}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
               canRetry={sendingAllowed && !isLoading && !error}
