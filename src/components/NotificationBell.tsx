@@ -41,7 +41,11 @@ export function NotificationBell({ back, disabled = false }: { back: Route; disa
       {hasUnread ? (
         <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.dot} />
       ) : null}
-      <MentionBadge count={totalMentionCount} max={BELL_MAX_MENTIONS} style={styles.badge} />
+      {/* Un lugar de ancho fijo anclado a la esquina: medido contra el botón (18 de ancho)
+          "9+" no entraba y se partía en dos líneas, y solo se veía el "9". */}
+      <View pointerEvents="none" style={styles.badgeSlot}>
+        <MentionBadge count={totalMentionCount} max={BELL_MAX_MENTIONS} style={styles.badge} />
+      </View>
     </Pressable>
   );
 }
@@ -59,12 +63,17 @@ const styles = StyleSheet.create({
     borderColor: colors.panelSunken,
     backgroundColor: colors.textStrong,
   },
-  // Abajo a la derecha, para no tapar el punto. El borde de 2 se suma afuera del badge
-  // de 18 (MentionBadge): si no se agranda la caja, el número se corre y se corta.
-  badge: {
+  // Abajo a la derecha, para no tapar el punto.
+  badgeSlot: {
     position: 'absolute',
     right: -9,
     bottom: -9,
+    width: 40,
+    alignItems: 'flex-end',
+  },
+  // El borde de 2 se suma afuera del badge de 18 (MentionBadge): si no se agranda la
+  // caja, el número se corre y se corta.
+  badge: {
     minWidth: 22,
     height: 22,
     borderRadius: 11,

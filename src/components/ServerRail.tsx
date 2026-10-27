@@ -163,16 +163,20 @@ const styles = StyleSheet.create({
     width: 56,
     paddingTop: 18,
     paddingBottom: 18,
-    paddingHorizontal: 8,
     backgroundColor: colors.rail,
     alignItems: 'center',
   },
+  // El ScrollView ocupa todo el ancho del rail y el margen de 8 va adentro: en Android
+  // recorta lo que sale de sus bordes, y ahí van las barritas (izquierda) y los badges
+  // (derecha). Con el margen afuera, quedaban cortados.
   scroll: {
     flex: 1,
+    alignSelf: 'stretch',
   },
   list: {
     alignItems: 'center',
     gap: 10,
+    paddingHorizontal: 8,
     paddingBottom: spacing.sm,
   },
   item: {
@@ -202,8 +206,8 @@ const styles = StyleSheet.create({
   // afuera del badge de 18 (MentionBadge): la caja crece para no apretar el número.
   mentionBadge: {
     position: 'absolute',
-    right: -6,
-    bottom: -6,
+    right: -5,
+    bottom: -5,
     minWidth: 22,
     height: 22,
     borderRadius: 11,

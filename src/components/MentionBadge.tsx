@@ -23,7 +23,9 @@ export function MentionBadge({ count, style, label = mentionCountLabel, max }: M
 
   return (
     <View accessible accessibilityLabel={label(count)} style={[styles.badge, style]}>
-      <Text style={styles.text}>{formatMentionCount(count, max)}</Text>
+      <Text numberOfLines={1} style={styles.text}>
+        {formatMentionCount(count, max)}
+      </Text>
     </View>
   );
 }
