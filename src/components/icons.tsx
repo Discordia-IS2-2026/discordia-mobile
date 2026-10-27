@@ -7,8 +7,13 @@ import {
   EllipsisVertical,
   Gift,
   Hash,
+  Mic,
+  MicOff,
   MessageSquare,
+  MonitorOff,
+  MonitorUp,
   Phone,
+  PhoneOff,
   Plus,
   Search,
   Send,
@@ -16,6 +21,7 @@ import {
   Smile,
   Users,
   Video,
+  VideoOff,
   Volume2,
   X,
 } from 'lucide-react-native';
@@ -107,4 +113,29 @@ export function VolumeIcon({ size = 16, color = colors.textTertiary, strokeWidth
 
 export function CalendarIcon({ size = 16, color = colors.textSecondary, strokeWidth = 1.2 }: IconProps) {
   return <Calendar color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+/** Controles de la barra de voz (como en web: solo iconos, el nombre accesible va en el boton). */
+export function MicIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Mic color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function MicOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <MicOff color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function VideoOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <VideoOff color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function MonitorUpIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <MonitorUp color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function MonitorOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <MonitorOff color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PhoneOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <PhoneOff color={color} size={size} strokeWidth={strokeWidth} />;
 }

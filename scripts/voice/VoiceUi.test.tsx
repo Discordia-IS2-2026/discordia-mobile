@@ -92,6 +92,20 @@ describe('VoiceBar — camara', () => {
     expect(voice.value.toggleMute).not.toHaveBeenCalled();
   });
 
+  it('el botón de micrófono sigue presente al silenciar y desilenciar (solo icono)', () => {
+    voice.value = connected();
+    const { rerender } = render(<VoiceBar />);
+    expect(screen.getByRole('button', { name: 'Silenciar micrófono' })).toBeInTheDocument();
+
+    voice.value = connected({ isMuted: true });
+    rerender(<VoiceBar />);
+    expect(screen.getByRole('button', { name: 'Activar micrófono' })).toBeInTheDocument();
+
+    voice.value = connected({ isMuted: false });
+    rerender(<VoiceBar />);
+    expect(screen.getByRole('button', { name: 'Silenciar micrófono' })).toBeInTheDocument();
+  });
+
   it('muestra el error de la camara', () => {
     voice.value = connected({ cameraError: 'No pudimos usar tu cámara. Revisá el permiso de la app.' });
     render(<VoiceBar />);
