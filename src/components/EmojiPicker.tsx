@@ -29,7 +29,8 @@ type EmojiTabKey = 'recent' | EmojiGroupKey;
 
 const MAX_RESULTS = 300;
 const COLUMNS = 8;
-const MAX_CARD_WIDTH = 520;
+// Mismo ancho que los demas modales (ActionSheet, dialogos de roles): margen xl, maximo 420.
+const MAX_CARD_WIDTH = 420;
 
 const CATEGORY_LABELS: Record<EmojiTabKey, string> = {
   recent: 'Usados recientemente',
@@ -123,7 +124,7 @@ export function EmojiPicker({
       : EMOJIS.filter((entry) => entry.group === activeTab);
 
   // La tarjeta puede ser más angosta que la pantalla y tiene padding propio.
-  const cardWidth = Math.min(width - spacing.lg * 2, MAX_CARD_WIDTH);
+  const cardWidth = Math.min(width - spacing.xl * 2, MAX_CARD_WIDTH);
   const gridWidth = cardWidth - spacing.lg * 2;
   const itemSize = Math.floor((gridWidth - spacing.xs * (COLUMNS - 1)) / COLUMNS);
 
