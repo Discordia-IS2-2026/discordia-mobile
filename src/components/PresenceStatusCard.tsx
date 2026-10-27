@@ -43,10 +43,12 @@ export function PresenceStatusCard() {
 
 const styles = StyleSheet.create({
   card: {
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.lg,
-    padding: spacing.lg,
+    width: '100%',
+    maxWidth: 480,
+    padding: spacing.xl,
     gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     backgroundColor: colors.panel,
   },
