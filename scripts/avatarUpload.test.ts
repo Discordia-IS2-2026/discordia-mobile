@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const media = vi.hoisted(() => ({
   presignAvatar: vi.fn(),
@@ -16,6 +16,11 @@ beforeEach(() => {
     upload_url: 'https://bucket/put',
     public_url: 'https://cdn/avatar.png',
   });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ blob: async () => new Blob(['12345']) })));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('avatarProblem', () => {
@@ -42,10 +47,18 @@ describe('uploadAvatar', () => {
     expect(media.presignAvatar).toHaveBeenCalledWith({ contentType: 'image/png', sizeBytes: 2048 });
     expect(media.uploadToPresignedUrl).toHaveBeenCalledWith(
       { upload_url: 'https://bucket/put', public_url: 'https://cdn/avatar.png' },
-      { uri: 'file:///foto.png', type: 'image/png', name: 'avatar.png' },
+      expect.any(Blob),
       'image/png',
     );
     expect(url).toBe('https://cdn/avatar.png');
+  });
+
+  it('manda el archivo como blob, no como objeto multipart', async () => {
+    await uploadAvatar({ uri: 'file:///foto.png', mimeType: 'image/png', fileSize: 2048 });
+
+    const [, body] = media.uploadToPresignedUrl.mock.calls[0];
+    expect(body).toBeInstanceOf(Blob);
+    expect((body as Blob).type).toBe('image/png');
   });
 
   it('no pide nada si el formato no sirve', async () => {
@@ -54,13 +67,7 @@ describe('uploadAvatar', () => {
   });
 
   it('si el selector no informa el tamaño, lo mide antes de pedir la URL', async () => {
-    const fetchSpy = vi.fn(async () => ({ blob: async () => new Blob(['12345']) }));
-    vi.stubGlobal('fetch', fetchSpy);
-    try {
-      await uploadAvatar({ uri: 'file:///x.jpg', mimeType: 'image/jpeg', fileSize: null });
-      expect(media.presignAvatar).toHaveBeenCalledWith({ contentType: 'image/jpeg', sizeBytes: 5 });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    await uploadAvatar({ uri: 'file:///x.jpg', mimeType: 'image/jpeg', fileSize: null });
+    expect(media.presignAvatar).toHaveBeenCalledWith({ contentType: 'image/jpeg', sizeBytes: 5 });
   });
 });

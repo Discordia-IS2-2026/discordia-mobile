@@ -76,6 +76,7 @@ export default {
       "scripts/messageSearch.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/avatarUpload.test.ts",
       "scripts/bans.test.tsx",
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
