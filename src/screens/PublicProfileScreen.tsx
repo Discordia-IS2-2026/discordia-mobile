@@ -133,6 +133,9 @@ export function PublicProfileScreen({
               uri={profile.avatar_url}
             />
             <Text style={styles.name}>{profile.name}</Text>
+            {profile.custom_status?.trim() ? (
+              <Text style={styles.customStatus}>{profile.custom_status}</Text>
+            ) : null}
             <View style={styles.statusRow}>
               <View
                 style={[
@@ -283,6 +286,12 @@ const styles = StyleSheet.create({
     color: colors.textStrong,
     fontSize: 24,
     fontWeight: '700',
+    textAlign: 'center',
+  },
+  customStatus: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
     textAlign: 'center',
   },
   statusRow: {

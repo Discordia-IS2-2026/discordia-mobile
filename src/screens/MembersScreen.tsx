@@ -459,6 +459,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           const displayName = isCurrentUser
             ? "Vos"
             : (profile?.name ?? member.userId.slice(0, 8));
+          const customStatus = profile?.custom_status?.trim() ?? "";
 
           return (
             <Pressable
@@ -487,22 +488,29 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 status={toAvatarStatus(presence[member.userId])}
               />
               <View style={styles.memberInfo}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.memberName,
-                    isCurrentUser && styles.memberNameMe,
-                  ]}
-                >
-                  {isCurrentUser && profile ? profile.name : displayName}
-                </Text>
-                <Text numberOfLines={1} style={styles.memberMeta}>
-                  {memberIsOwner
-                    ? "Propietario"
-                    : isCurrentUser
-                      ? "Vos"
-                      : "Miembro"}
-                </Text>
+                <View style={styles.memberNameRow}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.memberName,
+                      isCurrentUser && styles.memberNameMe,
+                    ]}
+                  >
+                    {isCurrentUser && profile ? profile.name : displayName}
+                  </Text>
+                  {memberIsOwner ? (
+                    <Text style={styles.ownerBadge}>Propietario</Text>
+                  ) : null}
+                </View>
+                {customStatus ? (
+                  <Text numberOfLines={1} style={styles.memberStatus}>
+                    {customStatus}
+                  </Text>
+                ) : (
+                  <Text numberOfLines={1} style={styles.memberMeta}>
+                    {isCurrentUser ? "Vos" : "Miembro"}
+                  </Text>
+                )}
               </View>
             </Pressable>
           );
@@ -709,12 +717,13 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   memberRow: {
-    height: 46,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     borderRadius: 10,
     paddingHorizontal: 4,
+    paddingVertical: 4,
   },
   memberRowActionable: {},
   pressed: {
@@ -723,7 +732,13 @@ const styles = StyleSheet.create({
   memberInfo: {
     flex: 1,
   },
+  memberNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   memberName: {
+    flexShrink: 1,
     color: colors.text,
     fontSize: 14,
     lineHeight: 20,
@@ -737,6 +752,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "500",
+  },
+  memberStatus: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
   },
   ownerBadge: {
     color: colors.accentSoft,
