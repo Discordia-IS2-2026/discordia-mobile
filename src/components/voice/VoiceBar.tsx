@@ -7,12 +7,25 @@ import { useVoice } from '../../voice/useVoice';
 
 /**
  * Barra "conectado a voz", fija abajo y visible en TODAS las pantallas (la llamada sigue
- * mientras navegas). Muestra el canal, permite silenciar el microfono (SCRUM-23) y salir
- * (SCRUM-22), y los errores de conexion. Solo se ve si hay una conexion en curso o un error.
+ * mientras navegas). Muestra el canal, permite silenciar el microfono (SCRUM-23), compartir
+ * pantalla (solo Android) y salir (SCRUM-22), y los errores de conexion. Solo se ve si hay una conexion en curso o un error.
  * Se oculta mientras el teclado esta abierto para no tapar el campo de mensaje.
  */
 export function VoiceBar() {
-  const { status, activeChannel, isMuted, error, micError, toggleMute, leave, dismissError } = useVoice();
+  const {
+    status,
+    activeChannel,
+    isMuted,
+    error,
+    micError,
+    canShareScreen,
+    isSharingScreen,
+    screenError,
+    toggleMute,
+    toggleScreenShare,
+    leave,
+    dismissError,
+  } = useVoice();
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -59,6 +72,22 @@ export function VoiceBar() {
             >
               <Text style={styles.buttonText}>{isMuted ? '🔇 Activar' : '🎙 Silenciar'}</Text>
             </Pressable>
+            {canShareScreen && (
+              <Pressable
+                accessibilityLabel={isSharingScreen ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSharingScreen, disabled: status !== 'connected' }}
+                disabled={status !== 'connected'}
+                onPress={() => void toggleScreenShare()}
+                style={[
+                  styles.button,
+                  isSharingScreen && styles.buttonSharing,
+                  status !== 'connected' && styles.buttonDisabled,
+                ]}
+              >
+                <Text style={styles.buttonText}>{isSharingScreen ? '⏹ Detener' : '🖥 Pantalla'}</Text>
+              </Pressable>
+            )}
             <Pressable
               accessibilityLabel="Salir del canal de voz"
               accessibilityRole="button"
@@ -72,6 +101,11 @@ export function VoiceBar() {
           {micError && (
             <Text accessibilityRole="alert" style={styles.warning}>
               {micError}
+            </Text>
+          )}
+          {screenError && (
+            <Text accessibilityRole="alert" style={styles.warning}>
+              {screenError}
             </Text>
           )}
         </>
@@ -115,6 +149,7 @@ const styles = StyleSheet.create({
   },
   buttonMuted: { backgroundColor: colors.danger, borderColor: colors.danger },
   buttonDisabled: { opacity: 0.5 },
+  buttonSharing: { borderColor: colors.green },
   leave: { backgroundColor: colors.danger, borderColor: colors.danger },
   buttonText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   warning: { color: '#f0c36d', fontSize: 12 },

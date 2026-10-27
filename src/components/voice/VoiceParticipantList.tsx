@@ -1,4 +1,4 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { VoiceParticipant } from '@discordia/core';
 
 import { colors, radius, spacing } from '../../theme';
@@ -10,21 +10,32 @@ interface VoiceParticipantListProps {
   liveMuted?: Readonly<Record<string, boolean>>;
   /** Quien habla ahora (solo existe para el canal al que estoy conectado). */
   speaking?: Readonly<Record<string, boolean>>;
+  /** Quien comparte pantalla, en vivo desde el SFU (solo para el canal al que estoy conectado). */
+  liveStreaming?: Readonly<Record<string, boolean>>;
+  /** Abre la pantalla de quien comparte (solo en el canal al que estoy conectado). */
+  onWatchScreen?: (userId: string) => void;
 }
 
 /**
  * Quienes estan conectados a un canal de voz (SCRUM-24). El aro verde (SCRUM-66) y el icono
- * de silenciado (SCRUM-23) salen de datos EN VIVO del SFU: ver toParticipantViews.
+ * de silenciado (SCRUM-23) salen de datos EN VIVO del SFU: ver toParticipantViews. En mi
+ * canal, "EN VIVO" es un boton que abre la pantalla de esa persona (por ejemplo, tras cerrarla).
  */
-export function VoiceParticipantList({ participants, liveMuted, speaking }: VoiceParticipantListProps) {
-  const views = toParticipantViews(participants, liveMuted, speaking);
+export function VoiceParticipantList({
+  participants,
+  liveMuted,
+  speaking,
+  liveStreaming,
+  onWatchScreen,
+}: VoiceParticipantListProps) {
+  const views = toParticipantViews(participants, liveMuted, speaking, liveStreaming);
   if (views.length === 0) return null;
 
   return (
     <View accessibilityLabel="Participantes conectados" style={styles.list}>
       {views.map((participant) => (
         <View
-          accessibilityLabel={`${participant.name}${participant.muted ? ', micrófono silenciado' : ''}${participant.speaking ? ', hablando' : ''}`}
+          accessibilityLabel={`${participant.name}${participant.muted ? ', micrófono silenciado' : ''}${participant.speaking ? ', hablando' : ''}${participant.streaming ? ', compartiendo pantalla' : ''}`}
           key={participant.userId}
           style={styles.row}
           testID={`voice-participant-${participant.userId}`}
@@ -41,6 +52,22 @@ export function VoiceParticipantList({ participants, liveMuted, speaking }: Voic
           <Text numberOfLines={1} style={styles.name}>
             {participant.name}
           </Text>
+          {participant.streaming &&
+            (onWatchScreen ? (
+              <Pressable
+                accessibilityLabel={`Ver pantalla de ${participant.name}`}
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => onWatchScreen(participant.userId)}
+                style={styles.live}
+              >
+                <Text style={styles.liveText}>EN VIVO</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.live}>
+                <Text style={styles.liveText}>EN VIVO</Text>
+              </View>
+            ))}
           {participant.muted && (
             <Text accessibilityLabel="Micrófono silenciado" style={styles.mutedIcon}>
               🔇
@@ -69,5 +96,7 @@ const styles = StyleSheet.create({
   initial: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
   initialText: { color: colors.text, fontSize: 13, fontWeight: '800' },
   name: { flex: 1, color: colors.text, fontSize: 14 },
+  live: { borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: colors.danger },
+  liveText: { color: colors.textStrong, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
   mutedIcon: { fontSize: 14, color: colors.textMuted, borderRadius: radius.sm },
 });
