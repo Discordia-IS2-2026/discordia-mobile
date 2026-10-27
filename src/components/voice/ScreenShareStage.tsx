@@ -8,17 +8,6 @@ import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
 import type { ScreenShare } from '../../voice/VoiceContext';
 
-/** Un video del canal: una pantalla compartida o una camara encendida. */
-interface VideoItem {
-  /** `screen:<userId>` o `camera:<userId>`: una persona puede tener las dos a la vez. */
-  key: string;
-  kind: 'screen' | 'camera';
-  identity: string;
-  name: string;
-  isLocal: boolean;
-  trackRef: ScreenShare['trackRef'];
-}
-
 interface Position {
   x: number;
   y: number;
@@ -42,19 +31,16 @@ export function clampPosition(
 }
 
 /**
- * Pantallas compartidas y camaras del canal de voz activo (CA1), en una tarjeta flotante sobre
- * la app: la llamada sigue mientras se navega, y la tarjeta tambien. Desaparece cuando nadie
- * comparte ni tiene la camara encendida (CA2) o cuando cierro las pantallas que se comparten;
- * las pantallas se reabren con el "EN VIVO" del panel de voz.
+ * Pantallas compartidas del canal de voz activo (CA1), en una tarjeta flotante sobre la app:
+ * la llamada sigue mientras se navega, y la tarjeta tambien. Desaparece cuando nadie comparte
+ * (CA2) o cuando cierro las que se comparten; se reabren con el "EN VIVO" del panel de voz.
  * Se mueve arrastrando la barra de arriba, se minimiza y se abre a pantalla completa.
  *
  * Mi propia pantalla no se muestra como video: mientras comparto estoy en otra app, y
- * verla dentro de la que se esta capturando daria un espejo infinito. Mi propia camara si se
- * muestra (espejada), como vista previa.
+ * verla dentro de la que se esta capturando daria un espejo infinito.
  */
-export function VideoStage() {
-  const { screenShares, closedScreenShares, screenFocus, closeScreenShare, cameraShares, toggleScreenShare } =
-    useVoice();
+export function ScreenShareStage() {
+  const { screenShares, closedScreenShares, screenFocus, closeScreenShare, toggleScreenShare } = useVoice();
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [selected, setSelected] = useState<string | null>(null);
@@ -75,7 +61,7 @@ export function VideoStage() {
   // Pedir mirar una pantalla (desde el panel de voz) la pone al frente y la despliega.
   useEffect(() => {
     if (!screenFocus) return;
-    setSelected(`screen:${screenFocus.identity}`);
+    setSelected(screenFocus.identity);
     setCollapsed(false);
   }, [screenFocus]);
 
@@ -107,44 +93,21 @@ export function VideoStage() {
     [],
   );
 
-  const visible: VideoItem[] = [
-    ...screenShares
-      .filter((share) => !closedScreenShares[share.identity])
-      .map((share) => ({
-        key: `screen:${share.identity}`,
-        kind: 'screen' as const,
-        identity: share.identity,
-        name: share.name,
-        isLocal: share.isLocal,
-        trackRef: share.trackRef,
-      })),
-    ...cameraShares.map((camera) => ({
-      key: `camera:${camera.identity}`,
-      kind: 'camera' as const,
-      identity: camera.identity,
-      name: camera.name,
-      isLocal: camera.isLocal,
-      trackRef: camera.trackRef,
-    })),
-  ];
-  const current = visible.find((item) => item.key === selected) ?? visible.find((item) => !item.isLocal) ?? visible[0];
+  const visible = screenShares.filter((share) => !closedScreenShares[share.identity]);
+  const current =
+    visible.find((share) => share.identity === selected) ??
+    visible.find((share) => !share.isLocal) ??
+    visible[0];
   if (!current) return null;
 
-  const title =
-    current.kind === 'screen'
-      ? current.isLocal
-        ? 'Estás compartiendo tu pantalla'
-        : `Pantalla de ${current.name}`
-      : current.isLocal
-        ? 'Tu cámara'
-        : `Cámara de ${current.name}`;
+  const title = current.isLocal ? 'Estás compartiendo tu pantalla' : `Pantalla de ${current.name}`;
   const width = Math.min(window.width - EDGE * 4, MAX_WIDTH);
   const at = position ?? defaultPosition({ width, height: cardSize.height }, area);
 
   return (
     <>
       <View
-        accessibilityLabel="Video en vivo"
+        accessibilityLabel="Pantalla compartida"
         onLayout={(event: LayoutChangeEvent) => {
           const { width: w, height: h } = event.nativeEvent.layout;
           if (w !== cardSize.width || h !== cardSize.height) setCardSize({ width: w, height: h });
@@ -179,40 +142,38 @@ export function VideoStage() {
           >
             <Text style={styles.actionText}>{collapsed ? '▴' : '▾'}</Text>
           </Pressable>
-          {current.kind === 'screen' && (
-            <Pressable
-              accessibilityLabel={current.isLocal ? 'Cerrar aviso de pantalla compartida' : `Cerrar pantalla de ${current.name}`}
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => closeScreenShare(current.identity)}
-              style={styles.action}
-            >
-              <Text style={styles.actionText}>×</Text>
-            </Pressable>
-          )}
+          <Pressable
+            accessibilityLabel={current.isLocal ? 'Cerrar aviso de pantalla compartida' : `Cerrar pantalla de ${current.name}`}
+            accessibilityRole="button"
+            hitSlop={6}
+            onPress={() => closeScreenShare(current.identity)}
+            style={styles.action}
+          >
+            <Text style={styles.actionText}>×</Text>
+          </Pressable>
         </View>
 
         {!collapsed && (
           <>
             {visible.length > 1 && (
               <View style={styles.tabs}>
-                {visible.map((item) => (
+                {visible.map((share) => (
                   <Pressable
-                    accessibilityLabel={tabAccessibilityLabel(item)}
+                    accessibilityLabel={share.isLocal ? 'Tu pantalla' : `Ver pantalla de ${share.name}`}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected: item.key === current.key }}
-                    key={item.key}
-                    onPress={() => setSelected(item.key)}
-                    style={[styles.tab, item.key === current.key && styles.tabSelected]}
+                    accessibilityState={{ selected: share.identity === current.identity }}
+                    key={share.identity}
+                    onPress={() => setSelected(share.identity)}
+                    style={[styles.tab, share.identity === current.identity && styles.tabSelected]}
                   >
                     <Text numberOfLines={1} style={styles.tabText}>
-                      {tabLabel(item)}
+                      {share.isLocal ? 'Tu pantalla' : share.name}
                     </Text>
                   </Pressable>
                 ))}
               </View>
             )}
-            {current.kind === 'screen' && current.isLocal ? (
+            {current.isLocal ? (
               <View style={styles.localNotice}>
                 <Text style={styles.localText}>Los demás ven tu pantalla mientras la compartas.</Text>
                 <Pressable
@@ -225,7 +186,7 @@ export function VideoStage() {
                 </Pressable>
               </View>
             ) : (
-              <VideoSurface item={current} style={styles.video} />
+              <ScreenShareVideo share={current} style={styles.video} />
             )}
           </>
         )}
@@ -234,7 +195,7 @@ export function VideoStage() {
       {fullscreen && !current.isLocal && (
         <Modal animationType="fade" onRequestClose={() => setFullscreen(false)} supportedOrientations={['portrait', 'landscape']} visible>
           <View style={styles.fullscreen}>
-            <VideoSurface item={current} style={styles.fullscreenVideo} />
+            <ScreenShareVideo share={current} style={styles.fullscreenVideo} />
             <Pressable
               accessibilityLabel="Salir de pantalla completa"
               accessibilityRole="button"
@@ -256,27 +217,10 @@ function defaultPosition(card: { width: number; height: number }, area: { width:
   return clampPosition({ x: area.width - card.width - EDGE * 2, y: area.top + 56 }, card, area);
 }
 
-function tabLabel(item: VideoItem) {
-  if (item.kind === 'screen') return item.isLocal ? 'Tu pantalla' : item.name;
-  return item.isLocal ? 'Tu cámara' : `Cámara · ${item.name}`;
-}
-
-function tabAccessibilityLabel(item: VideoItem) {
-  if (item.kind === 'screen') return item.isLocal ? 'Tu pantalla' : `Ver pantalla de ${item.name}`;
-  return item.isLocal ? 'Tu cámara' : `Ver cámara de ${item.name}`;
-}
-
-/** Mi camara se espeja (como un espejo); las pantallas nunca. */
-function VideoSurface({ item, style }: { item: VideoItem; style: object }) {
-  const label = item.kind === 'screen' ? `Pantalla de ${item.name}` : `Cámara de ${item.name}`;
+function ScreenShareVideo({ share, style }: { share: ScreenShare; style: object }) {
   return (
-    <View accessibilityLabel={label} style={style}>
-      <VideoTrack
-        mirror={item.kind === 'camera' && item.isLocal}
-        objectFit="contain"
-        style={StyleSheet.absoluteFill}
-        trackRef={item.trackRef}
-      />
+    <View accessibilityLabel={`Pantalla de ${share.name}`} style={style}>
+      <VideoTrack objectFit="contain" style={StyleSheet.absoluteFill} trackRef={share.trackRef} />
     </View>
   );
 }
