@@ -119,7 +119,7 @@ El audio va directo entre la app y LiveKit Cloud.
 
 ```
 src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, cameraPermission, voiceLogic (puro)
-src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList, ScreenShareStage (pantallas), CameraStage (camaras)
+src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList, ScreenShareStage (pantallas flotante), CameraGrid (cuadricula de camaras, arriba de la pantalla)
 ```
 
 **Requiere un build nativo (dev build o APK), NO funciona en Expo Go**: usa módulos nativos

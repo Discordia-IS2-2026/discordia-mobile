@@ -16,7 +16,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { CameraStage } from "./src/components/voice/CameraStage";
+import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
@@ -238,13 +238,14 @@ function Content() {
         <NotificationSettingsProvider>
           <VoiceProvider>
             <ActivityRoot>
+              {/* Arriba de la pantalla (empuja el contenido): solo si alguien tiene la camara encendida. */}
+              <CameraGrid />
               <View style={styles.screen}>
                 <Screens />
               </View>
               <VoiceBar />
               {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
               <ScreenShareStage />
-              <CameraStage />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>

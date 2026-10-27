@@ -12,7 +12,7 @@ import { ApiError, getUserErrorMessage, useAuth, voiceApi } from '@discordia/cor
 import { ensureCameraPermission } from './cameraPermission';
 import { ensureMicPermission } from './micPermission';
 import { VoiceContext } from './VoiceContext';
-import type { CameraShare, ScreenShare, VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
+import type { CallParticipant, CameraShare, ScreenShare, VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
 
 type LiveKitModule = typeof LiveKit;
 
@@ -21,6 +21,16 @@ type LiveKitModule = typeof LiveKit;
 const SCREEN_SHARE_SOURCE = 'screen_share' as LiveKit.Track.Source.ScreenShare;
 // Valor de Track.Source.Camera, por el mismo motivo que SCREEN_SHARE_SOURCE.
 const CAMERA_SOURCE = 'camera' as LiveKit.Track.Source.Camera;
+
+/** El avatar viaja en la metadata del participante, firmada por el servidor de voz. */
+const avatarFromMetadata = (metadata: string | undefined): string | null => {
+  try {
+    const value = JSON.parse(metadata || '{}') as { avatarUrl?: unknown };
+    return typeof value.avatarUrl === 'string' ? value.avatarUrl : null;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Rechazar el permiso de captura de Android ("Cancelar" en el dialogo del sistema) no es un
@@ -62,6 +72,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const [screenFocus, setScreenFocus] = useState<{ identity: string } | null>(null);
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [cameraShares, setCameraShares] = useState<CameraShare[]>([]);
+  const [callParticipants, setCallParticipants] = useState<CallParticipant[]>([]);
   const [cameraError, setCameraError] = useState<string | null>(null);
   // Android captura con MediaProjection + un servicio en primer plano (app.json). iOS
   // necesitaria una Broadcast Upload Extension: por ahora solo mira.
@@ -125,25 +136,32 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     });
   }, []);
 
-  /** Foto de las camaras encendidas (CA1/CA2), armada de cero igual que las pantallas. */
+  /**
+   * Foto de la llamada y de las camaras encendidas (CA1/CA2), armada de cero igual que las
+   * pantallas. Una camara apagada NO se quita de la publicacion: LiveKit la deja muteada, asi
+   * que hay que mirar isMuted o el video apagado seguiria mostrandose.
+   */
   const syncCameras = useCallback((room: Room) => {
-    const cameras: CameraShare[] = [];
+    const people: CallParticipant[] = [];
     const add = (participant: Participant, isLocal: boolean) => {
       const publication = participant.getTrackPublication(CAMERA_SOURCE);
-      if (!publication) return;
       // La pista remota existe recien cuando termina la suscripcion (TrackSubscribed).
-      if (publication.videoTrack) {
-        cameras.push({
-          identity: participant.identity,
-          name: participant.name || 'Usuario',
-          isLocal,
-          trackRef: { participant, publication, source: CAMERA_SOURCE },
-        });
-      }
+      const live = publication && !publication.isMuted && publication.videoTrack ? publication : undefined;
+      const name = participant.name || 'Usuario';
+      people.push({
+        identity: participant.identity,
+        name,
+        avatarUrl: avatarFromMetadata(participant.metadata),
+        isLocal,
+        camera: live
+          ? { identity: participant.identity, name, isLocal, trackRef: { participant, publication: live, source: CAMERA_SOURCE } }
+          : null,
+      });
     };
     add(room.localParticipant, true);
     room.remoteParticipants.forEach((participant) => add(participant, false));
-    setCameraShares(cameras);
+    setCallParticipants(people);
+    setCameraShares(people.flatMap((person) => (person.camera ? [person.camera] : [])));
     setIsCameraOn(room.localParticipant.isCameraEnabled);
   }, []);
 
@@ -171,6 +189,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     setScreenFocus(null);
     setIsCameraOn(false);
     setCameraShares([]);
+    setCallParticipants([]);
     setCameraError(null);
   }, []);
 
@@ -403,6 +422,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       watchScreenShare,
       isCameraOn,
       cameraShares,
+      callParticipants,
       cameraError,
       toggleCamera,
       dismissError: () => setError(null),
@@ -430,6 +450,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       watchScreenShare,
       isCameraOn,
       cameraShares,
+      callParticipants,
       cameraError,
       toggleCamera,
     ],

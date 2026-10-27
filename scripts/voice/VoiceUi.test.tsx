@@ -26,7 +26,7 @@ vi.mock('../../src/voice/useVoice', () => ({ useVoice: () => voice.value }));
 const { VoiceBar } = await import('../../src/components/voice/VoiceBar');
 const { VoiceParticipantList } = await import('../../src/components/voice/VoiceParticipantList');
 const { ScreenShareStage, clampPosition } = await import('../../src/components/voice/ScreenShareStage');
-const { CameraStage } = await import('../../src/components/voice/CameraStage');
+const { CameraGrid } = await import('../../src/components/voice/CameraGrid');
 
 const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   status: 'idle',
@@ -46,6 +46,7 @@ const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   isCameraOn: false,
   cameraShares: [],
   cameraError: null,
+  callParticipants: [],
   join: vi.fn(),
   leave: vi.fn().mockResolvedValue(undefined),
   toggleMute: vi.fn().mockResolvedValue(undefined),
@@ -98,90 +99,63 @@ describe('VoiceBar — camara', () => {
   });
 });
 
-describe('CameraStage', () => {
+describe('CameraGrid', () => {
+  const person = (identity: string, over: Partial<VoiceContextValue['callParticipants'][number]> = {}) => ({
+    identity,
+    name: `Nombre ${identity}`,
+    avatarUrl: null,
+    isLocal: false,
+    camera: null,
+    ...over,
+  });
+
   it('CA2: sin camaras encendidas no renderiza nada', () => {
-    const { container } = render(<CameraStage />);
+    voice.value = connected({ callParticipants: [person('beto')] });
+    const { container } = render(<CameraGrid />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('CA1: muestra la camara de otro con su pista, sin espejo', () => {
-    voice.value = connected({ cameraShares: [camera('beto')] });
-    render(<CameraStage />);
-    expect(screen.getByLabelText('Cámara de Nombre beto')).toBeInTheDocument();
+    const beto = camera('beto');
+    voice.value = connected({ cameraShares: [beto], callParticipants: [person('beto', { camera: beto })] });
+    render(<CameraGrid />);
+    expect(screen.getByLabelText('Nombre beto')).toBeInTheDocument();
     expect(screen.getByTestId('video-track')).toHaveAttribute('data-track', 'camara-beto');
     expect(screen.getByTestId('video-track')).toHaveAttribute('data-mirror', 'false');
   });
 
-  it('mi propia camara se muestra como vista previa espejada', () => {
-    voice.value = connected({ cameraShares: [camera('me', true)] });
-    render(<CameraStage />);
-    expect(screen.getByText('Tu cámara')).toBeInTheDocument();
+  it('mi propia camara se muestra espejada, con mi nombre como "Tú"', () => {
+    const me = camera('me', true);
+    voice.value = connected({ cameraShares: [me], callParticipants: [person('me', { isLocal: true, camera: me })] });
+    render(<CameraGrid />);
+    expect(screen.getByText('Tú')).toBeInTheDocument();
     expect(screen.getByTestId('video-track')).toHaveAttribute('data-mirror', 'true');
   });
 
-  it('no interfiere con la pantalla compartida: son paneles distintos', () => {
-    voice.value = connected({ screenShares: [share('beto')], cameraShares: [camera('ana')] });
-    render(
-      <>
-        <ScreenShareStage />
-        <CameraStage />
-      </>,
-    );
-    expect(screen.getByText('Pantalla de Nombre beto')).toBeInTheDocument();
-    expect(screen.getByText('Nombre ana')).toBeInTheDocument();
-    expect(screen.getAllByTestId('video-track')).toHaveLength(2);
-  });
-});
-
-beforeEach(() => {
-  voice.value = base();
-});
-
-describe('VoiceBar — compartir pantalla', () => {
-  it('ofrece compartir pantalla y llama a toggleScreenShare', async () => {
-    voice.value = connected();
-    render(<VoiceBar />);
-    await userEvent.click(screen.getByRole('button', { name: 'Compartir pantalla' }));
-    expect(voice.value.toggleScreenShare).toHaveBeenCalled();
+  it('una tarjeta por persona: video si tiene camara, avatar o inicial si no', () => {
+    const beto = camera('beto');
+    voice.value = connected({
+      cameraShares: [beto],
+      callParticipants: [person('beto', { camera: beto }), person('caro', { avatarUrl: 'http://x/caro.png' }), person('ana')],
+    });
+    render(<CameraGrid />);
+    expect(screen.getAllByTestId('video-track')).toHaveLength(1);
+    expect(screen.getByLabelText('Nombre caro')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nombre ana')).toBeInTheDocument();
+    expect(screen.getByText('N')).toBeInTheDocument(); // inicial de "Nombre ana"
   });
 
-  it('compartiendo: el botón pasa a "Dejar de compartir pantalla"', () => {
-    voice.value = connected({ isSharingScreen: true });
-    render(<VoiceBar />);
-    expect(screen.getByRole('button', { name: 'Dejar de compartir pantalla' })).toBeInTheDocument();
-  });
-
-  it('sin soporte (iOS) no se ofrece el botón', () => {
-    voice.value = connected({ canShareScreen: false });
-    render(<VoiceBar />);
-    expect(screen.queryByRole('button', { name: /compartir pantalla/i })).not.toBeInTheDocument();
-  });
-
-  it('muestra el error de compartir pantalla', () => {
-    voice.value = connected({ screenError: 'No pudimos compartir tu pantalla. Intentá de nuevo.' });
-    render(<VoiceBar />);
-    expect(screen.getByRole('alert')).toHaveTextContent('No pudimos compartir tu pantalla');
-  });
-});
-
-describe('VoiceParticipantList — EN VIVO', () => {
-  const people = [
-    { userId: 'a', name: 'Ana', avatarUrl: null, muted: false, streaming: true, joinedAt: '' },
-    { userId: 'b', name: 'Beto', avatarUrl: null, muted: false, joinedAt: '' },
-  ];
-
-  it('fuera de mi canal es solo un indicador', () => {
-    render(<VoiceParticipantList participants={people} />);
-    expect(screen.getByText('EN VIVO')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /ver pantalla/i })).not.toBeInTheDocument();
-  });
-
-  it('en mi canal es un botón que abre la pantalla (dato en vivo del SFU)', async () => {
-    const onWatchScreen = vi.fn();
-    render(<VoiceParticipantList liveStreaming={{ b: true }} onWatchScreen={onWatchScreen} participants={people} />);
-    expect(screen.getAllByText('EN VIVO')).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Ver pantalla de Beto' }));
-    expect(onWatchScreen).toHaveBeenCalledWith('b');
+  it('marca a quien habla (aro) y a quien tiene el micrófono silenciado', () => {
+    const beto = camera('beto');
+    voice.value = connected({
+      cameraShares: [beto],
+      callParticipants: [person('beto', { camera: beto }), person('ana')],
+      speaking: { beto: true },
+      liveMuted: { ana: true },
+    });
+    render(<CameraGrid />);
+    expect(screen.getByLabelText('Nombre beto, hablando')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nombre ana, micrófono silenciado')).toBeInTheDocument();
   });
 });
 

@@ -30,6 +30,16 @@ export interface CameraShare {
   trackRef: { participant: Participant; publication: TrackPublication; source: Track.Source };
 }
 
+/** Quien esta en la llamada, con o sin camara (para la cuadricula de video). */
+export interface CallParticipant {
+  identity: string;
+  name: string;
+  avatarUrl: string | null;
+  isLocal: boolean;
+  /** Su camara, si la tiene encendida; null = camara apagada (se ve su avatar). */
+  camera: CameraShare | null;
+}
+
 export interface VoiceContextValue {
   status: VoiceStatus;
   /** Canal al que estoy conectado (o intentando conectarme). */
@@ -73,6 +83,8 @@ export interface VoiceContextValue {
   cameraShares: CameraShare[];
   /** No se pudo encender la camara (la llamada sigue). */
   cameraError: string | null;
+  /** Todos los de la llamada (yo incluido), para la cuadricula de video. */
+  callParticipants: CallParticipant[];
   /** Prende o apaga mi camara (CA1/CA2). No toca el microfono. */
   toggleCamera: () => Promise<void>;
   dismissError: () => void;

@@ -30,14 +30,17 @@ const lk = vi.hoisted(() => {
       identity,
       name: `Nombre ${identity}`,
       isMicrophoneEnabled: over.isMicrophoneEnabled ?? true,
+      metadata: undefined as string | undefined,
       screen: undefined as FakeVideoTrack | null | undefined,
       camera: undefined as FakeVideoTrack | null | undefined,
+      // Como LiveKit: una camara apagada queda publicada pero muteada.
+      cameraMuted: false,
       getTrackPublication(source: string) {
         if (source === 'screen_share' && participant.screen !== undefined) {
           return { videoTrack: participant.screen ?? undefined };
         }
         if (source === 'camera' && participant.camera !== undefined) {
-          return { videoTrack: participant.camera ?? undefined };
+          return { videoTrack: participant.camera ?? undefined, isMuted: participant.cameraMuted };
         }
         return undefined;
       },
@@ -55,9 +58,11 @@ const lk = vi.hoisted(() => {
     remoteParticipants = new Map<string, ReturnType<typeof remote>>();
     screen: FakeVideoTrack | null = null;
     camera: FakeVideoTrack | null = null;
+    cameraMuted = false;
     localParticipant = {
       identity: 'me',
       name: 'Yo',
+      metadata: undefined as string | undefined,
       get isMicrophoneEnabled() {
         return fake.micEnabled;
       },
@@ -65,11 +70,12 @@ const lk = vi.hoisted(() => {
         return fake.screen !== null;
       },
       get isCameraEnabled() {
-        return fake.camera !== null;
+        return fake.camera !== null && !fake.cameraMuted;
       },
       setCameraEnabled: vi.fn(async (enabled: boolean) => {
         if (behavior.cameraFails) throw behavior.cameraFails;
-        fake.camera = enabled ? videoTrack('mi-camara') : null;
+        if (enabled) fake.camera = videoTrack('mi-camara');
+        fake.cameraMuted = !enabled;
       }),
       setMicrophoneEnabled: vi.fn(async (enabled: boolean) => {
         if (behavior.micFails) throw new Error('NotAllowedError');
@@ -81,7 +87,7 @@ const lk = vi.hoisted(() => {
       }),
       getTrackPublication: (source: string) => {
         if (source === 'screen_share' && fake.screen) return { videoTrack: fake.screen };
-        if (source === 'camera' && fake.camera) return { videoTrack: fake.camera };
+        if (source === 'camera' && fake.camera) return { videoTrack: fake.camera, isMuted: fake.cameraMuted };
         return undefined;
       },
     };
@@ -636,6 +642,56 @@ describe('VoiceProvider mobile — camara', () => {
 
     expect(result.current.cameraError).toMatch(/No pudimos usar tu cámara/);
     expect(result.current.status).toBe('connected');
+  });
+
+  it('CA2: si el otro apaga la camara (queda muteada) desaparece de mi vista', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    beto.camera = lk.videoTrack('camara-beto');
+    room.remoteParticipants.set('beto', beto);
+    await act(async () => room.emit('trackSubscribed'));
+    expect(result.current.cameraShares).toHaveLength(1);
+
+    beto.cameraMuted = true;
+    await act(async () => room.emit('trackMuted'));
+
+    expect(result.current.cameraShares).toEqual([]);
+    expect(result.current.callParticipants).toEqual([
+      expect.objectContaining({ identity: 'me', camera: null }),
+      expect.objectContaining({ identity: 'beto', camera: null }),
+    ]);
+  });
+
+  it('CA2: al apagar mi camara se quita de la lista aunque la publicacion quede muteada', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(() => result.current.toggleCamera());
+    expect(result.current.cameraShares).toHaveLength(1);
+
+    await act(() => result.current.toggleCamera());
+
+    expect(result.current.cameraShares).toEqual([]);
+    expect(result.current.callParticipants).toEqual([expect.objectContaining({ identity: 'me', camera: null })]);
+  });
+
+  it('la cuadricula incluye a toda la llamada: con camara encendida o con su avatar', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    beto.metadata = JSON.stringify({ avatarUrl: 'http://x/beto.png' });
+    beto.camera = lk.videoTrack('camara-beto');
+    room.remoteParticipants.set('beto', beto);
+    room.remoteParticipants.set('ana', lk.remote('ana'));
+    await act(async () => room.emit('participantConnected'));
+
+    expect(result.current.callParticipants).toEqual([
+      expect.objectContaining({ identity: 'me', isLocal: true, camera: null }),
+      expect.objectContaining({ identity: 'beto', avatarUrl: 'http://x/beto.png', camera: expect.any(Object) }),
+      expect.objectContaining({ identity: 'ana', avatarUrl: null, camera: null }),
+    ]);
   });
 
   it('al salir de la llamada no queda ninguna camara', async () => {
