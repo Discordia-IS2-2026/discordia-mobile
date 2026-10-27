@@ -37,6 +37,8 @@ export function VoiceChannelsPanel({ channels, presence }: VoiceChannelsPanelPro
               </Text>
               <VoiceParticipantList
                 liveMuted={isActive ? voice.liveMuted : undefined}
+                liveStreaming={isActive ? voice.liveStreaming : undefined}
+                onWatchScreen={isActive ? voice.watchScreenShare : undefined}
                 participants={presence[channel.id] ?? []}
                 speaking={isActive ? voice.speaking : undefined}
               />

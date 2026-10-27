@@ -31,6 +31,12 @@ test('la inicial se arma del nombre (y no rompe con nombres vacios)', () => {
   assert.deepEqual(views.map((view) => view.initial), ['A', '?']);
 });
 
+test('EN VIVO sale de la presencia, y en el canal activo del dato en vivo del SFU', () => {
+  const people = [person('a', 'Ana', { streaming: true }), person('b', 'Beto')];
+  assert.deepEqual(toParticipantViews(people).map((view) => view.streaming), [true, false]);
+  assert.deepEqual(toParticipantViews(people, {}, {}, { b: true }).map((view) => view.streaming), [false, true]);
+});
+
 test('withParticipantCount solo agrega el numero si hay gente', () => {
   assert.equal(withParticipantCount('🔊 General', 0), '🔊 General');
   assert.equal(withParticipantCount('🔊 General', 3), '🔊 General · 3');

@@ -1,21 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
+import { Platform } from 'react-native';
 import { AudioSession } from '@livekit/react-native';
 // Solo TIPOS en el import estatico: livekit-client se carga recien al unirse (import()
 // dinamico en join), y para entonces index.ts ya corrio registerGlobals().
 import type * as LiveKit from 'livekit-client';
-import type { Room } from 'livekit-client';
+import type { Participant, Room } from 'livekit-client';
 
 import { ApiError, getUserErrorMessage, useAuth, voiceApi } from '@discordia/core';
 
 import { ensureMicPermission } from './micPermission';
 import { VoiceContext } from './VoiceContext';
-import type { VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
+import type { ScreenShare, VoiceChannelRef, VoiceContextValue, VoiceStatus } from './VoiceContext';
 
 type LiveKitModule = typeof LiveKit;
 
+// Valor de Track.Source.ScreenShare. Va como constante porque livekit-client se carga recien
+// al unirse y la foto de pantallas se arma tambien desde toggleScreenShare.
+const SCREEN_SHARE_SOURCE = 'screen_share' as LiveKit.Track.Source.ScreenShare;
+
 /**
- * Conexion de AUDIO del cliente mobile (SCRUM-21/22/23/66). Misma logica y mismo contrato que
+ * Rechazar el permiso de captura de Android ("Cancelar" en el dialogo del sistema) no es un
+ * error para el usuario. react-native-webrtc no rechaza con un Error: manda un objeto con
+ * `message: 'NotAllowedError'` (y en otros casos `name`), asi que se miran los dos.
+ */
+const isCaptureCancel = (caught: unknown) => {
+  const { name, message } = (caught ?? {}) as { name?: unknown; message?: unknown };
+  return [name, message].some((value) => value === 'NotAllowedError' || value === 'AbortError');
+};
+
+/**
+ * Conexion de voz del cliente mobile (SCRUM-21/22/23/66) y pantalla compartida. Misma logica y mismo contrato que
  * la web (discordia-web/src/voice/VoiceProvider.tsx):
  *   - discordia-voice (via voiceApi, por el gateway) decide SI puedo entrar y me da url + token.
  *   - LiveKit (livekit-client + @livekit/react-native) me conecta al SFU por WebRTC.
@@ -36,6 +51,15 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const [speaking, setSpeaking] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
+  const [isSharingScreen, setIsSharingScreen] = useState(false);
+  const [screenShares, setScreenShares] = useState<ScreenShare[]>([]);
+  const [liveStreaming, setLiveStreaming] = useState<Record<string, boolean>>({});
+  const [screenError, setScreenError] = useState<string | null>(null);
+  const [closedScreenShares, setClosedScreenShares] = useState<Record<string, boolean>>({});
+  const [screenFocus, setScreenFocus] = useState<{ identity: string } | null>(null);
+  // Android captura con MediaProjection + un servicio en primer plano (app.json). iOS
+  // necesitaria una Broadcast Upload Extension: por ahora solo mira.
+  const canShareScreen = Platform.OS === 'android';
 
   // La Room no vive en el estado de React: es un objeto mutable con sus propios eventos.
   const roomRef = useRef<Room | null>(null);
@@ -43,6 +67,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const audioSessionRef = useRef(false);
   // Evita dos "unirse" simultaneos (doble toque mientras conecta).
   const joiningRef = useRef(false);
+  // Evita pedir dos veces el permiso de captura (doble toque mientras Android pregunta).
+  const sharingRef = useRef(false);
 
   /** Foto del estado de microfono de todos los presentes (yo incluido). */
   const syncMuted = useCallback((room: Room) => {
@@ -53,6 +79,42 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       next[participant.identity] = !participant.isMicrophoneEnabled;
     });
     setLiveMuted(next);
+  }, []);
+
+  /**
+   * Foto de las pantallas compartidas (CA1). Se arma de cero en cada evento, como syncMuted:
+   * asi tambien cubre quien entra cuando alguien ya esta compartiendo, y quien deja de
+   * compartir desde la notificacion de Android en vez de nuestro boton (CA2).
+   */
+  const syncScreenShares = useCallback((room: Room) => {
+    const shares: ScreenShare[] = [];
+    const streaming: Record<string, boolean> = {};
+    const add = (participant: Participant, isLocal: boolean) => {
+      const publication = participant.getTrackPublication(SCREEN_SHARE_SOURCE);
+      if (!publication) return;
+      streaming[participant.identity] = true;
+      // La pista remota existe recien cuando termina la suscripcion (TrackSubscribed).
+      if (publication.videoTrack) {
+        shares.push({
+          identity: participant.identity,
+          name: participant.name || 'Usuario',
+          isLocal,
+          trackRef: { participant, publication, source: SCREEN_SHARE_SOURCE },
+        });
+      }
+    };
+    add(room.localParticipant, true);
+    room.remoteParticipants.forEach((participant) => add(participant, false));
+    setScreenShares(shares);
+    setLiveStreaming(streaming);
+    setIsSharingScreen(room.localParticipant.isScreenShareEnabled);
+    // Quien dejo de compartir sale de las cerradas: si vuelve a compartir, se ve de nuevo.
+    setClosedScreenShares((closed) => {
+      const kept = Object.keys(closed).filter((identity) => streaming[identity]);
+      return kept.length === Object.keys(closed).length
+        ? closed
+        : Object.fromEntries(kept.map((identity) => [identity, true]));
+    });
   }, []);
 
   /** Corta la conexion local y limpia el estado. NO avisa al servidor (lo hace leave()). */
@@ -70,6 +132,13 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     setSpeaking({});
     setIsMuted(false);
     setMicError(null);
+    // Al desconectar, LiveKit despublica mi pantalla y los demas dejan de verla (CA2).
+    setIsSharingScreen(false);
+    setScreenShares([]);
+    setLiveStreaming({});
+    setScreenError(null);
+    setClosedScreenShares({});
+    setScreenFocus(null);
   }, []);
 
   const wireRoom = useCallback(
@@ -80,7 +149,11 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       // la pista de microfono todavia y LiveKit la publica DESPUES de conectarse: publicar o
       // suscribir una pista no dispara TrackMuted/TrackUnmuted, asi que hay que escuchar
       // tambien esos eventos; si no, queda "silenciado" aunque el microfono este abierto.
-      const refresh = () => syncMuted(room);
+      // Los mismos eventos mantienen al dia las pantallas compartidas.
+      const refresh = () => {
+        syncMuted(room);
+        syncScreenShares(room);
+      };
       room.on(RoomEvent.TrackMuted, refresh);
       room.on(RoomEvent.TrackUnmuted, refresh);
       room.on(RoomEvent.TrackPublished, refresh);
@@ -113,7 +186,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         });
       });
     },
-    [syncMuted, teardown],
+    [syncMuted, syncScreenShares, teardown],
   );
 
   const join = useCallback(
@@ -206,6 +279,42 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     }
   }, [syncMuted]);
 
+  const toggleScreenShare = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room || !canShareScreen || sharingRef.current) return;
+    sharingRef.current = true;
+    const enable = !room.localParticipant.isScreenShareEnabled;
+    try {
+      // CA1/CA2: publica (o despublica) la pantalla. Android muestra su dialogo de "empezar a
+      // grabar o transmitir" y una notificacion mientras dura. Sin audio: react-native-webrtc
+      // no captura el sonido del sistema.
+      await room.localParticipant.setScreenShareEnabled(enable, { audio: false });
+      setScreenError(null);
+    } catch (caught) {
+      if (!isCaptureCancel(caught)) {
+        console.error('[voz] fallo al compartir pantalla', caught);
+        setScreenError('No pudimos compartir tu pantalla. Intentá de nuevo.');
+      }
+    } finally {
+      sharingRef.current = false;
+      if (roomRef.current === room) syncScreenShares(room);
+    }
+  }, [canShareScreen, syncScreenShares]);
+
+  const closeScreenShare = useCallback((identity: string) => {
+    setClosedScreenShares((closed) => ({ ...closed, [identity]: true }));
+  }, []);
+
+  const watchScreenShare = useCallback((identity: string) => {
+    setClosedScreenShares((closed) => {
+      if (!closed[identity]) return closed;
+      const rest = { ...closed };
+      delete rest[identity];
+      return rest;
+    });
+    setScreenFocus({ identity });
+  }, []);
+
   // Cerrar sesion (o desmontar la app) corta el audio: no puede quedar una llamada huerfana.
   useEffect(() => {
     if (!user && roomRef.current) void teardown();
@@ -226,12 +335,43 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       speaking,
       error,
       micError,
+      canShareScreen,
+      isSharingScreen,
+      screenShares,
+      liveStreaming,
+      screenError,
+      closedScreenShares,
+      screenFocus,
       join,
       leave,
       toggleMute,
+      toggleScreenShare,
+      closeScreenShare,
+      watchScreenShare,
       dismissError: () => setError(null),
     }),
-    [status, activeChannel, isMuted, liveMuted, speaking, error, micError, join, leave, toggleMute],
+    [
+      status,
+      activeChannel,
+      isMuted,
+      liveMuted,
+      speaking,
+      error,
+      micError,
+      canShareScreen,
+      isSharingScreen,
+      screenShares,
+      liveStreaming,
+      screenError,
+      closedScreenShares,
+      screenFocus,
+      join,
+      leave,
+      toggleMute,
+      toggleScreenShare,
+      closeScreenShare,
+      watchScreenShare,
+    ],
   );
 
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>;

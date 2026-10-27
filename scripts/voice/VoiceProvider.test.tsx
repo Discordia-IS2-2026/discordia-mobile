@@ -8,12 +8,31 @@ import type * as CoreNamespace from '@discordia/core';
 import { VoiceProvider } from '../../src/voice/VoiceProvider';
 import { useVoice } from '../../src/voice/useVoice';
 
-// ---- livekit-client simulado: una Room con eventos y un microfono controlable ----------
+// ---- livekit-client simulado: una Room con eventos, microfono y pantalla controlables ----
 const lk = vi.hoisted(() => {
   type Handler = (...args: unknown[]) => void;
   const instances: FakeRoom[] = [];
-  // Comportamientos que cada test activa para simular fallos del SFU o del microfono.
-  const behavior = { connectFails: false, micFails: false };
+  // Comportamientos que cada test activa para simular fallos del SFU, del microfono o de la captura.
+  const behavior = { connectFails: false, micFails: false, screenFails: null as unknown };
+  const videoTrack = (id: string) => ({ id });
+  type FakeVideoTrack = ReturnType<typeof videoTrack>;
+  /**
+   * Participante remoto. `screen`: undefined = no comparte; null = publico la pantalla pero
+   * todavia no me suscribi; una pista = la estoy recibiendo.
+   */
+  const remote = (identity: string, over: { isMicrophoneEnabled?: boolean } = {}) => {
+    const participant = {
+      identity,
+      name: `Nombre ${identity}`,
+      isMicrophoneEnabled: over.isMicrophoneEnabled ?? true,
+      screen: undefined as FakeVideoTrack | null | undefined,
+      getTrackPublication(source: string) {
+        if (source !== 'screen_share' || participant.screen === undefined) return undefined;
+        return { videoTrack: participant.screen ?? undefined };
+      },
+    };
+    return participant;
+  };
 
   class FakeRoom {
     handlers = new Map<string, Handler[]>();
@@ -22,16 +41,27 @@ const lk = vi.hoisted(() => {
       if (behavior.connectFails) throw new Error('sfu down');
     });
     disconnect = vi.fn(async () => undefined);
-    remoteParticipants = new Map<string, { identity: string; isMicrophoneEnabled: boolean }>();
+    remoteParticipants = new Map<string, ReturnType<typeof remote>>();
+    screen: FakeVideoTrack | null = null;
     localParticipant = {
       identity: 'me',
+      name: 'Yo',
       get isMicrophoneEnabled() {
         return fake.micEnabled;
+      },
+      get isScreenShareEnabled() {
+        return fake.screen !== null;
       },
       setMicrophoneEnabled: vi.fn(async (enabled: boolean) => {
         if (behavior.micFails) throw new Error('NotAllowedError');
         fake.micEnabled = enabled;
       }),
+      setScreenShareEnabled: vi.fn(async (enabled: boolean) => {
+        if (behavior.screenFails) throw behavior.screenFails;
+        fake.screen = enabled ? videoTrack('mi-pantalla') : null;
+      }),
+      getTrackPublication: (source: string) =>
+        source === 'screen_share' && fake.screen ? { videoTrack: fake.screen } : undefined,
     };
     constructor() {
       // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -47,7 +77,7 @@ const lk = vi.hoisted(() => {
     }
   }
   let fake: FakeRoom;
-  return { FakeRoom, instances, behavior };
+  return { FakeRoom, instances, behavior, remote, videoTrack };
 });
 
 vi.mock('livekit-client', () => ({
@@ -113,6 +143,7 @@ beforeEach(() => {
   lk.instances.length = 0;
   lk.behavior.connectFails = false;
   lk.behavior.micFails = false;
+  lk.behavior.screenFails = null;
   native.platform.OS = 'android';
   native.request.mockImplementation(async () => (native.micGranted ? 'granted' : 'denied'));
   native.micGranted = true;
@@ -321,7 +352,7 @@ describe('VoiceProvider mobile — silenciar (SCRUM-23)', () => {
     await act(() => result.current.join(A));
     const room = lk.instances[0];
 
-    room.remoteParticipants.set('beto', { identity: 'beto', isMicrophoneEnabled: false });
+    room.remoteParticipants.set('beto', lk.remote('beto', { isMicrophoneEnabled: false }));
     await act(async () => room.emit('trackMuted'));
 
     expect(result.current.liveMuted.beto).toBe(true);
@@ -332,7 +363,7 @@ describe('VoiceProvider mobile — silenciar (SCRUM-23)', () => {
     await act(() => result.current.join(A));
     const room = lk.instances[0];
 
-    const beto = { identity: 'beto', isMicrophoneEnabled: false };
+    const beto = lk.remote('beto', { isMicrophoneEnabled: false });
     room.remoteParticipants.set('beto', beto);
     await act(async () => room.emit('participantConnected'));
     expect(result.current.liveMuted.beto).toBe(true);
@@ -368,6 +399,136 @@ describe('VoiceProvider mobile — quién habla (SCRUM-66, aro verde)', () => {
     await act(async () => lk.instances[0].emit('activeSpeakersChanged', [{ identity: 'beto' }]));
     await act(() => result.current.leave());
     expect(result.current.speaking).toEqual({});
+  });
+});
+
+describe('VoiceProvider mobile — compartir pantalla', () => {
+  it('solo Android puede compartir (iOS necesita una Broadcast Extension)', () => {
+    expect(setup().result.current.canShareScreen).toBe(true);
+    native.platform.OS = 'ios';
+    const { result } = setup();
+    expect(result.current.canShareScreen).toBe(false);
+  });
+
+  it('en iOS toggleScreenShare no hace nada', async () => {
+    native.platform.OS = 'ios';
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(() => result.current.toggleScreenShare());
+    expect(lk.instances[0].localParticipant.setScreenShareEnabled).not.toHaveBeenCalled();
+  });
+
+  it('CA1: publica mi pantalla sin audio y queda "en vivo"', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+
+    await act(() => result.current.toggleScreenShare());
+
+    expect(lk.instances[0].localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, { audio: false });
+    expect(result.current.isSharingScreen).toBe(true);
+    expect(result.current.liveStreaming).toEqual({ me: true });
+    expect(result.current.screenShares).toEqual([expect.objectContaining({ identity: 'me', isLocal: true })]);
+  });
+
+  it('CA2: al dejar de compartir (botón o notificación de Android) desaparece', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(() => result.current.toggleScreenShare());
+    const room = lk.instances[0];
+
+    // La notificación de Android corta la captura y LiveKit despublica la pista por su cuenta.
+    room.screen = null;
+    await act(async () => room.emit('localTrackUnpublished'));
+
+    expect(result.current.isSharingScreen).toBe(false);
+    expect(result.current.screenShares).toEqual([]);
+  });
+
+  it('CA1: ve la pantalla de otro con su referencia de pista para <VideoTrack>', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    room.remoteParticipants.set('beto', beto);
+
+    beto.screen = null; // publicó, pero todavía no llegó la pista
+    await act(async () => room.emit('trackPublished'));
+    expect(result.current.liveStreaming).toEqual({ beto: true });
+    expect(result.current.screenShares).toEqual([]);
+
+    beto.screen = lk.videoTrack('pantalla-beto');
+    await act(async () => room.emit('trackSubscribed'));
+    expect(result.current.screenShares).toEqual([
+      expect.objectContaining({
+        identity: 'beto',
+        name: 'Nombre beto',
+        isLocal: false,
+        trackRef: expect.objectContaining({ participant: beto, source: 'screen_share' }),
+      }),
+    ]);
+
+    beto.screen = undefined; // CA2
+    await act(async () => room.emit('trackUnpublished'));
+    expect(result.current.screenShares).toEqual([]);
+  });
+
+  it('cancelar el diálogo de captura de Android no muestra error ni corta la llamada', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    // Así rechaza react-native-webrtc: no es un Error, el motivo viene en `message`.
+    lk.behavior.screenFails = { name: 'Error', message: 'NotAllowedError' };
+
+    await act(() => result.current.toggleScreenShare());
+
+    expect(result.current.screenError).toBeNull();
+    expect(result.current.status).toBe('connected');
+  });
+
+  it('si la captura falla por otro motivo avisa, y la llamada sigue', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    lk.behavior.screenFails = new Error('MediaProjectionManager is null.');
+
+    await act(() => result.current.toggleScreenShare());
+
+    expect(result.current.screenError).toMatch(/No pudimos compartir tu pantalla/);
+    expect(result.current.status).toBe('connected');
+    spy.mockRestore();
+  });
+
+  it('cerrar una pantalla la oculta; verla de nuevo la reabre; si vuelve a compartir se muestra sola', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    beto.screen = lk.videoTrack('pantalla-beto');
+    room.remoteParticipants.set('beto', beto);
+    await act(async () => room.emit('trackSubscribed'));
+
+    act(() => result.current.closeScreenShare('beto'));
+    expect(result.current.closedScreenShares).toEqual({ beto: true });
+
+    act(() => result.current.watchScreenShare('beto'));
+    expect(result.current.closedScreenShares).toEqual({});
+    expect(result.current.screenFocus).toEqual({ identity: 'beto' });
+
+    act(() => result.current.closeScreenShare('beto'));
+    beto.screen = undefined;
+    await act(async () => room.emit('trackUnpublished'));
+    expect(result.current.closedScreenShares).toEqual({});
+  });
+
+  it('al salir de la llamada no queda ninguna pantalla compartida', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(() => result.current.toggleScreenShare());
+
+    await act(() => result.current.leave());
+
+    expect(result.current.isSharingScreen).toBe(false);
+    expect(result.current.screenShares).toEqual([]);
+    expect(result.current.liveStreaming).toEqual({});
   });
 });
 
