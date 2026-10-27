@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Bell,
   Calendar,
+  Camera,
   ChevronDown,
   Compass,
   EllipsisVertical,
@@ -113,6 +114,10 @@ export function VolumeIcon({ size = 16, color = colors.textTertiary, strokeWidth
 
 export function CalendarIcon({ size = 16, color = colors.textSecondary, strokeWidth = 1.2 }: IconProps) {
   return <Calendar color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CameraIcon({ size = 24, color = colors.textStrong, strokeWidth = 1.5 }: IconProps) {
+  return <Camera color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 /** Controles de la barra de voz (como en web: solo iconos, el nombre accesible va en el boton). */
