@@ -1,4 +1,5 @@
-import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { VideoTrack } from '@livekit/react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,30 +18,44 @@ export function CameraGrid() {
   const { cameraShares, callParticipants, liveMuted, speaking } = useVoice();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const [collapsed, setCollapsed] = useState(false);
   if (cameraShares.length === 0) return null;
 
   const fullWidth = callParticipants.length === 1;
   // Debajo de la barra superior (mismo margen que la tarjeta de pantalla compartida).
   return (
     <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 56 }]}>
-      <ScrollView
-        accessibilityLabel="Cámaras"
-        contentContainerStyle={styles.grid}
-        style={[styles.container, { maxHeight: height * 0.4 }]}
+      <Pressable
+        accessibilityLabel={collapsed ? 'Mostrar cámaras' : 'Minimizar cámaras'}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !collapsed }}
+        onPress={() => setCollapsed((value) => !value)}
+        style={styles.toggle}
       >
-        {callParticipants.map((participant) => {
-          const muted = liveMuted[participant.identity] === true;
-          return (
-            <View key={participant.identity} style={[styles.cell, { width: fullWidth ? '100%' : '50%' }]}>
-              <ParticipantTile
-                isMuted={muted}
-                isSpeaking={!muted && speaking[participant.identity] === true}
-                participant={participant}
-              />
-            </View>
-          );
-        })}
-      </ScrollView>
+        <Text style={styles.toggleText}>
+          {collapsed ? '▾' : '▴'} Cámaras · {callParticipants.length}
+        </Text>
+      </Pressable>
+      {!collapsed && (
+        <ScrollView
+          accessibilityLabel="Cámaras"
+          contentContainerStyle={styles.grid}
+          style={[styles.container, { maxHeight: height * 0.4 }]}
+        >
+          {callParticipants.map((participant) => {
+            const muted = liveMuted[participant.identity] === true;
+            return (
+              <View key={participant.identity} style={[styles.cell, { width: fullWidth ? '100%' : '50%' }]}>
+                <ParticipantTile
+                  isMuted={muted}
+                  isSpeaking={!muted && speaking[participant.identity] === true}
+                  participant={participant}
+                />
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -94,6 +109,17 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 30,
     elevation: 10,
+  },
+  toggle: {
+    alignSelf: 'stretch',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    backgroundColor: '#0b0d11',
+  },
+  toggleText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
   },
   container: {
     backgroundColor: '#0b0d11',

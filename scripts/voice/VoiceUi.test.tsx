@@ -145,6 +145,19 @@ describe('CameraGrid', () => {
     expect(screen.getByText('N')).toBeInTheDocument(); // inicial de "Nombre ana"
   });
 
+  it('se puede minimizar: queda la barra con el conteo, y se vuelve a abrir', async () => {
+    const beto = camera('beto');
+    voice.value = connected({ cameraShares: [beto], callParticipants: [person('beto', { camera: beto }), person('ana')] });
+    render(<CameraGrid />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Minimizar cámaras' }));
+    expect(screen.queryByLabelText('Cámaras')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mostrar cámaras' })).toHaveTextContent('Cámaras · 2');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar cámaras' }));
+    expect(screen.getByLabelText('Cámaras')).toBeInTheDocument();
+  });
+
   it('marca a quien habla (aro) y a quien tiene el micrófono silenciado', () => {
     const beto = camera('beto');
     voice.value = connected({
