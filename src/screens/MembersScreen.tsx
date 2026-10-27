@@ -10,6 +10,7 @@ import {
 } from "react-native";
 
 import {
+  formatCustomStatus,
   getUserErrorMessage,
   ownershipTransfersApi,
   serversApi,
@@ -459,7 +460,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           const displayName = isCurrentUser
             ? "Vos"
             : (profile?.name ?? member.userId.slice(0, 8));
-          const customStatus = profile?.custom_status?.trim() ?? "";
+          const customStatus = formatCustomStatus(profile);
 
           return (
             <Pressable

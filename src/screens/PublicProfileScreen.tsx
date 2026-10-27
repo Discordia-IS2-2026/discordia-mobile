@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  formatCustomStatus,
   useAuth,
   useCommonServers,
   usePublicProfile,
@@ -133,8 +134,10 @@ export function PublicProfileScreen({
               uri={profile.avatar_url}
             />
             <Text style={styles.name}>{profile.name}</Text>
-            {profile.custom_status?.trim() ? (
-              <Text style={styles.customStatus}>{profile.custom_status}</Text>
+            {formatCustomStatus(profile) ? (
+              <Text style={styles.customStatus}>
+                {formatCustomStatus(profile)}
+              </Text>
             ) : null}
             <View style={styles.statusRow}>
               <View
