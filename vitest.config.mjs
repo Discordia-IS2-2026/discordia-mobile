@@ -68,6 +68,7 @@ export default {
       "scripts/roles.test.tsx",
       "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
+      "scripts/avatarUpload.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
       "scripts/channelAccess.test.tsx",
