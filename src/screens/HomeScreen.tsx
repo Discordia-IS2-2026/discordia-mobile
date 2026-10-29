@@ -33,10 +33,10 @@ import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
 import { MessageSquareIcon, PlusIcon } from '../components/icons';
 import { NotificationBell } from '../components/NotificationBell';
+import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
-import { unregisterForPush } from '../push/unregisterForPush';
 import { colors, radius, spacing } from '../theme';
 
 function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: number }) {
@@ -160,7 +160,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
 }
 
 export function HomeScreen() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const selfProfile = useUserProfiles(user ? [user.id] : [])[user?.id ?? ''];
   const { go } = useNav();
   const insets = useSafeAreaInsets();
@@ -209,22 +209,6 @@ export function HomeScreen() {
     }
   }
 
-  const handleLogout = () => {
-    Alert.alert('Cerrar sesión', 'Se cierra en todas tus instancias', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Salir',
-        style: 'destructive',
-        // Primero la baja del push (necesita el token de acceso), después el logout.
-        // unregisterForPush nunca rechaza ni tarda más de 3 s.
-        onPress: async () => {
-          await unregisterForPush();
-          logout();
-        },
-      },
-    ]);
-  };
-
   return (
     <View style={styles.shell}>
       <ServerRail />
@@ -250,6 +234,8 @@ export function HomeScreen() {
             />
           </Pressable>
         </View>
+
+        <RecoveryCodeNotice back={{ name: 'home' }} />
 
         <View style={styles.quickRow}>
           <Pressable
@@ -488,18 +474,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 13,
     maxWidth: 160,
-  },
-  logout: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    backgroundColor: colors.panelElevated,
-  },
-  logoutText: {
-    color: colors.textMuted,
-    fontSize: 13,
   },
   actions: {
     flexDirection: 'row',

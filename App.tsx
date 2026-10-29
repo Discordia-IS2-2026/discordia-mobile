@@ -42,6 +42,7 @@ import { MembersScreen } from "./src/screens/MembersScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { SecurityScreen } from "./src/screens/SecurityScreen";
 import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
@@ -119,6 +120,8 @@ function AuthenticatedContent() {
       return <LoginScreen />;
     case "profile":
       return <ProfileScreen />;
+    case "security":
+      return <SecurityScreen back={route.back} />;
     case "public-profile":
       return (
         <PublicProfileScreen

@@ -8,6 +8,7 @@ import {
   EllipsisVertical,
   Gift,
   Hash,
+  LogOut,
   Mic,
   MicOff,
   MessageSquare,
@@ -98,6 +99,10 @@ export function SmileIcon({ size = 18, color = defaults.color, strokeWidth = def
 
 export function GiftIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Gift color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function LogOutIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <LogOut color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function MessageSquareIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {

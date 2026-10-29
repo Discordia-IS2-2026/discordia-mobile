@@ -829,6 +829,7 @@ describe("Mobile direct messages", () => {
       target: B,
       name: "Juan",
       options: [
+        "Ver perfil",
         "Mandar MD",
         "Transferir propiedad",
         "Vetar",
@@ -841,14 +842,14 @@ describe("Mobile direct messages", () => {
       owner: A,
       target: A,
       name: "Ana",
-      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
+      options: ["Ver perfil", "Mandar MD", "Bloquear usuario", "Cancelar"],
     },
     {
       actor: A,
       owner: C,
       target: B,
       name: "Juan",
-      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
+      options: ["Ver perfil", "Mandar MD", "Bloquear usuario", "Cancelar"],
     },
   ])(
     "offers only the allowed member options for actor $actor and owner $owner",

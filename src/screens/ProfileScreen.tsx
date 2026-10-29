@@ -31,11 +31,12 @@ import { Avatar } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
-import { CalendarIcon, CameraIcon, XIcon } from '../components/icons';
+import { CalendarIcon, CameraIcon, LogOutIcon, XIcon } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
 import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
+import { useLogout } from '../useLogout';
 import { colors, radius, spacing } from '../theme';
 
 function formatJoinDate(isoDate: string): string {
@@ -58,6 +59,7 @@ export function ProfileScreen() {
   const { user, updateUser } = useAuth();
   const { presence } = useUserPresence(user ? [user.id] : []);
   const { go } = useNav();
+  const confirmLogout = useLogout();
   const insets = useSafeAreaInsets();
   const { servers } = useServers();
   const { conversations } = useDirectMessages();
@@ -396,6 +398,33 @@ export function ProfileScreen() {
 
           <PresenceStatusCard />
           <PushPreferencesCard />
+          <Pressable
+            accessibilityHint="Verificación en dos pasos y códigos de recuperación"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'security' })}
+            style={({ pressed }) => [styles.securityRow, pressed && styles.pressed]}
+          >
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Seguridad</Text>
+              <Text style={styles.securitySubtitle}>Verificación en dos pasos</Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+
+          {/* Al final y separado del resto: es la acción peligrosa de la pantalla. */}
+          <Pressable
+            accessibilityLabel="Cerrar sesión"
+            accessibilityRole="button"
+            onPress={confirmLogout}
+            style={({ pressed }) => [
+              styles.securityRow,
+              styles.logoutRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <LogOutIcon color={colors.danger} />
+            <Text style={[styles.securityTitle, styles.sheetDangerText]}>Cerrar sesión</Text>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -451,6 +480,35 @@ export function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  securityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    backgroundColor: colors.panelElevated,
+  },
+  securityText: {
+    flex: 1,
+    gap: 2,
+  },
+  securityTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  securitySubtitle: {
+    color: colors.textMuted,
+    fontSize: 13,
+  },
+  securityChevron: {
+    color: colors.textMuted,
+    fontSize: 22,
+  },
+  // Espacio extra sobre el gap de la pantalla: separa "Cerrar sesión" del resto.
+  logoutRow: {
+    marginTop: spacing.lg,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,

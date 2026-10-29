@@ -52,6 +52,19 @@ export default {
       },
       // Use the same React instance as the DOM renderer used by these hook tests.
       { find: /^react$/, replacement: webRequire.resolve("react") },
+      // Login con Google: módulo nativo, no parseable ni cargable en jsdom.
+      {
+        find: /^@react-native-google-signin\/google-signin$/,
+        replacement: fileURLToPath(
+          new URL("scripts/googleSignInStub.mjs", import.meta.url),
+        ),
+      },
+      // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
+      // GoogleIcon; los tests no verifican el dibujo.
+      {
+        find: /^react-native-svg$/,
+        replacement: fileURLToPath(new URL("scripts/svgStub.mjs", import.meta.url)),
+      },
       // lucide-react-native -> react-native-svg -> react-native (Flow): no parseable
       // en jsdom. Los tests no verifican íconos.
       {
@@ -82,6 +95,8 @@ export default {
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
+      "scripts/twoFactor.test.tsx",
+      "scripts/logout.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

@@ -32,6 +32,8 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
+  /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
+  | { name: "security"; back?: Route }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
   | { name: "public-profile"; userId: string; back?: Route }
   | { name: "direct-messages" }
