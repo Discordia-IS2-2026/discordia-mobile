@@ -277,5 +277,43 @@ export function pressHardwareBack(): boolean {
   }
   return false;
 }
-export const AccessibilityInfo = { announceForAccessibility: () => undefined };
+export const AccessibilityInfo = {
+  announceForAccessibility: () => undefined,
+  // Con "reducir movimiento" las pantallas animadas no esperan a las animaciones.
+  isReduceMotionEnabled: async () => true,
+  addEventListener: () => ({ remove: () => undefined }),
+};
+
+// Animated: en jsdom las animaciones no corren; los valores solo tienen que existir.
+class AnimatedValue {
+  constructor(private value: number) {}
+  setValue(value: number) {
+    this.value = value;
+  }
+  interpolate() {
+    return this;
+  }
+}
+const noopAnimation = () => ({ start: (callback?: () => void) => callback?.(), stop: () => undefined });
+export const Animated = {
+  View,
+  Text,
+  Value: AnimatedValue,
+  timing: noopAnimation,
+  spring: noopAnimation,
+  sequence: noopAnimation,
+  stagger: noopAnimation,
+  loop: noopAnimation,
+};
+const easing = () => 0;
+export const Easing = {
+  linear: easing,
+  quad: easing,
+  cubic: easing,
+  sin: easing,
+  in: () => easing,
+  out: () => easing,
+  inOut: () => easing,
+  back: () => easing,
+};
 export const PanResponder = { create: () => ({ panHandlers: {} }) };

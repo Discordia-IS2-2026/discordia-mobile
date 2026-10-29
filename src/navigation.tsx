@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 
-import type { Channel, ServerSummary } from "@discordia/core";
+import type { Channel, GoogleUsernameRequired, ServerSummary } from "@discordia/core";
 import type { PropsWithChildren } from "react";
 
 /** Pestañas del centro de notificaciones. */
@@ -20,6 +20,8 @@ export type Route =
   | { name: "login" }
   | { name: "register" }
   | { name: "forgot" }
+  /** Primer login con Google: elegir el nombre de usuario antes de crear la cuenta (CA1). */
+  | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
   | { name: "server"; server: ServerSummary; key?: number }
   | { name: "channel"; channel: Channel; server: ServerSummary }
