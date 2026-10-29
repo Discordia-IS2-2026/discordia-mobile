@@ -14,6 +14,7 @@ import { authApi, ApiError, useAuth } from '@discordia/core';
 import type { AuthSession } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GoogleSignInSection } from '../components/GoogleSignInSection';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
@@ -105,6 +106,8 @@ export function LoginScreen() {
             <Text style={styles.primaryButtonText}>Entrar</Text>
           )}
         </Pressable>
+
+        <GoogleSignInSection />
       </View>
 
       <View style={styles.spacer}>

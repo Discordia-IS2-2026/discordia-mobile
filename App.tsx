@@ -34,6 +34,7 @@ import { BansScreen } from "./src/screens/BansScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ChooseUsernameScreen } from "./src/screens/ChooseUsernameScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
@@ -75,7 +76,8 @@ function Screens() {
   const isAuthRoute =
     route.name === "login" ||
     route.name === "register" ||
-    route.name === "forgot";
+    route.name === "forgot" ||
+    route.name === "choose-username";
   useEffect(() => {
     if (user && isAuthRoute) go({ name: "home" });
   }, [user, isAuthRoute, go]);
@@ -89,6 +91,8 @@ function Screens() {
         return <RegisterScreen />;
       case "forgot":
         return <ForgotPasswordScreen />;
+      case "choose-username":
+        return <ChooseUsernameScreen signup={route.signup} />;
       default:
         return <LoginScreen />;
     }
