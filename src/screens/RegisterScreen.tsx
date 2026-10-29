@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { ApiError, authApi, useAuth } from '@discordia/core';
 
 import { AuthShell, authFormStyles as form } from '../components/AuthShell';
+import { GoogleSignInSection } from '../components/GoogleSignInSection';
 import { useNav } from '../navigation';
 import { buildConfig } from '../config';
 import { colors, spacing } from '../theme';
@@ -159,6 +160,8 @@ export function RegisterScreen() {
           <Text style={form.primaryButtonText}>Continuar</Text>
         )}
       </Pressable>
+
+      <GoogleSignInSection />
     </AuthShell>
   );
 }
