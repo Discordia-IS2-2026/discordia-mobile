@@ -396,6 +396,18 @@ export function ProfileScreen() {
 
           <PresenceStatusCard />
           <PushPreferencesCard />
+          <Pressable
+            accessibilityHint="Verificación en dos pasos y códigos de recuperación"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'security' })}
+            style={({ pressed }) => [styles.securityRow, pressed && styles.pressed]}
+          >
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Seguridad</Text>
+              <Text style={styles.securitySubtitle}>Verificación en dos pasos</Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -451,6 +463,31 @@ export function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  securityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    backgroundColor: colors.panelElevated,
+  },
+  securityText: {
+    flex: 1,
+    gap: 2,
+  },
+  securityTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  securitySubtitle: {
+    color: colors.textMuted,
+    fontSize: 13,
+  },
+  securityChevron: {
+    color: colors.textMuted,
+    fontSize: 22,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,

@@ -65,6 +65,7 @@ export function Pressable({
     </div>
   );
 }
+/** Los props de teclado y autocompletado quedan como atributos para poder verificarlos. */
 export function TextInput({
   accessibilityLabel,
   value,
@@ -72,6 +73,11 @@ export function TextInput({
   editable,
   placeholder,
   maxLength,
+  autoComplete,
+  autoFocus,
+  keyboardType,
+  textContentType,
+  secureTextEntry,
 }: {
   accessibilityLabel?: string;
   value?: string;
@@ -79,6 +85,11 @@ export function TextInput({
   editable?: boolean;
   placeholder?: string;
   maxLength?: number;
+  autoComplete?: string;
+  autoFocus?: boolean;
+  keyboardType?: string;
+  textContentType?: string;
+  secureTextEntry?: boolean;
 }) {
   return (
     <textarea
@@ -87,6 +98,11 @@ export function TextInput({
       disabled={editable === false}
       placeholder={placeholder}
       maxLength={maxLength}
+      autoComplete={autoComplete}
+      autoFocus={autoFocus}
+      data-keyboard-type={keyboardType}
+      data-text-content-type={textContentType}
+      data-secure={secureTextEntry ? "true" : undefined}
       onChange={(event) => onChangeText?.(event.target.value)}
     />
   );
@@ -234,11 +250,32 @@ export function setAppState(state: AppStateStatus): void {
 }
 
 export const Alert = { alert: () => undefined };
-export const Linking = { openSettings: async () => undefined };
+export const Linking = {
+  openSettings: async () => undefined,
+  openURL: async (_url: string) => undefined,
+};
 export const Share = { share: async () => ({ action: "dismissedAction" }) };
 export const Keyboard = { dismiss: () => undefined };
+type BackListener = () => boolean | null | undefined;
+const backListeners: BackListener[] = [];
+/** Como en RN: el último registrado responde primero; si devuelve true, corta ahí. */
 export const BackHandler = {
-  addEventListener: () => ({ remove: () => undefined }),
+  addEventListener: (_event: "hardwareBackPress", listener: BackListener) => {
+    backListeners.push(listener);
+    return {
+      remove: () => {
+        const index = backListeners.lastIndexOf(listener);
+        if (index >= 0) backListeners.splice(index, 1);
+      },
+    };
+  },
 };
+/** El botón atrás de Android. Devuelve si alguna pantalla lo manejó. */
+export function pressHardwareBack(): boolean {
+  for (let i = backListeners.length - 1; i >= 0; i -= 1) {
+    if (backListeners[i]()) return true;
+  }
+  return false;
+}
 export const AccessibilityInfo = { announceForAccessibility: () => undefined };
 export const PanResponder = { create: () => ({ panHandlers: {} }) };

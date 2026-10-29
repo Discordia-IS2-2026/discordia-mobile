@@ -33,6 +33,7 @@ import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
 import { MessageSquareIcon, PlusIcon } from '../components/icons';
 import { NotificationBell } from '../components/NotificationBell';
+import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
@@ -250,6 +251,8 @@ export function HomeScreen() {
             />
           </Pressable>
         </View>
+
+        <RecoveryCodeNotice back={{ name: 'home' }} />
 
         <View style={styles.quickRow}>
           <Pressable
