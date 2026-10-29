@@ -31,11 +31,12 @@ import { Avatar } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
-import { CalendarIcon, CameraIcon, XIcon } from '../components/icons';
+import { CalendarIcon, CameraIcon, LogOutIcon, XIcon } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
 import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
+import { useLogout } from '../useLogout';
 import { colors, radius, spacing } from '../theme';
 
 function formatJoinDate(isoDate: string): string {
@@ -58,6 +59,7 @@ export function ProfileScreen() {
   const { user, updateUser } = useAuth();
   const { presence } = useUserPresence(user ? [user.id] : []);
   const { go } = useNav();
+  const confirmLogout = useLogout();
   const insets = useSafeAreaInsets();
   const { servers } = useServers();
   const { conversations } = useDirectMessages();
@@ -408,6 +410,21 @@ export function ProfileScreen() {
             </View>
             <Text style={styles.securityChevron}>›</Text>
           </Pressable>
+
+          {/* Al final y separado del resto: es la acción peligrosa de la pantalla. */}
+          <Pressable
+            accessibilityLabel="Cerrar sesión"
+            accessibilityRole="button"
+            onPress={confirmLogout}
+            style={({ pressed }) => [
+              styles.securityRow,
+              styles.logoutRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <LogOutIcon color={colors.danger} />
+            <Text style={[styles.securityTitle, styles.sheetDangerText]}>Cerrar sesión</Text>
+          </Pressable>
         </View>
       </ScrollView>
 
@@ -487,6 +504,10 @@ const styles = StyleSheet.create({
   securityChevron: {
     color: colors.textMuted,
     fontSize: 22,
+  },
+  // Espacio extra sobre el gap de la pantalla: separa "Cerrar sesión" del resto.
+  logoutRow: {
+    marginTop: spacing.lg,
   },
   container: {
     flex: 1,

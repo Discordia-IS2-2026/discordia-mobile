@@ -13,6 +13,7 @@ export const Compass = Icon;
 export const EllipsisVertical = Icon;
 export const Gift = Icon;
 export const Hash = Icon;
+export const LogOut = Icon;
 export const Mic = Icon;
 export const MicOff = Icon;
 export const MonitorOff = Icon;

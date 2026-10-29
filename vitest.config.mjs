@@ -83,6 +83,7 @@ export default {
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
       "scripts/twoFactor.test.tsx",
+      "scripts/logout.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
