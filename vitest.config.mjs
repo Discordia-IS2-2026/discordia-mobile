@@ -59,6 +59,17 @@ export default {
           new URL("scripts/googleSignInStub.mjs", import.meta.url),
         ),
       },
+      // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
+      {
+        find: /^expo-image-picker$/,
+        replacement: fileURLToPath(new URL("scripts/imagePickerStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-image-manipulator$/,
+        replacement: fileURLToPath(
+          new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
+        ),
+      },
       // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
       // GoogleIcon; los tests no verifican el dibujo.
       {
@@ -97,6 +108,7 @@ export default {
       "scripts/serverRail.test.tsx",
       "scripts/twoFactor.test.tsx",
       "scripts/logout.test.tsx",
+      "scripts/serverSettings.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

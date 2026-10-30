@@ -11,6 +11,7 @@ import {
   Switch,
   Text,
   TextInput,
+  Image,
   View,
 } from "react-native";
 
@@ -31,6 +32,7 @@ import type {
   Category,
   Channel,
   DefaultPermissions,
+  Server,
   ServerSummary,
 } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -52,6 +54,8 @@ import { ActionSheet } from "../components/ActionSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import { ServerProfileSettings } from "../components/ServerProfileSettings";
+import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
 import { mentionCountLabel } from "../mentionCount";
@@ -79,10 +83,12 @@ function SettingsModal({
   onOpenRoles,
   onOpenTransfers,
   onOpenInvite,
+  onServerSaved,
 }: {
   server: ServerSummary;
   isOwner: boolean;
   onClose: () => void;
+  onServerSaved: (server: Server) => void;
   onDelete: () => void;
   onLeave: () => void;
   onOpenRoles: () => void;
@@ -94,7 +100,12 @@ function SettingsModal({
   );
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const notificationSettings = useNotificationSettings();
+  // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
+  const requestClose = () => {
+    if (!isSavingProfile) onClose();
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -154,7 +165,7 @@ function SettingsModal({
   }
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+    <Modal animationType="fade" onRequestClose={requestClose} transparent visible>
       <View style={styles.modalBackdrop}>
         <View style={[styles.modalCard, styles.settingsCard]}>
           <Text style={styles.modalTitle}>Ajustes del servidor</Text>
@@ -165,7 +176,20 @@ function SettingsModal({
             showsVerticalScrollIndicator={false}
             style={styles.settingsScroll}
           >
-            <Text style={[styles.sectionTitle, styles.firstSectionTitle]}>
+            {/* Como en la web: con canManage (owner o ADMINISTRATOR) arranca con la información. */}
+            {permissions?.canManage ? (
+              <ServerProfileSettings
+                onSaved={onServerSaved}
+                onSavingChange={setIsSavingProfile}
+                server={server}
+              />
+            ) : null}
+            <Text
+              style={[
+                styles.sectionTitle,
+                !permissions?.canManage && styles.firstSectionTitle,
+              ]}
+            >
               Invitar al servidor
             </Text>
             <Text style={styles.sectionHint}>
@@ -309,7 +333,12 @@ function SettingsModal({
             )}
           </ScrollView>
 
-          <Pressable onPress={onClose} style={styles.primaryButton}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isSavingProfile}
+            onPress={requestClose}
+            style={styles.primaryButton}
+          >
             <Text style={styles.primaryButtonText}>Cerrar</Text>
           </Pressable>
         </View>
@@ -673,7 +702,12 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server }: ServerScreenProps) {
+export function ServerScreen({ server: routeServer }: ServerScreenProps) {
+  // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
+  // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
+  // la ruta solo sirve hasta que la lista la tenga.
+  const { servers, updateServer } = useServers();
+  const server = servers.find((item) => item.id === routeServer.id) ?? routeServer;
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
@@ -695,6 +729,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [ownerId, setOwnerId] = useState(server.ownerId);
+  // Un banner que no carga (URL vencida o storage caído) deja la cabecera de siempre.
+  const [failedBanner, setFailedBanner] = useState<string | null>(null);
+  const banner =
+    server.bannerUrl && server.bannerUrl !== failedBanner ? server.bannerUrl : null;
   const voice = useVoice();
 
   // Presencia de los canales de voz de ESTE servidor (SCRUM-24): snapshot + deltas por socket.
@@ -837,10 +875,32 @@ export function ServerScreen({ server }: ServerScreenProps) {
     <View style={styles.shell}>
       <ServerRail activeServerId={server.id} />
       <View style={styles.container}>
-        <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+        <View
+          style={[
+            styles.topbar,
+            { paddingTop: insets.top + 12 },
+            banner ? [styles.topbarWithBanner, { minHeight: insets.top + 132 }] : null,
+          ]}
+        >
+          {/* Como en Discord: el banner arriba de los canales, con el nombre encima. */}
+          {banner ? (
+            <View style={styles.bannerLayer}>
+              <Image
+                accessibilityLabel={`Banner de ${server.name}`}
+                onError={() => setFailedBanner(banner)}
+                resizeMode="cover"
+                source={{ uri: banner }}
+                style={styles.bannerImage}
+              />
+              <View style={styles.bannerShade} />
+            </View>
+          ) : null}
           <View style={styles.titleBlock}>
             <View style={styles.titleRow}>
-              <Text numberOfLines={1} style={styles.title}>
+              <Text
+                numberOfLines={1}
+                style={[styles.title, banner ? styles.titleOnBanner : null]}
+              >
                 {server.name}
               </Text>
               {/* Servidor silenciado: la campana junto al nombre, como el encabezado de la web. */}
@@ -1157,6 +1217,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
             setIsSettingsOpen(false);
             setIsInviteOpen(true);
           }}
+          onServerSaved={updateServer}
           server={server}
         />
       )}
@@ -1227,6 +1288,29 @@ const styles = StyleSheet.create({
   titleBlock: {
     flexShrink: 1,
     marginRight: 2,
+  },
+  // Con banner la cabecera crece y los controles quedan abajo, sobre la imagen.
+  topbarWithBanner: {
+    alignItems: "flex-end",
+    overflow: "hidden",
+  },
+  bannerLayer: {
+    ...StyleSheet.absoluteFill,
+  },
+  bannerImage: {
+    width: "100%",
+    height: "100%",
+  },
+  // Oscurece la imagen para que el nombre y los íconos se lean con cualquier banner.
+  bannerShade: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(13, 13, 16, 0.45)",
+  },
+  titleOnBanner: {
+    color: colors.textStrong,
+    textShadowColor: "rgba(0, 0, 0, 0.75)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   titleRow: {
     flexDirection: "row",
