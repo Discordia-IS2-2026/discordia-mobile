@@ -596,6 +596,43 @@ afterEach(() => {
 });
 
 describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
+  it("oculta las métricas a un miembro sin administración (CA3)", async () => {
+    const metricsRequest = vi.spyOn(serversApi, "getActivityMetrics");
+    renderWithProviders({ name: "server", server });
+
+    await screen.findByText("No hay canales visibles en este servidor.");
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const dialog = screen.getByRole("dialog");
+    await within(dialog).findByText(/Solo el dueño o un administrador/);
+    expect(within(dialog).queryByText("Actividad del servidor")).not.toBeInTheDocument();
+    expect(metricsRequest).not.toHaveBeenCalled();
+  });
+
+  it("muestra las métricas a quien tiene canManage (CA3)", async () => {
+    vi.mocked(serversApi.getDefaultPermissions).mockResolvedValue({
+      serverId: server.id,
+      permissions: ["VIEW_CHANNEL"],
+      canManage: true,
+    });
+    const metricsRequest = vi.spyOn(serversApi, "getActivityMetrics").mockResolvedValue({
+      serverId: server.id,
+      period: "7d",
+      from: "2026-10-23T00:00:00.000Z",
+      to: "2026-10-30T00:00:00.000Z",
+      activeMembers: 0,
+      messagesSent: 0,
+      newMembers: 0,
+      hasActivity: false,
+    });
+    renderWithProviders({ name: "server", server });
+
+    await screen.findByText("No hay canales visibles en este servidor.");
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText("Actividad del servidor")).toBeInTheDocument();
+    expect(metricsRequest).toHaveBeenCalledWith(server.id, "7d", expect.any(AbortSignal));
+  });
+
   it("permite acceder a Roles desde Ajustes en ServerScreen sin exigir ser owner y volver al servidor", async () => {
     renderWithProviders({ name: "server", server });
 

@@ -54,7 +54,10 @@ export function ServerActivityMetricsPanel({ serverId }: { serverId: string }) {
       </View>
       {loading && <Text style={styles.hint}>Cargando métricas...</Text>}
       {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {metrics && !loading && (
+      {metrics && !loading && !metrics.hasActivity && (
+        <Text style={styles.hint}>No hubo actividad en este período.</Text>
+      )}
+      {metrics && !loading && metrics.hasActivity && (
         <View style={styles.values}>
           <Text style={styles.value}>Miembros activos: {metrics.activeMembers}</Text>
           <Text style={styles.value}>Mensajes enviados: {metrics.messagesSent}</Text>
