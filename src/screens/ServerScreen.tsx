@@ -52,6 +52,7 @@ import { ActionSheet } from "../components/ActionSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
 import { mentionCountLabel } from "../mentionCount";
@@ -272,6 +273,8 @@ function SettingsModal({
                 />
               </View>
             )}
+
+            {permissions?.canManage && <ServerActivityMetricsPanel serverId={server.id} />}
 
             <Text style={styles.sectionTitle}>Roles del servidor</Text>
             <Text style={styles.sectionHint}>
