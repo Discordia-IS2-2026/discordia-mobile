@@ -67,38 +67,53 @@ vi.mock('react-native', async () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
     }: {
       children?: React.ReactNode;
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
     }) =>
       h(
         'button',
-        { type: 'button', onClick: onPress, disabled, 'aria-label': accessibilityLabel },
+        {
+          type: 'button',
+          onClick: onPress,
+          // Mantener presionado: en jsdom, el menú contextual.
+          onContextMenu: (event: React.MouseEvent) => {
+            event.preventDefault();
+            onLongPress?.();
+          },
+          disabled,
+          'aria-label': accessibilityLabel,
+        },
         children,
       ),
     TextInput: ({
       value,
       placeholder,
+      accessibilityLabel,
       onChangeText,
       onSelectionChange,
     }: {
       value: string;
       placeholder: string;
+      accessibilityLabel?: string;
       onChangeText: (value: string) => void;
-      onSelectionChange: (event: {
+      onSelectionChange?: (event: {
         nativeEvent: { selection: { start: number } };
       }) => void;
     }) =>
       h('textarea', {
         value,
         placeholder,
+        'aria-label': accessibilityLabel,
         onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => {
           onChangeText(event.target.value);
-          onSelectionChange({
+          onSelectionChange?.({
             nativeEvent: { selection: { start: event.target.value.length } },
           });
         },
@@ -135,6 +150,7 @@ vi.mock('react-native', async () => {
       fontScale: 1,
     }),
     Platform: { OS: 'android' },
+    Keyboard: { dismiss: vi.fn() },
     BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
     AppState: {
       currentState: 'active',
@@ -294,5 +310,64 @@ describe('ChannelScreen con el core compartido', () => {
     openChannel();
     expect(await screen.findByText('@Bruno')).toBeVisible();
     expect(screen.queryByText(`<@${OTHER}>`)).not.toBeInTheDocument();
+  });
+
+  it('reporta el mensaje de otro miembro desde la hoja de mantener presionado', async () => {
+    const createReport = vi
+      .spyOn(serversApi, 'createReport')
+      .mockResolvedValue({} as Core.ServerReport);
+    conversation.messages = [
+      {
+        messageId: 'message',
+        channelId: channel.id,
+        authorId: OTHER,
+        content: 'mensaje ofensivo',
+        mentions: [],
+        edited: false,
+        deleted: false,
+        createdAt: '2026-10-20T00:00:00Z',
+        reactionsCount: 0,
+      },
+    ];
+    openChannel();
+
+    fireEvent.contextMenu(
+      (await screen.findAllByText('mensaje ofensivo'))[0]!.closest('button')!,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reportar mensaje' }));
+    fireEvent.change(screen.getByLabelText('Motivo del reporte'), {
+      target: { value: 'insultos' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar reporte' }));
+
+    await waitFor(() =>
+      expect(createReport).toHaveBeenCalledWith(server.id, {
+        targetType: 'MESSAGE',
+        messageId: 'message',
+        reason: 'insultos',
+      }),
+    );
+    expect(await screen.findByText(/Enviamos tu reporte/)).toBeVisible();
+  });
+
+  it('no ofrece reportar un mensaje propio', async () => {
+    conversation.messages = [
+      {
+        messageId: 'mine',
+        channelId: channel.id,
+        authorId: ME,
+        content: 'mi mensaje',
+        mentions: [],
+        edited: false,
+        deleted: false,
+        createdAt: '2026-10-20T00:00:00Z',
+        reactionsCount: 0,
+      },
+    ];
+    openChannel();
+
+    fireEvent.contextMenu((await screen.findAllByText('mi mensaje'))[0]!.closest('button')!);
+    expect(screen.getByText('Reaccionar')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Reportar mensaje' })).not.toBeInTheDocument();
   });
 });

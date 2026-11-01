@@ -32,6 +32,7 @@ import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
+import { ReportSheet } from "../components/ReportSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 
@@ -84,6 +85,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     actorId: string;
   } | null>(null);
   const [banning, setBanning] = useState<ServerMember | null>(null);
+  const [reporting, setReporting] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const { roles, isLoading: rolesLoading } = useServerRoles(server.id);
@@ -389,6 +391,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
           {canModerate && (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Ver reportes del servidor"
+              onPress={() => go({ name: "reports", server })}
+              style={styles.headerAction}
+            >
+              <Text style={styles.headerActionText}>Reportes</Text>
+            </Pressable>
+          )}
+          {canModerate && (
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel="Ver miembros vetados"
               onPress={() => go({ name: "bans", server })}
               style={styles.headerAction}
@@ -564,6 +576,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   <Text style={styles.menuText}>Transferir propiedad</Text>
                 </Pressable>
               )}
+              <Pressable
+                accessibilityRole="button"
+                style={styles.menuAction}
+                onPress={() => {
+                  setSelection(null);
+                  setReporting(selected);
+                }}
+              >
+                <Text style={styles.menuText}>Reportar</Text>
+              </Pressable>
               {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
               {canModerate &&
                 selected.userId.toLowerCase() !==
@@ -602,6 +624,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
             <Text style={styles.menuText}>Cancelar</Text>
           </Pressable>
         </ActionSheet>
+      )}
+      {reporting && (
+        <ReportSheet
+          server={server}
+          target={{ targetType: "USER", userId: reporting.userId }}
+          targetName={
+            profiles[reporting.userId]?.name ?? reporting.userId.slice(0, 8)
+          }
+          onClose={() => setReporting(null)}
+        />
       )}
       {banning && canModerate && (
         <BanMemberSheet

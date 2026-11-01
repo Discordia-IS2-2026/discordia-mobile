@@ -52,6 +52,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { Avatar, avatarColor } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { ReportSheet } from '../components/ReportSheet';
 import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
@@ -79,6 +80,14 @@ import {
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 import { useVisibleChannels } from '../useVisibleChannels';
+
+/** Mensaje sobre el que se abrió la hoja de reacciones (mantener presionado). */
+interface MessageSheetTarget {
+  messageId: string;
+  authorName: string;
+  authorId?: string;
+  content: string;
+}
 
 interface ChannelScreenProps {
   channel: Channel;
@@ -119,7 +128,7 @@ function MessageRow({
   reactionDetail: Record<string, string[]> | undefined;
   onLoadReactions: (messageId: string) => Promise<void>;
   onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
-  onOpenReactions: (target: { messageId: string; authorName: string }) => void;
+  onOpenReactions: (target: MessageSheetTarget) => void;
   onRetry: () => void;
   canRetry: boolean;
 }) {
@@ -184,7 +193,7 @@ function MessageRow({
 
   const openReactions = () => {
     if (!messageId) return;
-    onOpenReactions({ messageId, authorName });
+    onOpenReactions({ messageId, authorName, authorId, content });
   };
 
   const loadAgain = () => {
@@ -517,10 +526,11 @@ function AuthorizedChannelScreen({
 
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<TextInput>(null);
-  const [reactionTarget, setReactionTarget] = useState<{
-    messageId: string;
-    authorName: string;
-  } | null>(null);
+  const [reactionTarget, setReactionTarget] = useState<MessageSheetTarget | null>(null);
+  const [reportingMessage, setReportingMessage] = useState<MessageSheetTarget | null>(null);
+  const canReportTarget = Boolean(
+    reactionTarget?.authorId && user && reactionTarget.authorId !== user.id,
+  );
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
@@ -537,6 +547,7 @@ function AuthorizedChannelScreen({
   // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
   useEffect(() => {
     setReactionTarget(null);
+    setReportingMessage(null);
     setIsReactionPickerOpen(false);
   }, [channel.id]);
 
@@ -557,7 +568,7 @@ function AuthorizedChannelScreen({
     }
   };
 
-  const openReactions = (target: { messageId: string; authorName: string }) => {
+  const openReactions = (target: MessageSheetTarget) => {
     Keyboard.dismiss();
     setReactionTarget(target);
     setIsReactionPickerOpen(false);
@@ -952,6 +963,19 @@ function AuthorizedChannelScreen({
               <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
             </Pressable>
 
+            {canReportTarget && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setReportingMessage(reactionTarget);
+                  closeReactions();
+                }}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.reportMessageText}>Reportar mensaje</Text>
+              </Pressable>
+            )}
+
             <Pressable
               accessibilityRole="button"
               onPress={closeReactions}
@@ -962,6 +986,19 @@ function AuthorizedChannelScreen({
           </View>
         </View>
       </Modal>
+
+      {reportingMessage && (
+        <ReportSheet
+          server={server}
+          target={{
+            targetType: 'MESSAGE',
+            messageId: reportingMessage.messageId,
+            content: reportingMessage.content,
+          }}
+          targetName={reportingMessage.authorName}
+          onClose={() => setReportingMessage(null)}
+        />
+      )}
 
       <EmojiPicker
         onClose={closeReactions}
@@ -1343,6 +1380,11 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     paddingVertical: spacing.md,
     alignItems: 'center',
+  },
+  reportMessageText: {
+    color: '#f08d91',
+    fontSize: 15,
+    fontWeight: '700',
   },
   sheetCancelText: {
     color: colors.textMuted,
