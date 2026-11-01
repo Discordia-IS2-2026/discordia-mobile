@@ -49,6 +49,8 @@ export type Route =
     }
   /** Vetos activos del servidor (solo el owner llega acá, desde Miembros). */
   | { name: "bans"; server: ServerSummary }
+  /** Reportes del servidor (solo moderadores: desde Miembros o el aviso en vivo). */
+  | { name: "reports"; server: ServerSummary }
   | { name: "transfers"; serverId?: string; server?: ServerSummary };
 
 export type NavigationGuard = (next: Route, proceed: () => void) => void;
@@ -61,6 +63,7 @@ export function routeServerId(route: Route): string | undefined {
     case 'message-search':
     case 'members':
     case 'bans':
+    case 'reports':
     case 'roles':
     case 'role-editor':
     case 'channel-permissions':
