@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getUserErrorMessage, serversApi } from '@discordia/core';
 import type { ServerActivityMetrics, ServerActivityPeriod } from '@discordia/core';
 import { colors, radius, spacing } from '../theme';
+import { ServerMemberGrowthChart } from './ServerMemberGrowthChart';
 
 const PERIODS: { value: ServerActivityPeriod; label: string }[] = [
   { value: '7d', label: '7 días' },
@@ -64,6 +65,7 @@ export function ServerActivityMetricsPanel({ serverId }: { serverId: string }) {
           <Text style={styles.value}>Nuevos miembros: {metrics.newMembers}</Text>
         </View>
       )}
+      <ServerMemberGrowthChart serverId={serverId} period={period} />
     </View>
   );
 }

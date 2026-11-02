@@ -6,3 +6,6 @@ const Shape = () => null;
 export default Shape;
 export const Svg = Shape;
 export const Path = Shape;
+export const Circle = Shape;
+export const Line = Shape;
+export const Polyline = Shape;
