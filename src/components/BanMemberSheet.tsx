@@ -17,16 +17,22 @@ export function BanMemberSheet({
   server,
   member,
   memberName,
+  initialReason = "",
   onClose,
   onBanned,
 }: {
   server: ServerSummary;
-  member: ServerMember;
+  /** Solo se usa userId: sirve también para vetar desde un reporte. */
+  member: Pick<ServerMember, "userId">;
   memberName: string;
+  /** Motivo con el que arranca el campo (p. ej. el del reporte). */
+  initialReason?: string;
   onClose: () => void;
   onBanned: (ban: ServerBan) => void;
 }) {
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(
+    initialReason.slice(0, BAN_REASON_MAX_LENGTH),
+  );
   const [error, setError] = useState<string | null>(null);
   const [isBanning, setIsBanning] = useState(false);
   // El estado tarda un render: con el ref un doble toque no manda dos POST.
