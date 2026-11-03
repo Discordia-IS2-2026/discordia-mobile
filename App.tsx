@@ -31,6 +31,7 @@ import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
 import { BansScreen } from "./src/screens/BansScreen";
+import { ReportsScreen } from "./src/screens/ReportsScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
@@ -50,6 +51,7 @@ import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen
 import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
+import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
@@ -103,6 +105,7 @@ function Screens() {
     <ServersProvider key={`servers:${user.id}`}>
       <DirectMessagesProvider key={user.id}>
         <MembershipRevocationWatcher />
+        <ReportNotificationsWatcher />
         <AuthenticatedContent />
       </DirectMessagesProvider>
     </ServersProvider>
@@ -144,6 +147,8 @@ function AuthenticatedContent() {
       return <MembersScreen server={route.server} />;
     case "bans":
       return <BansScreen server={route.server} />;
+    case "reports":
+      return <ReportsScreen key={`reports:${route.server.id}`} server={route.server} />;
     case "roles":
       return (
         <ServerRolesScreen
