@@ -59,6 +59,15 @@ export default {
           new URL("scripts/googleSignInStub.mjs", import.meta.url),
         ),
       },
+      // PIN (SCRUM-48): almacenamiento seguro y bytes aleatorios, módulos nativos.
+      {
+        find: /^expo-secure-store$/,
+        replacement: fileURLToPath(new URL("scripts/secureStoreStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-crypto$/,
+        replacement: fileURLToPath(new URL("scripts/expoCryptoStub.mjs", import.meta.url)),
+      },
       // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
       {
         find: /^expo-image-picker$/,
@@ -110,6 +119,8 @@ export default {
       "scripts/twoFactor.test.tsx",
       "scripts/logout.test.tsx",
       "scripts/serverSettings.test.tsx",
+      "scripts/pin.test.ts",
+      "scripts/pinScreens.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

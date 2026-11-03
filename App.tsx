@@ -26,6 +26,7 @@ import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
 import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
 import { buildConfig } from "./src/config";
 import { NavigationProvider, useNav } from "./src/navigation";
+import { PinGate } from "./src/pin/PinGate";
 import { ServersProvider } from "./src/servers";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
@@ -89,16 +90,20 @@ function Screens() {
   usePushNavigation(user?.id ?? null, go);
 
   if (!user) {
-    switch (route.name) {
-      case "register":
-        return <RegisterScreen />;
-      case "forgot":
-        return <ForgotPasswordScreen />;
-      case "choose-username":
-        return <ChooseUsernameScreen signup={route.signup} />;
-      default:
-        return <LoginScreen />;
-    }
+    // SCRUM-48: con el PIN activo, al abrir en frío se pide el PIN antes del login.
+    return (
+      <PinGate>
+        {route.name === "register" ? (
+          <RegisterScreen />
+        ) : route.name === "forgot" ? (
+          <ForgotPasswordScreen />
+        ) : route.name === "choose-username" ? (
+          <ChooseUsernameScreen signup={route.signup} />
+        ) : (
+          <LoginScreen />
+        )}
+      </PinGate>
+    );
   }
 
   return (
