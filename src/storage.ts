@@ -22,12 +22,19 @@ let cache = new Map<string, string>();
 let pinUserId: string | null = null;
 
 // Las escrituras a SecureStore van en orden: dos storeSession seguidos no se pisan.
+// La cola nunca rechaza (una escritura fallida no frena a las siguientes), pero el
+// que espera su escritura recibe el error: activar el PIN no puede "salir bien" sin
+// haber guardado la sesión.
 let secureWrites: Promise<unknown> = Promise.resolve();
-const queueSecure = (write: () => Promise<unknown>) => {
-  secureWrites = secureWrites.then(write, write).catch(() => {
-    // La sesión sigue en memoria aunque falle la persistencia.
-  });
-  return secureWrites;
+const queueSecure = <T,>(write: () => Promise<T>): Promise<T> => {
+  const result = secureWrites.then(write, write);
+  secureWrites = result.catch(() => undefined);
+  return result;
+};
+
+/** Escrituras que dispara core (storeSession, 401): la sesión sigue en memoria aunque fallen. */
+const queueSecureInBackground = (write: () => Promise<unknown>) => {
+  queueSecure(write).catch(() => {});
 };
 
 const sessionUserId = (value: string): string | null => {
@@ -41,7 +48,7 @@ const sessionUserId = (value: string): string | null => {
 /** Sesión al modo de siempre (AsyncStorage) y el PIN, si lo había, desactivado. */
 function dropPin(value: string | null) {
   pinUserId = null;
-  void queueSecure(async () => {
+  queueSecureInBackground(async () => {
     await deleteSecure(PIN_SESSION_KEY);
     await deleteSecure(PIN_RECORD_KEY);
     await deleteSecure(PIN_ATTEMPTS_KEY);
@@ -86,7 +93,7 @@ export async function createMobileStorage(): Promise<StorageAdapter> {
           return;
         }
         // Un login completo (o el del PIN) reinicia los intentos fallidos (CA3).
-        void queueSecure(async () => {
+        queueSecureInBackground(async () => {
           await writeSecure(PIN_SESSION_KEY, value);
           await deleteSecure(PIN_ATTEMPTS_KEY);
         });
@@ -101,7 +108,7 @@ export async function createMobileStorage(): Promise<StorageAdapter> {
       if (key === AUTH_SESSION_KEY && pinUserId) {
         // 401 o sesión vencida: se borra la sesión pero el PIN queda configurado.
         // El que borra el PIN es el logout (clearAll).
-        void queueSecure(() => deleteSecure(PIN_SESSION_KEY));
+        queueSecureInBackground(() => deleteSecure(PIN_SESSION_KEY));
       }
       AsyncStorage.removeItem(key).catch(() => {});
     },

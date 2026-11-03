@@ -10,8 +10,14 @@ import {
   useAuth,
 } from '@discordia/core';
 import type { AuthSession } from '@discordia/core';
-// @ts-expect-error: stub de vitest (JS), con helpers propios para los tests.
-import { __resetSecureStore } from 'expo-secure-store';
+import {
+  // @ts-expect-error: stub de vitest (JS), con helpers propios para los tests.
+  __failNextSecureWrite,
+  // @ts-expect-error: idem.
+  __holdSecureStore,
+  // @ts-expect-error: idem.
+  __resetSecureStore,
+} from 'expo-secure-store';
 
 import { Alert, Text } from './nativeTestHost';
 import { NavigationProvider, useNav } from '../src/navigation';
@@ -431,5 +437,69 @@ describe('Perfil → Seguridad: Acceso con PIN', () => {
     expect(await screen.findByText('Desactivaste el acceso con PIN.')).toBeInTheDocument();
     expect(await isPinEnabled()).toBe(false);
     expect(getStoredSession()).toEqual(session);
+  });
+
+  it('mientras guarda muestra "Guardando..." y la pantalla sigue respondiendo', async () => {
+    await openSecurity();
+    press('Activar acceso con PIN');
+    fireEvent.change(screen.getByRole('textbox', { name: 'PIN' }), { target: { value: PIN } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repetí el PIN' }), {
+      target: { value: PIN },
+    });
+    const release = __holdSecureStore();
+    press('Activar PIN');
+
+    expect(await screen.findByRole('button', { name: 'Guardando...' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('textbox', { name: 'PIN' })).toBeDisabled();
+    release();
+
+    expect(
+      await screen.findByText(
+        'Listo. La próxima vez que abras la app vas a poder entrar con tu PIN en este dispositivo.',
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('si SecureStore falla, muestra el error y se puede volver a intentar', async () => {
+    await openSecurity();
+    press('Activar acceso con PIN');
+    fireEvent.change(screen.getByRole('textbox', { name: 'PIN' }), { target: { value: PIN } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Repetí el PIN' }), {
+      target: { value: PIN },
+    });
+    __failNextSecureWrite();
+    press('Activar PIN');
+
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent(
+      'No pudimos guardar el PIN. Probá de nuevo.',
+    );
+    expect(screen.getByRole('button', { name: 'Activar PIN' })).not.toHaveAttribute('aria-disabled');
+    expect(await isPinEnabled()).toBe(false);
+
+    press('Activar PIN');
+    expect(await screen.findByText(/^Listo\./, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await isPinEnabled()).toBe(true);
+  });
+});
+
+describe('PinGate: indicador mientras verifica', () => {
+  it('muestra "Verificando…" mientras calcula y lee SecureStore', async () => {
+    fakeBackend({
+      '/auth/refresh': [json({ access_token: 'access-new', refresh_token: 'refresh-guardado', expires_in: 3600 })],
+    });
+    await deviceWithPin();
+    renderApp();
+    fireEvent.change(await pinInput(), { target: { value: PIN } });
+    const release = __holdSecureStore();
+    press('Entrar');
+
+    expect(await screen.findByText('Verificando…')).toBeInTheDocument();
+    release();
+    expect(await screen.findByText('Inicio')).toBeInTheDocument();
   });
 });

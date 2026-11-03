@@ -105,6 +105,11 @@ export function PinUnlockScreen({
             {error}
           </Text>
         )}
+        {isBusy && (
+          <Text accessibilityLiveRegion="polite" style={pinStyles.status}>
+            {retrying ? 'Conectando…' : 'Verificando…'}
+          </Text>
+        )}
 
         <Pressable
           accessibilityRole="button"
@@ -191,6 +196,11 @@ export function PinLockedScreen({ lockedUntil, now, onExpired, onUsePassword }: 
 }
 
 const pinStyles = StyleSheet.create({
+  status: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    marginTop: spacing.sm,
+  },
   dots: {
     flexDirection: 'row',
     justifyContent: 'center',

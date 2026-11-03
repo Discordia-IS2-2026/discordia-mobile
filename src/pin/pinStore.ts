@@ -16,8 +16,11 @@ import {
   PIN_RECORD_KEY,
   deleteSecure,
   readSecureJson,
+  withTimeout,
   writeSecure,
 } from './secureStorage';
+
+export { PinStorageError } from './secureStorage';
 import type { PinAttempts, PinRecord } from './secureStorage';
 
 /** SCRUM-48: al menos 6 dígitos, solo números. */
@@ -30,7 +33,13 @@ export const PIN_LOCK_MS = 5 * 60 * 1000;
  * Iteraciones de PBKDF2-SHA256 para PIN nuevos. Se guardan junto al hash: cambiar
  * este número no invalida los PIN ya creados (cada uno se verifica con las suyas).
  *
- * Objetivo: ~300 ms en un Android de gama baja. Para medirlo en el celular, con un
+ * 10 000 y no 100 000: @noble/hashes en Hermes (sin JIT) es de 10x a 50x más lento
+ * que en Node, donde 10 000 tardan ~15 ms; en un Android de gama baja quedan entre
+ * ~0,15 s y ~0,8 s. Con un PIN de 6 dígitos (10^6 combinaciones) más iteraciones no
+ * cambian mucho un ataque offline: lo que protege es SecureStore (el hash no sale
+ * del Keystore/Keychain) y el límite de 5 intentos.
+ *
+ * Objetivo: menos de 1 s (idealmente ~300 ms) en un Android de gama baja. Para medirlo en el celular, con un
  * build de desarrollo y la app abierta, correr una vez (por ejemplo desde un botón
  * temporal o el debugger de Hermes):
  *
@@ -40,7 +49,14 @@ export const PIN_LOCK_MS = 5 * 60 * 1000;
  *
  * y ajustar proporcionalmente (el tiempo es lineal en las iteraciones).
  */
-export const PIN_ITERATIONS = 100_000;
+export const PIN_ITERATIONS = 10_000;
+
+/**
+ * Cada cuánto `pbkdf2Async` le devuelve el hilo a React Native (ms de cálculo
+ * seguido). En RN cada cesión es un setTimeout(0), que tarda más que en Node: 25 ms
+ * deja responder a la UI sin que las cesiones dupliquen el tiempo total.
+ */
+const HASH_ASYNC_TICK_MS = 25;
 
 const SALT_BYTES = 16;
 const HASH_BYTES = 32;
@@ -82,7 +98,11 @@ const pinBytes = (pin: string) => Uint8Array.from(pin, (digit) => digit.charCode
 
 /** PBKDF2-HMAC-SHA256 de 32 bytes. `pbkdf2Async` cede el hilo: no congela la UI. */
 export const hashPin = (pin: string, salt: Uint8Array, iterations: number) =>
-  pbkdf2Async(sha256, pinBytes(pin), salt, { c: iterations, dkLen: HASH_BYTES });
+  pbkdf2Async(sha256, pinBytes(pin), salt, {
+    c: iterations,
+    dkLen: HASH_BYTES,
+    asyncTick: HASH_ASYNC_TICK_MS,
+  });
 
 /** Comparación en tiempo constante: recorre todo aunque difiera el primer byte. */
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -117,7 +137,7 @@ export async function enablePin(
   { iterations = PIN_ITERATIONS }: { iterations?: number } = {},
 ): Promise<void> {
   if (!isValidPin(pin)) throw new InvalidPinError();
-  const salt = await getRandomBytesAsync(SALT_BYTES);
+  const salt = await withTimeout(getRandomBytesAsync(SALT_BYTES));
   const hash = await hashPin(pin, salt, iterations);
   const record: PinRecord = {
     version: 1,

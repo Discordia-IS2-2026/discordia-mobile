@@ -8,12 +8,22 @@ import {
   storeSession,
 } from '@discordia/core';
 import type { AuthSession, StorageAdapter } from '@discordia/core';
-// @ts-expect-error: stub de vitest (JS), con helpers propios para los tests.
-import { __resetSecureStore, __secureStoreEntries } from 'expo-secure-store';
+import {
+  // @ts-expect-error: stub de vitest (JS), con helpers propios para los tests.
+  __failNextSecureWrite,
+  // @ts-expect-error: idem.
+  __holdSecureStore,
+  // @ts-expect-error: idem.
+  __resetSecureStore,
+  // @ts-expect-error: idem.
+  __secureStoreEntries,
+} from 'expo-secure-store';
 
 import {
   InvalidPinError,
   PIN_ITERATIONS,
+  PinStorageError,
+  hashPin,
   PIN_LOCK_MS,
   clearAll,
   disablePin,
@@ -24,6 +34,7 @@ import {
   verifyPin,
 } from '../src/pin/pinStore';
 import {
+  NATIVE_TIMEOUT_MS,
   PIN_ATTEMPTS_KEY,
   PIN_RECORD_KEY,
   PIN_SESSION_KEY,
@@ -116,7 +127,7 @@ describe('enablePin (CA1)', () => {
       algorithm: 'pbkdf2-sha256',
       iterations: PIN_ITERATIONS,
     });
-    expect(PIN_ITERATIONS).toBe(100_000);
+    expect(PIN_ITERATIONS).toBe(10_000);
     expect(record.salt).toMatch(/^[0-9a-f]{32}$/);
     expect(record.hash).toMatch(/^[0-9a-f]{64}$/);
     for (const value of [...secure().values(), ...asyncStorage.values()]) {
@@ -328,5 +339,75 @@ describe('desactivar y logout', () => {
 
     expect(await isPinEnabled()).toBe(false);
     expect(getStoredSession()).toBeNull();
+  });
+});
+
+describe('rendimiento y fallos del almacenamiento', () => {
+  it('el hash cede el hilo mientras calcula: la UI puede seguir respondiendo', async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 0);
+    try {
+      await hashPin(PIN, new Uint8Array(16), 60_000);
+    } finally {
+      clearInterval(timer);
+    }
+    // Si el cálculo fuera de un tirón, ningún timer habría corrido en el medio.
+    expect(ticks).toBeGreaterThan(0);
+  });
+
+  it('un PIN creado con otras iteraciones (por ejemplo 100 000) sigue funcionando', async () => {
+    await boot();
+    storeSession(session());
+    await settle();
+    await enablePin(PIN, session(), { iterations: 1234 });
+    expect(JSON.parse(secure().get(PIN_RECORD_KEY)!).iterations).toBe(1234);
+    expect((await verifyPin(PIN)).status).toBe('ok');
+  });
+
+  it('si SecureStore no puede escribir, enablePin falla (no queda "activado" a medias)', async () => {
+    await boot();
+    storeSession(session());
+    await settle();
+    __failNextSecureWrite();
+
+    await expect(enablePin(PIN, session(), FAST)).rejects.toThrow('Keystore no disponible');
+
+    expect(await isPinEnabled()).toBe(false);
+    // La sesión sigue donde estaba: sin PIN, en AsyncStorage.
+    expect(asyncStorage.has(AUTH_SESSION_KEY)).toBe(true);
+  });
+
+  it('protectSession propaga el error de SecureStore', async () => {
+    await boot();
+    storeSession(session());
+    await settle();
+    const { protectSession } = await import('../src/storage');
+    __failNextSecureWrite();
+    await expect(protectSession(session())).rejects.toThrow('Keystore no disponible');
+    // La cola sigue andando para las escrituras siguientes.
+    await protectSession(session());
+    expect(JSON.parse(secure().get(PIN_SESSION_KEY)!)).toEqual(session());
+  });
+
+  it('un Keystore colgado termina en PinStorageError, no en una espera infinita', async () => {
+    await loggedInWithPin();
+    vi.useFakeTimers();
+    const release = __holdSecureStore();
+    try {
+      const pending = getLockState();
+      const outcome = expect(pending).rejects.toBeInstanceOf(PinStorageError);
+      await vi.advanceTimersByTimeAsync(NATIVE_TIMEOUT_MS + 1);
+      await outcome;
+
+      const verifying = verifyPin(PIN);
+      const verifyOutcome = expect(verifying).rejects.toBeInstanceOf(PinStorageError);
+      await vi.advanceTimersByTimeAsync(NATIVE_TIMEOUT_MS + 1);
+      await verifyOutcome;
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+    // Liberado, todo vuelve a andar.
+    expect((await verifyPin(PIN)).status).toBe('ok');
   });
 });

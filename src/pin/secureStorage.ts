@@ -34,10 +34,35 @@ export interface PinAttempts {
   lockedUntil: number | null;
 }
 
-export const readSecure = (key: string) => SecureStore.getItemAsync(key, SECURE_OPTIONS);
+/**
+ * Tope de cada llamada nativa (SecureStore, bytes aleatorios). Si el Keystore no
+ * responde, la operación falla con un error en vez de dejar "Guardando…" para
+ * siempre. El hash no entra acá: es JS y siempre termina.
+ */
+export const NATIVE_TIMEOUT_MS = 10_000;
+
+export class PinStorageError extends Error {
+  constructor(message = 'El almacenamiento seguro del dispositivo no respondió.') {
+    super(message);
+    this.name = 'PinStorageError';
+  }
+}
+
+/** Rechaza con PinStorageError si `promise` no termina en NATIVE_TIMEOUT_MS. */
+export function withTimeout<T>(promise: Promise<T>, ms = NATIVE_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new PinStorageError()), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+export const readSecure = (key: string) =>
+  withTimeout(SecureStore.getItemAsync(key, SECURE_OPTIONS));
 export const writeSecure = (key: string, value: string) =>
-  SecureStore.setItemAsync(key, value, SECURE_OPTIONS);
-export const deleteSecure = (key: string) => SecureStore.deleteItemAsync(key, SECURE_OPTIONS);
+  withTimeout(SecureStore.setItemAsync(key, value, SECURE_OPTIONS));
+export const deleteSecure = (key: string) =>
+  withTimeout(SecureStore.deleteItemAsync(key, SECURE_OPTIONS));
 
 export async function readSecureJson<T>(key: string): Promise<T | null> {
   const raw = await readSecure(key);

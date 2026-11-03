@@ -6,6 +6,7 @@ import { getStoredSession } from '@discordia/core';
 import {
   InvalidPinError,
   PIN_MIN_LENGTH,
+  PinStorageError,
   disablePin,
   enablePin,
   isPinEnabled,
@@ -23,6 +24,17 @@ export const PIN_FORMAT_MESSAGE = `El PIN tiene que tener al menos ${PIN_MIN_LEN
 export const PIN_MISMATCH_MESSAGE = 'Los PIN no coinciden.';
 export const PIN_ENABLED_NOTICE =
   'Listo. La próxima vez que abras la app vas a poder entrar con tu PIN en este dispositivo.';
+
+export const PIN_SAVE_FAILED_MESSAGE = 'No pudimos guardar el PIN. Probá de nuevo.';
+export const PIN_STORAGE_FAILED_MESSAGE =
+  'El almacenamiento seguro del dispositivo no respondió. Probá de nuevo.';
+
+const saveErrorMessage = (caught: unknown) =>
+  caught instanceof InvalidPinError
+    ? PIN_FORMAT_MESSAGE
+    : caught instanceof PinStorageError
+      ? PIN_STORAGE_FAILED_MESSAGE
+      : PIN_SAVE_FAILED_MESSAGE;
 
 const DISABLE_EXPLANATION =
   'La próxima vez que abras la app vas a tener que entrar con tu email y contraseña.';
@@ -82,7 +94,9 @@ export function PinAccessCard() {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  // Qué se está calculando, para el botón: el hash tarda y la UI sigue respondiendo.
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const isBusy = busyLabel !== null;
 
   const load = useCallback(async () => {
     setLoadState('loading');
@@ -122,7 +136,7 @@ export function PinAccessCard() {
     const session = getStoredSession();
     if (!session) return setError('Tu sesión venció. Volvé a iniciar sesión para activar el PIN.');
 
-    setIsBusy(true);
+    setBusyLabel(mode === 'change' ? 'Verificando...' : 'Guardando...');
     setError(null);
     try {
       if (mode === 'change') {
@@ -147,16 +161,15 @@ export function PinAccessCard() {
           return;
         }
       }
+      setBusyLabel('Guardando...');
       await enablePin(pin, session);
       setIsEnabled(true);
       closeMode();
       setNotice(mode === 'change' ? 'Cambiaste tu PIN.' : PIN_ENABLED_NOTICE);
     } catch (caught) {
-      setError(
-        caught instanceof InvalidPinError ? PIN_FORMAT_MESSAGE : 'No pudimos guardar el PIN. Probá de nuevo.',
-      );
+      setError(saveErrorMessage(caught));
     } finally {
-      setIsBusy(false);
+      setBusyLabel(null);
     }
   }
 
@@ -255,7 +268,7 @@ export function PinAccessCard() {
               <Button disabled={isBusy} label="Cancelar" onPress={closeMode} />
               <Button
                 disabled={isBusy || !pin || !confirmation || (mode === 'change' && !current)}
-                label={isBusy ? 'Guardando...' : mode === 'change' ? 'Cambiar PIN' : 'Activar PIN'}
+                label={busyLabel ?? (mode === 'change' ? 'Cambiar PIN' : 'Activar PIN')}
                 onPress={() => void save()}
                 variant="primary"
               />
