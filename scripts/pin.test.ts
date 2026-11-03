@@ -21,9 +21,11 @@ import {
 
 import {
   InvalidPinError,
+  PIN_ALGORITHM,
   PIN_ITERATIONS,
   PinStorageError,
   hashPin,
+  hashPinPbkdf2,
   PIN_LOCK_MS,
   clearAll,
   disablePin,
@@ -65,8 +67,6 @@ const session = (userId = 'u1', access = 'access-1'): AuthSession => ({
 });
 
 const PIN = '482915';
-// Rápido en los tests; el valor real (PIN_ITERATIONS) se prueba en un caso aparte.
-const FAST = { iterations: 10 };
 const secure = () => __secureStoreEntries() as Map<string, string>;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -86,7 +86,7 @@ async function loggedInWithPin(pin = PIN) {
   await boot();
   storeSession(session());
   await settle();
-  await enablePin(pin, session(), FAST);
+  await enablePin(pin, session());
 }
 
 beforeEach(() => {
@@ -104,7 +104,7 @@ describe('formato del PIN', () => {
   it('enablePin rechaza un PIN inválido sin guardar nada', async () => {
     await boot();
     for (const pin of ['12345', 'abcdef', '12345a']) {
-      await expect(enablePin(pin, session(), FAST)).rejects.toBeInstanceOf(InvalidPinError);
+      await expect(enablePin(pin, session())).rejects.toBeInstanceOf(InvalidPinError);
     }
     expect(secure().size).toBe(0);
     expect(await isPinEnabled()).toBe(false);
@@ -124,10 +124,10 @@ describe('enablePin (CA1)', () => {
     expect(record).toMatchObject({
       version: 1,
       userId: 'u1',
-      algorithm: 'pbkdf2-sha256',
-      iterations: PIN_ITERATIONS,
+      algorithm: 'sha256',
+      iterations: 1,
     });
-    expect(PIN_ITERATIONS).toBe(10_000);
+    expect(PIN_ALGORITHM).toBe('sha256');
     expect(record.salt).toMatch(/^[0-9a-f]{32}$/);
     expect(record.hash).toMatch(/^[0-9a-f]{64}$/);
     for (const value of [...secure().values(), ...asyncStorage.values()]) {
@@ -141,7 +141,7 @@ describe('enablePin (CA1)', () => {
   it('cada activación usa un salt nuevo', async () => {
     await loggedInWithPin();
     const first = JSON.parse(secure().get(PIN_RECORD_KEY)!);
-    await enablePin(PIN, session(), FAST);
+    await enablePin(PIN, session());
     const second = JSON.parse(secure().get(PIN_RECORD_KEY)!);
     expect(second.salt).not.toBe(first.salt);
     expect(second.hash).not.toBe(first.hash);
@@ -343,25 +343,39 @@ describe('desactivar y logout', () => {
 });
 
 describe('rendimiento y fallos del almacenamiento', () => {
-  it('el hash cede el hilo mientras calcula: la UI puede seguir respondiendo', async () => {
-    let ticks = 0;
-    const timer = setInterval(() => ticks++, 0);
-    try {
-      await hashPin(PIN, new Uint8Array(16), 60_000);
-    } finally {
-      clearInterval(timer);
-    }
-    // Si el cálculo fuera de un tirón, ningún timer habría corrido en el medio.
-    expect(ticks).toBeGreaterThan(0);
+  it('el hash nuevo es SHA-256 de salt ‖ PIN: determinístico y distinto con otro salt', async () => {
+    const salt = new Uint8Array(16).fill(7);
+    const first = await hashPin(PIN, salt);
+    expect(first).toHaveLength(32);
+    expect(await hashPin(PIN, salt)).toEqual(first);
+    expect(await hashPin(PIN, new Uint8Array(16))).not.toEqual(first);
+    expect(await hashPin('482916', salt)).not.toEqual(first);
   });
 
-  it('un PIN creado con otras iteraciones (por ejemplo 100 000) sigue funcionando', async () => {
-    await boot();
-    storeSession(session());
-    await settle();
-    await enablePin(PIN, session(), { iterations: 1234 });
-    expect(JSON.parse(secure().get(PIN_RECORD_KEY)!).iterations).toBe(1234);
+  it('un PIN viejo con PBKDF2 sigue funcionando y al acertar se migra a sha256', async () => {
+    await loggedInWithPin();
+    // Registro como los que creó la versión anterior (PBKDF2, 10 000 iteraciones).
+    const salt = new Uint8Array(16).fill(3);
+    const legacy = {
+      ...JSON.parse(secure().get(PIN_RECORD_KEY)!),
+      algorithm: 'pbkdf2-sha256',
+      iterations: PIN_ITERATIONS,
+      salt: Buffer.from(salt).toString('hex'),
+      hash: Buffer.from(await hashPinPbkdf2(PIN, salt, PIN_ITERATIONS)).toString('hex'),
+    };
+    const { setItemAsync } = await import('expo-secure-store');
+    await setItemAsync(PIN_RECORD_KEY, JSON.stringify(legacy));
+
+    expect(await verifyPin('000000')).toEqual({ status: 'incorrect', attemptsLeft: 4 });
+    expect(JSON.parse(secure().get(PIN_RECORD_KEY)!).algorithm).toBe('pbkdf2-sha256');
+
     expect((await verifyPin(PIN)).status).toBe('ok');
+    const migrated = JSON.parse(secure().get(PIN_RECORD_KEY)!);
+    expect(migrated).toMatchObject({ algorithm: 'sha256', iterations: 1, userId: 'u1' });
+    expect(migrated.salt).not.toBe(legacy.salt);
+    // El mismo PIN sigue entrando, ahora con el hash nativo.
+    expect((await verifyPin(PIN)).status).toBe('ok');
+    expect((await verifyPin('000000')).status).toBe('incorrect');
   });
 
   it('si SecureStore no puede escribir, enablePin falla (no queda "activado" a medias)', async () => {
@@ -370,7 +384,7 @@ describe('rendimiento y fallos del almacenamiento', () => {
     await settle();
     __failNextSecureWrite();
 
-    await expect(enablePin(PIN, session(), FAST)).rejects.toThrow('Keystore no disponible');
+    await expect(enablePin(PIN, session())).rejects.toThrow('Keystore no disponible');
 
     expect(await isPinEnabled()).toBe(false);
     // La sesión sigue donde estaba: sin PIN, en AsyncStorage.

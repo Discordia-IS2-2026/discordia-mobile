@@ -45,7 +45,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 const PIN = '482915';
-const FAST = { iterations: 10 };
 const session: AuthSession = {
   user: { id: 'u1', name: 'Ana', email: 'ana@example.com', role: 'user', created_at: '' },
   access_token: 'access-old',
@@ -94,7 +93,7 @@ async function boot() {
 async function deviceWithPin() {
   await boot();
   storeSession(session);
-  await enablePin(PIN, session, FAST);
+  await enablePin(PIN, session);
   await boot();
 }
 
@@ -391,7 +390,7 @@ describe('Perfil → Seguridad: Acceso con PIN', () => {
 
   it('cambiar el PIN pide el actual: uno incorrecto descuenta un intento, el correcto guarda el nuevo', async () => {
     await openSecurity();
-    await enablePin(PIN, session, FAST);
+    await enablePin(PIN, session);
     cleanup();
     renderApp({ route: { name: 'security' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Cambiar PIN' }));
@@ -417,7 +416,7 @@ describe('Perfil → Seguridad: Acceso con PIN', () => {
 
   it('desactivar pide confirmación y borra el PIN', async () => {
     await openSecurity();
-    await enablePin(PIN, session, FAST);
+    await enablePin(PIN, session);
     cleanup();
     const alert = vi.spyOn(Alert, 'alert');
     renderApp({ route: { name: 'security' } });

@@ -1,7 +1,7 @@
 import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { getRandomBytesAsync } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digest, getRandomBytesAsync } from 'expo-crypto';
 
 import type { AuthSession } from '@discordia/core';
 
@@ -30,32 +30,28 @@ export const PIN_MAX_ATTEMPTS = 5;
 export const PIN_LOCK_MS = 5 * 60 * 1000;
 
 /**
- * Iteraciones de PBKDF2-SHA256 para PIN nuevos. Se guardan junto al hash: cambiar
- * este número no invalida los PIN ya creados (cada uno se verifica con las suyas).
+ * Hash de los PIN nuevos: SHA-256 nativo (expo-crypto) de salt ‖ PIN, en milisegundos.
  *
- * 10 000 y no 100 000: @noble/hashes en Hermes (sin JIT) es de 10x a 50x más lento
- * que en Node, donde 10 000 tardan ~15 ms; en un Android de gama baja quedan entre
- * ~0,15 s y ~0,8 s. Con un PIN de 6 dígitos (10^6 combinaciones) más iteraciones no
- * cambian mucho un ataque offline: lo que protege es SecureStore (el hash no sale
- * del Keystore/Keychain) y el límite de 5 intentos.
+ * Medido en el celular (APK de release): PBKDF2 con 10 000 iteraciones en JS
+ * (@noble/hashes sobre Hermes) tarda ~4,7 s; SHA-256 nativo, unos ms.
  *
- * Objetivo: menos de 1 s (idealmente ~300 ms) en un Android de gama baja. Para medirlo en el celular, con un
- * build de desarrollo y la app abierta, correr una vez (por ejemplo desde un botón
- * temporal o el debugger de Hermes):
- *
- *   const t = Date.now();
- *   await hashPin('123456', new Uint8Array(16), PIN_ITERATIONS);
- *   console.log('PBKDF2', PIN_ITERATIONS, Date.now() - t, 'ms');
- *
- * y ajustar proporcionalmente (el tiempo es lineal en las iteraciones).
+ * Por qué no un hash lento: con un PIN de 6 dígitos (10^6 combinaciones) ningún hash
+ * resiste un ataque offline (aun PBKDF2 con 100 000 iteraciones se recorre entero en
+ * minutos en una PC), así que esos segundos de espera en cada entrada no compran
+ * seguridad. La protección real es SecureStore (el registro está cifrado con el
+ * Keystore/Keychain y no sale del dispositivo) y el límite de 5 intentos; el salt
+ * evita tablas precalculadas.
+ */
+export const PIN_ALGORITHM = 'sha256' as const;
+
+/**
+ * Iteraciones de los PIN viejos (pbkdf2-sha256): solo para verificarlos y migrarlos.
+ * Cada registro guarda las suyas; este valor es el de los que se crearon con 10 000.
+ * Los PIN nuevos no usan PBKDF2: ~4,7 s medidos en el celular (ver PIN_ALGORITHM).
  */
 export const PIN_ITERATIONS = 10_000;
 
-/**
- * Cada cuánto `pbkdf2Async` le devuelve el hilo a React Native (ms de cálculo
- * seguido). En RN cada cesión es un setTimeout(0), que tarda más que en Node: 25 ms
- * deja responder a la UI sin que las cesiones dupliquen el tiempo total.
- */
+/** Cada cuánto `pbkdf2Async` le devuelve el hilo a React Native (ms de cálculo seguido). */
 const HASH_ASYNC_TICK_MS = 25;
 
 const SALT_BYTES = 16;
@@ -96,13 +92,45 @@ export type PinVerifyResult =
 // El PIN son dígitos ASCII: bytes directos, sin depender de TextEncoder en Hermes.
 const pinBytes = (pin: string) => Uint8Array.from(pin, (digit) => digit.charCodeAt(0));
 
-/** PBKDF2-HMAC-SHA256 de 32 bytes. `pbkdf2Async` cede el hilo: no congela la UI. */
-export const hashPin = (pin: string, salt: Uint8Array, iterations: number) =>
+/** PBKDF2-HMAC-SHA256 de 32 bytes (PIN viejos). `pbkdf2Async` cede el hilo. */
+export const hashPinPbkdf2 = (pin: string, salt: Uint8Array, iterations: number) =>
   pbkdf2Async(sha256, pinBytes(pin), salt, {
     c: iterations,
     dkLen: HASH_BYTES,
     asyncTick: HASH_ASYNC_TICK_MS,
   });
+
+/** SHA-256 nativo de salt ‖ PIN (32 bytes). */
+export async function hashPin(pin: string, salt: Uint8Array): Promise<Uint8Array> {
+  const pinPart = pinBytes(pin);
+  const input = new Uint8Array(salt.length + pinPart.length);
+  input.set(salt);
+  input.set(pinPart, salt.length);
+  return new Uint8Array(await withTimeout(digest(CryptoDigestAlgorithm.SHA256, input)));
+}
+
+/** El hash con el algoritmo que dice el registro (los viejos siguen funcionando). */
+const hashForRecord = (pin: string, record: PinRecord) => {
+  const salt = hexToBytes(record.salt);
+  return record.algorithm === 'pbkdf2-sha256'
+    ? hashPinPbkdf2(pin, salt, record.iterations)
+    : hashPin(pin, salt);
+};
+
+/** Registro nuevo con sha256 y salt nuevo (al activar, cambiar o migrar). */
+async function createRecord(pin: string, userId: string): Promise<PinRecord> {
+  const salt = await withTimeout(getRandomBytesAsync(SALT_BYTES));
+  const hash = await hashPin(pin, salt);
+  return {
+    version: 1,
+    userId,
+    algorithm: PIN_ALGORITHM,
+    iterations: 1,
+    salt: bytesToHex(salt),
+    hash: bytesToHex(hash),
+    createdAt: new Date().toISOString(),
+  };
+}
 
 /** Comparación en tiempo constante: recorre todo aunque difiera el primer byte. */
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -131,23 +159,9 @@ export async function isPinEnabled(): Promise<boolean> {
  * CA1: activa el PIN con la sesión abierta. Guarda solo el hash (con salt y sus
  * iteraciones) y mueve la sesión a SecureStore. El PIN en claro no se guarda.
  */
-export async function enablePin(
-  pin: string,
-  session: AuthSession,
-  { iterations = PIN_ITERATIONS }: { iterations?: number } = {},
-): Promise<void> {
+export async function enablePin(pin: string, session: AuthSession): Promise<void> {
   if (!isValidPin(pin)) throw new InvalidPinError();
-  const salt = await withTimeout(getRandomBytesAsync(SALT_BYTES));
-  const hash = await hashPin(pin, salt, iterations);
-  const record: PinRecord = {
-    version: 1,
-    userId: session.user.id,
-    algorithm: 'pbkdf2-sha256',
-    iterations,
-    salt: bytesToHex(salt),
-    hash: bytesToHex(hash),
-    createdAt: new Date().toISOString(),
-  };
+  const record = await createRecord(pin, session.user.id);
   await writeSecure(PIN_RECORD_KEY, JSON.stringify(record));
   await deleteSecure(PIN_ATTEMPTS_KEY);
   await protectSession(session);
@@ -175,7 +189,7 @@ export async function verifyPin(pin: string, { now = Date.now }: PinClock = {}):
   if (attempts.lockedUntil !== null) return { status: 'locked', lockedUntil: attempts.lockedUntil };
   if (!isValidPin(pin)) return { status: 'invalid' };
 
-  const hash = await hashPin(pin, hexToBytes(record.salt), record.iterations);
+  const hash = await hashForRecord(pin, record);
   if (!equalBytes(hash, hexToBytes(record.hash))) {
     const failures = attempts.failures + 1;
     if (failures >= PIN_MAX_ATTEMPTS) {
@@ -188,6 +202,15 @@ export async function verifyPin(pin: string, { now = Date.now }: PinClock = {}):
   }
 
   await deleteSecure(PIN_ATTEMPTS_KEY);
+  if (record.algorithm !== PIN_ALGORITHM) {
+    // Migración: el PIN es correcto, se guarda de nuevo con sha256. Si falla, el
+    // registro viejo sigue sirviendo y se reintenta la próxima vez.
+    try {
+      await writeSecure(PIN_RECORD_KEY, JSON.stringify(await createRecord(pin, record.userId)));
+    } catch {
+      // Se reintenta en el próximo acierto.
+    }
+  }
   const session = await readProtectedSession();
   return session ? { status: 'ok', session } : { status: 'no-session' };
 }

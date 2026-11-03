@@ -19,7 +19,13 @@ export const PIN_SESSION_KEY = 'discordia.pin.session';
 export interface PinRecord {
   version: 1;
   userId: string;
-  algorithm: 'pbkdf2-sha256';
+  /**
+   * sha256: SHA-256 nativo (expo-crypto) de salt ‖ PIN, el de los PIN nuevos.
+   * pbkdf2-sha256: PBKDF2 en JS de los PIN creados antes; se migran a sha256 la
+   * próxima vez que se ingresan bien.
+   */
+  algorithm: 'sha256' | 'pbkdf2-sha256';
+  /** Solo para pbkdf2-sha256; en sha256 es 1. */
   iterations: number;
   /** Hex, 16 bytes aleatorios de expo-crypto. */
   salt: string;
