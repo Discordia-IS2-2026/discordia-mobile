@@ -48,6 +48,7 @@
     },
     "android": {
       "package": "com.discordia.mobile",
+      "allowBackup": false,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#171a21",

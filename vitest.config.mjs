@@ -120,6 +120,7 @@ export default {
       "scripts/logout.test.tsx",
       "scripts/serverSettings.test.tsx",
       "scripts/pin.test.ts",
+      "scripts/pinScreens.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
