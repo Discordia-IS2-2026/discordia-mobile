@@ -24,7 +24,7 @@ export type Route =
   | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
   | { name: "server"; server: ServerSummary; key?: number }
-  | { name: "channel"; channel: Channel; server: ServerSummary }
+  | { name: "channel"; channel: Channel; server: ServerSummary; messageId?: string }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
