@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GoogleSignInSection } from '../components/GoogleSignInSection';
 import { useNav } from '../navigation';
+import { useLoginNotice } from '../pin/loginNotice';
 import { colors, radius, spacing } from '../theme';
 import {
   INVALID_MFA_CODE_MESSAGE,
@@ -45,6 +46,8 @@ export function LoginScreen() {
   const { signIn, completeMfaLogin } = useTwoFactorLogin();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  // Por qué se llegó acá desde la pantalla del PIN (sesión vencida, intentos, etc.).
+  const pinNotice = useLoginNotice();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -272,6 +275,11 @@ export function LoginScreen() {
       <View style={styles.card}>
         <Text style={styles.eyebrow}>DISCORDIA</Text>
         <Text style={styles.title}>Volver a entrar</Text>
+        {pinNotice && (
+          <Text accessibilityRole="alert" style={styles.notice}>
+            {pinNotice}
+          </Text>
+        )}
 
         <Text style={styles.label}>Correo electrónico</Text>
         <TextInput
@@ -444,4 +452,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  // Aviso de la pantalla del PIN, con los colores de aviso de Seguridad.
+  notice: {
+    borderWidth: 1,
+    borderColor: '#6b5a2e',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+    color: '#f3dfa8',
+    backgroundColor: '#2a2416',
+    fontSize: 13,
+  },
 });
+
+/** Mismos estilos para la pantalla del PIN (SCRUM-48), hermana del paso del código 2FA. */
+export { styles as loginStyles };

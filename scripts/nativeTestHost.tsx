@@ -195,8 +195,15 @@ export function FlatList<T>({
     </div>
   );
 }
-export function Image({ source }: { source?: { uri?: string } }) {
-  return source?.uri ? <img src={source.uri} alt="" /> : null;
+/** Con accessibilityLabel es una imagen con nombre (banner, ícono); sin él, decorativa. */
+export function Image({
+  source,
+  accessibilityLabel,
+}: {
+  source?: { uri?: string };
+  accessibilityLabel?: string;
+}) {
+  return source?.uri ? <img src={source.uri} alt={accessibilityLabel ?? ""} /> : null;
 }
 export function ActivityIndicator() {
   return <div role="progressbar" />;
