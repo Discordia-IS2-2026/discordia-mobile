@@ -79,6 +79,15 @@ export default {
           new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
         ),
       },
+      // Exportar CSV usa módulos nativos que no se pueden cargar en jsdom.
+      {
+        find: /^expo-file-system$/,
+        replacement: fileURLToPath(new URL("scripts/fileSystemStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-sharing$/,
+        replacement: fileURLToPath(new URL("scripts/sharingStub.mjs", import.meta.url)),
+      },
       // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
       // GoogleIcon; los tests no verifican el dibujo.
       {

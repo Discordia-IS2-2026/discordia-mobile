@@ -9,6 +9,7 @@ import {
   UnreadProvider,
   configureDiscordia,
   createMemoryStorage,
+  serversApi,
 } from "@discordia/core";
 import type {
   AuthContextValue,
@@ -231,6 +232,14 @@ beforeEach(() => {
     serverId: "s1",
     permissions: [],
     canManage: true,
+  });
+  vi.spyOn(serversApi, "getActivityMetrics").mockResolvedValue({
+    serverId: "s1", period: "7d", from: "2026-10-24T00:00:00Z", to: "2026-10-31T00:00:00Z",
+    activeMembers: 0, messagesSent: 0, newMembers: 0, hasActivity: false,
+  });
+  vi.spyOn(serversApi, "getMemberGrowth").mockResolvedValue({
+    serverId: "s1", period: "7d", from: "2026-10-24T00:00:00Z", to: "2026-10-31T00:00:00Z",
+    points: [],
   });
   mocks.update.mockReset();
   mocks.uploadImage.mockReset();
