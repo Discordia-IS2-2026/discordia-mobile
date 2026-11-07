@@ -17,6 +17,7 @@ import { AccessibilityInfo, Alert, Linking, Share, Text, pressHardwareBack } fro
 import { RecoveryCodeNotice } from '../src/components/RecoveryCodeNotice';
 import { NavigationProvider, useNav } from '../src/navigation';
 import type { Route } from '../src/navigation';
+import { ForgotPasswordScreen } from '../src/screens/ForgotPasswordScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
 import { SecurityScreen } from '../src/screens/SecurityScreen';
 
@@ -103,6 +104,7 @@ function Screens() {
   const { route } = useNav();
   if (!user) return <LoginScreen />;
   if (route.name === 'security') return <SecurityScreen back={route.back} />;
+  if (route.name === 'forgot') return <ForgotPasswordScreen back={route.back} />;
   if (route.name === 'profile') return <Text>Perfil</Text>;
   return (
     <>
@@ -304,7 +306,7 @@ describe('login', () => {
 
     expect(await screen.findByText('Volver a entrar')).toBeInTheDocument();
     expect(alert()).toHaveTextContent(
-      'La verificación ya no es válida. Ingresá tu email y contraseña de nuevo.',
+      'La verificación ya no es válida. Iniciá sesión de nuevo.',
     );
     expect(screen.getByLabelText('Correo electrónico')).toHaveValue('ana@example.com');
     expect(screen.getByLabelText('Contraseña')).toHaveValue('');
@@ -680,6 +682,62 @@ describe('Seguridad: contraseña incorrecta', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Contraseña incorrecta.');
     expect(screen.getByLabelText('Contraseña')).toBeInTheDocument();
     expect(getStoredSession()).toEqual(session);
+  });
+});
+
+describe('Seguridad: cuenta sin contraseña', () => {
+  const detail = "Para activar la verificación en dos pasos, primero definí una contraseña con 'Olvidé mi contraseña'.";
+
+  async function reachPasswordRequired(enabled: boolean, open: string, submit: string, path: string) {
+    vi.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((option) => option.style === 'destructive')?.onPress?.();
+    });
+    await renderSecurity(enabled, { [path]: [problem('password-required', 409, detail)] });
+
+    await user.click(button(open));
+    await user.type(screen.getByLabelText('Contraseña'), PASSWORD);
+    await user.click(button(submit));
+    await screen.findByRole('alert');
+  }
+
+  it.each([
+    ['activar', false, 'Activar', 'Continuar', '/auth/2fa/setup'],
+    ['regenerar', true, 'Generar códigos nuevos', 'Generar códigos nuevos', '/auth/2fa/recovery-codes'],
+    ['desactivar', true, 'Desactivar', 'Desactivar', '/auth/2fa/disable'],
+  ])('al %s: muestra el detail del backend y ofrece definirla', async (_, enabled, open, submit, path) => {
+    await reachPasswordRequired(enabled, open, submit, path);
+
+    expect(alert()).toHaveTextContent(detail);
+    expect(button('Olvidé mi contraseña')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(getStoredSession()).toEqual(session);
+  });
+
+  it('"Olvidé mi contraseña" abre la recuperación con la sesión y atrás vuelve a Seguridad', async () => {
+    await reachPasswordRequired(false, 'Activar', 'Continuar', '/auth/2fa/setup');
+
+    await user.click(button('Olvidé mi contraseña'));
+
+    expect(await screen.findByText('Recuperar contraseña')).toBeInTheDocument();
+    expect(screen.getByText('Volver a Seguridad')).toBeInTheDocument();
+    expect(getStoredSession()).toEqual(session);
+
+    await act(async () => {
+      pressHardwareBack();
+    });
+
+    expect(await screen.findByText('Desactivada')).toBeInTheDocument();
+  });
+
+  it('otro 409 no ofrece el link', async () => {
+    await renderSecurity(false, { '/auth/2fa/setup': [problem('mfa-already-enabled', 409)] });
+
+    await user.click(button('Activar'));
+    await user.type(screen.getByLabelText('Contraseña'), PASSWORD);
+    await user.click(button('Continuar'));
+
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Olvidé mi contraseña' })).not.toBeInTheDocument();
   });
 });
 

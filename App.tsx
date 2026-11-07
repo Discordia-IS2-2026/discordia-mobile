@@ -80,7 +80,7 @@ function Screens() {
   const isAuthRoute =
     route.name === "login" ||
     route.name === "register" ||
-    route.name === "forgot" ||
+    (route.name === "forgot" && !route.back) ||
     route.name === "choose-username";
   useEffect(() => {
     if (user && isAuthRoute) go({ name: "home" });
@@ -124,8 +124,9 @@ function AuthenticatedContent() {
   usePushRegistration(user?.id ?? null);
   switch (route.name) {
     case "register":
-    case "forgot":
       return <LoginScreen />;
+    case "forgot":
+      return <ForgotPasswordScreen back={route.back} />;
     case "profile":
       return <ProfileScreen />;
     case "security":

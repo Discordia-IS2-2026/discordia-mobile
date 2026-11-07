@@ -15,7 +15,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiError, authApi, googleAuthErrorMessage, useAuth, useUsernameAvailability } from '@discordia/core';
+import {
+  ApiError,
+  authApi,
+  googleAuthErrorMessage,
+  isMfaChallenge,
+  useAuth,
+  useUsernameAvailability,
+} from '@discordia/core';
 import type { GoogleUsernameRequired, UsernameAvailabilityState } from '@discordia/core';
 
 import { useNav } from '../navigation';
@@ -101,14 +108,19 @@ export function ChooseUsernameScreen({ signup }: { signup: GoogleUsernameRequire
     setError(null);
     setIsSubmitting(true);
     try {
-      const session = await authApi.googleComplete({ signup_token: signup.signup_token, name: trimmed });
+      const response = await authApi.googleComplete({ signup_token: signup.signup_token, name: trimmed });
+      if (isMfaChallenge(response)) {
+        // La cuenta ya existía y tiene 2FA: no hay sesión ni cuenta nueva que celebrar.
+        go({ name: 'login', mfaToken: response.mfa_token });
+        return;
+      }
       setCelebrating(true);
       if (!reduceMotion) {
         Animated.timing(burst, { toValue: 1, duration: 850, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
       }
       setTimeout(
         () => {
-          login(session);
+          login(response);
           go({ name: 'home' });
         },
         reduceMotion ? 0 : CELEBRATION_MS,

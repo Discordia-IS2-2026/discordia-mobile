@@ -7,7 +7,7 @@ export const INVALID_MFA_CODE_MESSAGE =
   'Código incorrecto o vencido. Probá con el código actual de tu app.';
 
 export const MFA_TOKEN_INVALID_MESSAGE =
-  'La verificación ya no es válida. Ingresá tu email y contraseña de nuevo.';
+  'La verificación ya no es válida. Iniciá sesión de nuevo.';
 
 /** Login: 503 o sin conexión al verificar el código. */
 export const MFA_UNAVAILABLE_MESSAGE =

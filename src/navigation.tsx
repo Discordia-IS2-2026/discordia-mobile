@@ -17,9 +17,11 @@ export type NotificationsTab = "unread" | "history";
 export type RoleEditorTab = "permissions" | "members";
 
 export type Route =
-  | { name: "login" }
+  /** `mfaToken`: el login con Google pidió el 2FA; LoginScreen abre el paso del código. */
+  | { name: "login"; mfaToken?: string }
   | { name: "register" }
-  | { name: "forgot" }
+  /** `back`: a dónde vuelve con sesión (desde Seguridad); sin él es la pantalla sin sesión. */
+  | { name: "forgot"; back?: Route }
   /** Primer login con Google: elegir el nombre de usuario antes de crear la cuenta (CA1). */
   | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }

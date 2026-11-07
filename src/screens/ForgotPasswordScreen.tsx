@@ -1,18 +1,33 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, BackHandler, Pressable, Text, TextInput } from 'react-native';
 
 import { ApiError, authApi } from '@discordia/core';
 
 import { AuthShell, authFormStyles as form } from '../components/AuthShell';
+import type { Route } from '../navigation';
 import { useNav } from '../navigation';
 import { colors, spacing } from '../theme';
 
-export function ForgotPasswordScreen() {
+interface ForgotPasswordScreenProps {
+  /** Con sesión (definir una contraseña desde Seguridad): a dónde vuelve. */
+  back?: Route;
+}
+
+export function ForgotPasswordScreen({ back }: ForgotPasswordScreenProps) {
   const { go } = useNav();
 
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'sent' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!back) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      go(back);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [back, go]);
 
   async function handleSubmit() {
     if (!email.trim() || status === 'submitting') return;
@@ -32,12 +47,18 @@ export function ForgotPasswordScreen() {
   return (
     <AuthShell
       footer={
-        <Text style={form.help}>
-          ¿Te acordaste tu contraseña?{' '}
-          <Text style={form.link} onPress={() => go({ name: 'login' })}>
-            Iniciar sesión
+        back ? (
+          <Text style={form.link} onPress={() => go(back)}>
+            Volver a Seguridad
           </Text>
-        </Text>
+        ) : (
+          <Text style={form.help}>
+            ¿Te acordaste tu contraseña?{' '}
+            <Text style={form.link} onPress={() => go({ name: 'login' })}>
+              Iniciar sesión
+            </Text>
+          </Text>
+        )
       }
       title="Recuperar contraseña"
     >

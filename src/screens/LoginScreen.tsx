@@ -44,8 +44,10 @@ const RECOVERY_CODE_MAX_LENGTH = 19; // XXXX-XXXX-XXXX-XXXX
 
 export function LoginScreen() {
   const { signIn, completeMfaLogin } = useTwoFactorLogin();
-  const { go } = useNav();
+  const { go, route } = useNav();
   const insets = useSafeAreaInsets();
+  // El login con Google pidió el 2FA, desde esta pantalla o desde otra.
+  const routeMfaToken = route.name === 'login' ? route.mfaToken : undefined;
   // Por qué se llegó acá desde la pantalla del PIN (sesión vencida, intentos, etc.).
   const pinNotice = useLoginNotice();
 
@@ -55,10 +57,27 @@ export function LoginScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordRef = useRef<TextInput>(null);
   // Segundo paso: existe mientras haya un mfa_token sin usar.
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaToken, setMfaToken] = useState<string | null>(routeMfaToken ?? null);
   const [codeMode, setCodeMode] = useState<CodeMode>('totp');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<CodeError | null>(null);
+
+  function startCodeStep(token: string) {
+    setError(null);
+    setPassword('');
+    setCode('');
+    setCodeMode('totp');
+    setCodeError(null);
+    setMfaToken(token);
+    AccessibilityInfo.announceForAccessibility('Verificación en dos pasos');
+  }
+
+  // El token sale de la ruta apenas se usa: volver al login no reabre el paso del código.
+  useEffect(() => {
+    if (!routeMfaToken) return;
+    startCodeStep(routeMfaToken);
+    go({ name: 'login' });
+  }, [routeMfaToken, go]);
 
   // Botón atrás de Android en el paso del código: vuelve al email y la contraseña.
   useEffect(() => {
@@ -79,12 +98,7 @@ export function LoginScreen() {
     try {
       const result = await signIn({ email: email.trim(), password });
       if (result.status === 'mfa_required') {
-        setPassword('');
-        setCode('');
-        setCodeMode('totp');
-        setCodeError(null);
-        setMfaToken(result.mfaToken);
-        AccessibilityInfo.announceForAccessibility('Verificación en dos pasos');
+        startCodeStep(result.mfaToken);
         return;
       }
       go({ name: 'home' });

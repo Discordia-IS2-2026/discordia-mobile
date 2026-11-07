@@ -117,6 +117,7 @@ export default {
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
       "scripts/twoFactor.test.tsx",
+      "scripts/googleLogin.test.tsx",
       "scripts/logout.test.tsx",
       "scripts/serverSettings.test.tsx",
       "scripts/pin.test.ts",

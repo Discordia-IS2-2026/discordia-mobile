@@ -292,6 +292,14 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
       <Text accessibilityRole="alert" style={styles.errorText}>
         {error.message}
       </Text>
+      {error.problemType === 'password-required' && (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => go({ name: 'forgot', back: { name: 'security', back } })}
+        >
+          <Text style={styles.retry}>Olvidé mi contraseña</Text>
+        </Pressable>
+      )}
       {error.canRetry && (
         <Pressable
           accessibilityRole="button"
