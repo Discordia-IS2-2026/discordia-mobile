@@ -36,6 +36,7 @@ import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
+const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
 type ChatRow =
   | { kind: "message"; message: Message }
   | { kind: "pending"; pending: PendingMessage };
@@ -217,14 +218,20 @@ function DirectChat({
   const name = peer?.name ?? "Usuario";
   // Llamada de voz privada (1 a 1): el boton va en el encabezado de la conversacion.
   const voice = useVoice();
+  // Sin conversacion todavia (chat nuevo, se crea al mandar el primer mensaje) el boton se ve
+  // apagado pero responde: avisa que hay que escribir primero, en vez de no hacer nada.
+  const noConversation = !conversationId;
   const callDisabled =
-    !conversationId ||
     block.blocked === true ||
     block.canSend === false ||
     voice.activeCall !== null ||
     voice.status === "connecting";
   const startCall = () => {
-    if (!conversationId || callDisabled) return;
+    if (!conversationId) {
+      Alert.alert("Llamar", NO_CONVERSATION_HINT);
+      return;
+    }
+    if (callDisabled) return;
     void voice.startCall(conversationId, {
       id: recipientId,
       name,
@@ -379,15 +386,16 @@ function DirectChat({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            voice.activeCall?.conversationId === conversationId
+            conversationId && voice.activeCall?.conversationId === conversationId
               ? "Llamada en curso"
               : "Llamar"
           }
+          accessibilityHint={noConversation ? NO_CONVERSATION_HINT : undefined}
           accessibilityState={{ disabled: callDisabled }}
           disabled={callDisabled}
           hitSlop={8}
           onPress={startCall}
-          style={callDisabled ? styles.callDisabled : undefined}
+          style={callDisabled || noConversation ? styles.callDisabled : undefined}
         >
           <PhoneIcon size={18} />
         </Pressable>
