@@ -26,6 +26,10 @@ import { HomeScreen } from '../src/screens/HomeScreen';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
 
 vi.mock('react-native', () => import('./nativeTestHost'));
+// El chat directo usa la voz para el boton "Llamar"; aca no se monta el VoiceProvider.
+vi.mock('../src/voice/useVoice', () => ({
+  useVoice: () => ({ activeCall: null, status: 'idle', startCall: vi.fn() }),
+}));
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
