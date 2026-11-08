@@ -18,6 +18,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
+import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -263,6 +264,8 @@ function Content() {
               <VoiceBar />
               {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
               <ScreenShareStage />
+              {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
+              <IncomingCallBanner />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>

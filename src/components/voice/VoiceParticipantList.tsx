@@ -1,6 +1,7 @@
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { VoiceParticipant } from '@discordia/core';
 
+import { VolumeIcon, VolumeXIcon } from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { toParticipantViews } from '../../voice/voiceLogic';
 
@@ -14,6 +15,12 @@ interface VoiceParticipantListProps {
   liveStreaming?: Readonly<Record<string, boolean>>;
   /** Abre la pantalla de quien comparte (solo en el canal al que estoy conectado). */
   onWatchScreen?: (userId: string) => void;
+  /** Quien silencie localmente (solo existe para el canal al que estoy conectado). */
+  locallyMuted?: Readonly<Record<string, boolean>>;
+  /** Silencia o reactiva localmente a alguien. Si no viene, no se ofrece (canales donde no estoy). */
+  onToggleLocalMute?: (userId: string) => void;
+  /** Mi userId: a uno mismo no se lo puede silenciar. */
+  selfId?: string;
 }
 
 /**
@@ -27,15 +34,18 @@ export function VoiceParticipantList({
   speaking,
   liveStreaming,
   onWatchScreen,
+  locallyMuted,
+  onToggleLocalMute,
+  selfId,
 }: VoiceParticipantListProps) {
-  const views = toParticipantViews(participants, liveMuted, speaking, liveStreaming);
+  const views = toParticipantViews(participants, liveMuted, speaking, liveStreaming, locallyMuted);
   if (views.length === 0) return null;
 
   return (
     <View accessibilityLabel="Participantes conectados" style={styles.list}>
       {views.map((participant) => (
         <View
-          accessibilityLabel={`${participant.name}${participant.muted ? ', micrófono silenciado' : ''}${participant.speaking ? ', hablando' : ''}${participant.streaming ? ', compartiendo pantalla' : ''}`}
+          accessibilityLabel={`${participant.name}${participant.muted ? ', micrófono silenciado' : ''}${participant.speaking ? ', hablando' : ''}${participant.streaming ? ', compartiendo pantalla' : ''}${participant.locallyMuted ? ', silenciado solo para vos' : ''}`}
           key={participant.userId}
           style={styles.row}
           testID={`voice-participant-${participant.userId}`}
@@ -68,6 +78,26 @@ export function VoiceParticipantList({
                 <Text style={styles.liveText}>EN VIVO</Text>
               </View>
             ))}
+          {onToggleLocalMute && participant.userId !== selfId && (
+            <Pressable
+              accessibilityLabel={
+                participant.locallyMuted
+                  ? `Dejar de silenciar a ${participant.name}`
+                  : `Silenciar a ${participant.name} (solo para vos)`
+              }
+              accessibilityRole="button"
+              accessibilityState={{ selected: participant.locallyMuted }}
+              hitSlop={8}
+              onPress={() => onToggleLocalMute(participant.userId)}
+              style={styles.localMute}
+            >
+              {participant.locallyMuted ? (
+                <VolumeXIcon color={colors.danger} size={16} />
+              ) : (
+                <VolumeIcon color={colors.textMuted} size={16} />
+              )}
+            </Pressable>
+          )}
           {participant.muted && (
             <Text accessibilityLabel="Micrófono silenciado" style={styles.mutedIcon}>
               🔇
@@ -98,5 +128,6 @@ const styles = StyleSheet.create({
   name: { flex: 1, color: colors.text, fontSize: 14 },
   live: { borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: colors.danger },
   liveText: { color: colors.textStrong, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
+  localMute: { padding: 2 },
   mutedIcon: { fontSize: 14, color: colors.textMuted, borderRadius: radius.sm },
 });
