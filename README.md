@@ -126,8 +126,9 @@ El audio va directo entre la app y LiveKit Cloud.
 - **Silenciar a otro solo para mí**: botón de parlante en `VoiceBar` (llamada), en la lista EN VOZ y en la
   cuadrícula de cámaras. Baja a 0 el volumen de esa persona en este teléfono (`participant.setVolume`);
   no cambia lo que oyen los demás ni lo que ella transmite. Se olvida al salir.
-- Límite conocido: el aviso de llamada entrante funciona con la app abierta. Con la app cerrada haría
-  falta una notificación push desde discordia-notifications.
+- Con la app cerrada o en segundo plano, discordia-notifications manda un push «Llamada entrante» (solo si el
+  destinatario tiene los push activados). Al tocarlo se abre el chat directo; si la llamada ya venció (30 s),
+  el aviso no se muestra. El timbre y la vibración continuos son solo con la app abierta.
 
 6. Silenciado y aro verde salen de **datos en vivo de LiveKit** (`TrackMuted`, `ActiveSpeakersChanged`),
    no del snapshot de presencia.
