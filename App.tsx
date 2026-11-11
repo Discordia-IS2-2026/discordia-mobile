@@ -18,6 +18,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
+import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -80,7 +81,7 @@ function Screens() {
   const isAuthRoute =
     route.name === "login" ||
     route.name === "register" ||
-    (route.name === "forgot" && !route.back) ||
+    route.name === "forgot" ||
     route.name === "choose-username";
   useEffect(() => {
     if (user && isAuthRoute) go({ name: "home" });
@@ -124,9 +125,8 @@ function AuthenticatedContent() {
   usePushRegistration(user?.id ?? null);
   switch (route.name) {
     case "register":
-      return <LoginScreen />;
     case "forgot":
-      return <ForgotPasswordScreen back={route.back} />;
+      return <LoginScreen />;
     case "profile":
       return <ProfileScreen />;
     case "security":
@@ -264,6 +264,8 @@ function Content() {
               <VoiceBar />
               {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
               <ScreenShareStage />
+              {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
+              <IncomingCallBanner />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>

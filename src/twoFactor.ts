@@ -9,6 +9,10 @@ export const INVALID_MFA_CODE_MESSAGE =
 export const MFA_TOKEN_INVALID_MESSAGE =
   'La verificación ya no es válida. Iniciá sesión de nuevo.';
 
+/** Seguridad, cuentas solo de Google: el segundo factor lo da Google (igual que la web). */
+export const GOOGLE_ACCOUNT_TWO_FACTOR_MESSAGE =
+  'Tu cuenta usa Google para iniciar sesión. Para protegerla con verificación en dos pasos, activala en tu cuenta de Google.';
+
 /** Login: 503 o sin conexión al verificar el código. */
 export const MFA_UNAVAILABLE_MESSAGE =
   'No pudimos verificar el código. Revisá tu conexión e intentá de nuevo.';

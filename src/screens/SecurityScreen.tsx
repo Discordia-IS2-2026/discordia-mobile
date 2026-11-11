@@ -26,7 +26,12 @@ import { Button, securityStyles as styles } from '../components/securityUi';
 import type { Route } from '../navigation';
 import { useNav } from '../navigation';
 import { colors, radius, spacing } from '../theme';
-import { describeTwoFactorError, groupSecret, recoveryCodesText } from '../twoFactor';
+import {
+  GOOGLE_ACCOUNT_TWO_FACTOR_MESSAGE,
+  describeTwoFactorError,
+  groupSecret,
+  recoveryCodesText,
+} from '../twoFactor';
 import type { TwoFactorFailure } from '../twoFactor';
 
 type Flow = 'enable' | 'regenerate' | 'disable';
@@ -83,6 +88,8 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isEnabled, setIsEnabled] = useState(false);
+  // Cuentas solo de Google: el segundo factor lo da Google, no el 2FA de Discordia.
+  const [hasPassword, setHasPassword] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [flow, setFlow] = useState<Flow | null>(null);
@@ -106,6 +113,7 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
       const profile = await profileApi.getMe();
       if (current !== requestId.current) return;
       setIsEnabled(profile.two_factor_enabled === true);
+      setHasPassword(profile.has_password !== false);
       setLoadState('ready');
     } catch (caught) {
       if (current !== requestId.current) return;
@@ -292,14 +300,6 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
       <Text accessibilityRole="alert" style={styles.errorText}>
         {error.message}
       </Text>
-      {error.problemType === 'password-required' && (
-        <Pressable
-          accessibilityRole="link"
-          onPress={() => go({ name: 'forgot', back: { name: 'security', back } })}
-        >
-          <Text style={styles.retry}>Olvidé mi contraseña</Text>
-        </Pressable>
-      )}
       {error.canRetry && (
         <Pressable
           accessibilityRole="button"
@@ -359,10 +359,12 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
                 <Button label="Generar códigos nuevos" onPress={() => openFlow('regenerate')} />
                 <Button label="Desactivar" onPress={confirmDisable} variant="danger" />
               </View>
-            ) : (
+            ) : hasPassword ? (
               <View style={styles.actions}>
                 <Button label="Activar" onPress={() => openFlow('enable')} variant="primary" />
               </View>
+            ) : (
+              <Text style={styles.paragraph}>{GOOGLE_ACCOUNT_TWO_FACTOR_MESSAGE}</Text>
             ))}
         </View>
 

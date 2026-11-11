@@ -17,7 +17,6 @@ import { AccessibilityInfo, Alert, Linking, Share, Text, pressHardwareBack } fro
 import { RecoveryCodeNotice } from '../src/components/RecoveryCodeNotice';
 import { NavigationProvider, useNav } from '../src/navigation';
 import type { Route } from '../src/navigation';
-import { ForgotPasswordScreen } from '../src/screens/ForgotPasswordScreen';
 import { LoginScreen } from '../src/screens/LoginScreen';
 import { SecurityScreen } from '../src/screens/SecurityScreen';
 
@@ -73,7 +72,11 @@ function twoFactorSession(recoveryCodeUsed: boolean, remaining: number | null = 
 }
 
 /** Backend falso: una cola de respuestas por path; /users/me responde según `enabled`. */
-function fakeBackend(enabled: boolean, replies: Record<string, Reply[]> = {}) {
+function fakeBackend(
+  enabled: boolean,
+  replies: Record<string, Reply[]> = {},
+  { hasPassword }: { hasPassword?: boolean } = {},
+) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
     const path = new URL(url).pathname;
     const queue = replies[path];
@@ -83,7 +86,14 @@ function fakeBackend(enabled: boolean, replies: Record<string, Reply[]> = {}) {
       return next;
     }
     if (path === '/users/me') {
-      return json({ ...session.user, bio: null, avatar_url: null, two_factor_enabled: enabled });
+      // Sin `hasPassword`, como un backend anterior a has_password: sin el campo.
+      return json({
+        ...session.user,
+        bio: null,
+        avatar_url: null,
+        two_factor_enabled: enabled,
+        ...(hasPassword === undefined ? {} : { has_password: hasPassword }),
+      });
     }
     throw new Error(`fetch inesperado: ${path}`);
   });
@@ -104,7 +114,6 @@ function Screens() {
   const { route } = useNav();
   if (!user) return <LoginScreen />;
   if (route.name === 'security') return <SecurityScreen back={route.back} />;
-  if (route.name === 'forgot') return <ForgotPasswordScreen back={route.back} />;
   if (route.name === 'profile') return <Text>Perfil</Text>;
   return (
     <>
@@ -135,9 +144,13 @@ function renderApp(route?: Route) {
   );
 }
 
-async function renderSecurity(enabled: boolean, replies: Record<string, Reply[]> = {}) {
+async function renderSecurity(
+  enabled: boolean,
+  replies: Record<string, Reply[]> = {},
+  options: { hasPassword?: boolean } = {},
+) {
   storeSession(session);
-  const backend = fakeBackend(enabled, replies);
+  const backend = fakeBackend(enabled, replies, options);
   renderApp({ name: 'security' });
   await screen.findByText(enabled ? 'Activada' : 'Desactivada');
   return backend;
@@ -685,59 +698,44 @@ describe('Seguridad: contraseña incorrecta', () => {
   });
 });
 
-describe('Seguridad: cuenta sin contraseña', () => {
-  const detail = "Para activar la verificación en dos pasos, primero definí una contraseña con 'Olvidé mi contraseña'.";
+describe('Seguridad: cuenta solo de Google', () => {
+  const googleMessage =
+    'Tu cuenta usa Google para iniciar sesión. Para protegerla con verificación en dos pasos, activala en tu cuenta de Google.';
 
-  async function reachPasswordRequired(enabled: boolean, open: string, submit: string, path: string) {
-    vi.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
-      buttons?.find((option) => option.style === 'destructive')?.onPress?.();
-    });
-    await renderSecurity(enabled, { [path]: [problem('password-required', 409, detail)] });
+  it('sin contraseña: en lugar de "Activar" explica que lo activa en Google', async () => {
+    await renderSecurity(false, {}, { hasPassword: false });
 
-    await user.click(button(open));
-    await user.type(screen.getByLabelText('Contraseña'), PASSWORD);
-    await user.click(button(submit));
-    await screen.findByRole('alert');
-  }
+    expect(screen.getByText(googleMessage)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Activar' })).not.toBeInTheDocument();
+  });
+
+  it('con contraseña (has_password true) se ofrece "Activar" como siempre', async () => {
+    await renderSecurity(false, {}, { hasPassword: true });
+
+    expect(button('Activar')).toBeInTheDocument();
+    expect(screen.queryByText(googleMessage)).not.toBeInTheDocument();
+  });
 
   it.each([
     ['activar', false, 'Activar', 'Continuar', '/auth/2fa/setup'],
     ['regenerar', true, 'Generar códigos nuevos', 'Generar códigos nuevos', '/auth/2fa/recovery-codes'],
     ['desactivar', true, 'Desactivar', 'Desactivar', '/auth/2fa/disable'],
-  ])('al %s: muestra el detail del backend y ofrece definirla', async (_, enabled, open, submit, path) => {
-    await reachPasswordRequired(enabled, open, submit, path);
-
-    expect(alert()).toHaveTextContent(detail);
-    expect(button('Olvidé mi contraseña')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
-    expect(getStoredSession()).toEqual(session);
-  });
-
-  it('"Olvidé mi contraseña" abre la recuperación con la sesión y atrás vuelve a Seguridad', async () => {
-    await reachPasswordRequired(false, 'Activar', 'Continuar', '/auth/2fa/setup');
-
-    await user.click(button('Olvidé mi contraseña'));
-
-    expect(await screen.findByText('Recuperar contraseña')).toBeInTheDocument();
-    expect(screen.getByText('Volver a Seguridad')).toBeInTheDocument();
-    expect(getStoredSession()).toEqual(session);
-
-    await act(async () => {
-      pressHardwareBack();
+  ])('si igual llega un 409 federated-account al %s, muestra su detail', async (_, enabled, open, submit, path) => {
+    const detail = 'Tu cuenta usa Google para iniciar sesión. Detalle del backend.';
+    vi.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      // Desactivar pide confirmar antes de la contraseña.
+      buttons?.find((option) => option.style === 'destructive')?.onPress?.();
     });
+    await renderSecurity(enabled, { [path]: [problem('federated-account', 409, detail)] });
 
-    expect(await screen.findByText('Desactivada')).toBeInTheDocument();
-  });
-
-  it('otro 409 no ofrece el link', async () => {
-    await renderSecurity(false, { '/auth/2fa/setup': [problem('mfa-already-enabled', 409)] });
-
-    await user.click(button('Activar'));
+    await user.click(button(open));
     await user.type(screen.getByLabelText('Contraseña'), PASSWORD);
-    await user.click(button('Continuar'));
+    await user.click(button(submit));
 
-    await screen.findByRole('alert');
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Olvidé mi contraseña' })).not.toBeInTheDocument();
+    expect(getStoredSession()).toEqual(session);
   });
 });
 
