@@ -114,6 +114,22 @@ El audio va directo entre la app y LiveKit Cloud.
 5. Quién está conectado: socket `/voice-socket` del gateway (snapshot + deltas), igual que la web
    (`useVoicePresence` de `@discordia/core`). Se ve en el panel **EN VOZ** y como contador
    (`🔊 General · 2`) en la lista de canales.
+
+### Llamadas privadas (1 a 1) y silenciar localmente
+- **Iniciar**: botón de teléfono en el encabezado del chat directo → `POST /voice/calls`
+  (`callsApi` de `@discordia/core`). Quien llama se conecta al audio de entrada y ve «Llamando…».
+- **Recibir**: el mismo socket `/voice-socket` entrega `call:incoming` (`useCallSignals`). Aparece el
+  aviso `IncomingCallBanner` sobre cualquier pantalla y el teléfono vibra. **Atender** conecta el audio;
+  **Rechazar** o no contestar (30 s) termina la llamada y a quien llamó le llega el motivo.
+- **Cortar**: el botón rojo de `VoiceBar` termina la llamada para los dos. Si a alguien se le cae la
+  conexión, el webhook de LiveKit la termina.
+- **Silenciar a otro solo para mí**: botón de parlante en `VoiceBar` (llamada), en la lista EN VOZ y en la
+  cuadrícula de cámaras. Baja a 0 el volumen de esa persona en este teléfono (`participant.setVolume`);
+  no cambia lo que oyen los demás ni lo que ella transmite. Se olvida al salir.
+- Con la app cerrada o en segundo plano, discordia-notifications manda un push «Llamada entrante» (solo si el
+  destinatario tiene los push activados). Al tocarlo se abre el chat directo; si la llamada ya venció (30 s),
+  el aviso no se muestra. El timbre y la vibración continuos son solo con la app abierta.
+
 6. Silenciado y aro verde salen de **datos en vivo de LiveKit** (`TrackMuted`, `ActiveSpeakersChanged`),
    no del snapshot de presencia.
 
@@ -251,7 +267,8 @@ y los endpoints autenticados `/direct-messages/blocks/:userId`, cuyo GET devuelv
 `{ blocked, canSend }`. Hace falta Messaging actualizado. Los menús ocultan acciones
 de bloqueo si no pueden consultar su estado y reintentan al reabrirse. Los fallos
 de conexión o persistencia conservan sus errores y reintentos habituales.
-Las llamadas privadas y su validación de bloqueo siguen pendientes.
+Las llamadas de voz privadas (1 a 1) salen del encabezado de la conversación y validan
+el bloqueo en voz (ver «Llamadas privadas» más abajo). Las videollamadas siguen pendientes.
 
 Se reutilizan los endpoints autenticados del Gateway y el namespace Socket.IO
 `/direct` de Messaging. Messaging publica los eventos por RabbitMQ y su fanout

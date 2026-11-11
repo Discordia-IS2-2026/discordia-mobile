@@ -13,6 +13,8 @@ export interface ParticipantView {
   speaking: boolean;
   /** Esta compartiendo pantalla ("EN VIVO"). */
   streaming: boolean;
+  /** Lo silencie localmente: yo no lo oigo (los demas si). */
+  locallyMuted: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export function toParticipantViews(
   liveMuted?: Readonly<Record<string, boolean>>,
   speaking?: Readonly<Record<string, boolean>>,
   liveStreaming?: Readonly<Record<string, boolean>>,
+  locallyMuted?: Readonly<Record<string, boolean>>,
 ): ParticipantView[] {
   return participants.map((participant) => {
     const muted = liveMuted?.[participant.userId] === true;
@@ -45,6 +48,7 @@ export function toParticipantViews(
       streaming: liveStreaming
         ? liveStreaming[participant.userId] === true
         : participant.streaming === true,
+      locallyMuted: locallyMuted?.[participant.userId] === true,
     };
   });
 }

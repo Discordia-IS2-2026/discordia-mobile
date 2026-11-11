@@ -30,4 +30,5 @@ export const Smile = Icon;
 export const Users = Icon;
 export const Video = Icon;
 export const Volume2 = Icon;
+export const VolumeX = Icon;
 export const X = Icon;

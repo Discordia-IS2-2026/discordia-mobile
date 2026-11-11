@@ -126,6 +126,13 @@ describe('pushDestination (deep link)', () => {
     });
   });
 
+  it('an incoming call opens its direct conversation (the call itself is recovered by voice)', () => {
+    expect(
+      pushDestination({ type: 'call', callId: CHANNEL, conversationId: CONVERSATION, expiresAt: '2026-11-06T12:00:30.000Z' }),
+    ).toEqual({ name: 'direct-message', conversationId: CONVERSATION });
+    expect(pushDestination({ type: 'call', callId: CHANNEL })).toBeNull();
+  });
+
   it('ignores invalid data', () => {
     for (const data of [
       null,

@@ -8,6 +8,34 @@ export interface VoiceChannelRef {
   id: string;
   name: string;
   serverId: string | null;
+  /** Llamada privada: id de la llamada. Si esta, `id` es el de la llamada y `name` el del otro. */
+  callId?: string;
+}
+
+/** El otro usuario de una llamada privada. */
+export interface CallPeer {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+/** Llamada privada en la que estoy (sonando o en curso). */
+export interface ActiveCall {
+  id: string;
+  conversationId: string;
+  peer: CallPeer;
+  /** caller: yo llame | callee: me llamaron y atendi. */
+  role: 'caller' | 'callee';
+  /** ringing: esperando que atienda | active: ya atendio. */
+  phase: 'ringing' | 'active';
+}
+
+/** Llamada que me esta sonando y todavia no atendi ni rechace. */
+export interface IncomingCall {
+  id: string;
+  conversationId: string;
+  caller: CallPeer;
+  expiresAt: string;
 }
 
 /** Una pantalla compartida en el canal activo (la mia incluida). */
@@ -88,6 +116,27 @@ export interface VoiceContextValue {
   /** Prende o apaga mi camara (CA1/CA2). No toca el microfono. */
   toggleCamera: () => Promise<void>;
   dismissError: () => void;
+
+  // ---- Llamadas privadas (1 a 1) ----
+  /** La llamada privada en la que estoy, o null. */
+  activeCall: ActiveCall | null;
+  /** Llamada entrante sin responder, o null. */
+  incomingCall: IncomingCall | null;
+  /** Aviso del final de una llamada ("rechazo la llamada", "no respondio"...). No es un error. */
+  callNotice: string | null;
+  /** Inicia una llamada al otro usuario de una conversacion directa. */
+  startCall: (conversationId: string, peer: CallPeer) => Promise<void>;
+  /** Atiende la llamada entrante: se conecta al audio. */
+  acceptCall: () => Promise<void>;
+  /** Rechaza la llamada entrante. */
+  rejectCall: () => Promise<void>;
+  dismissCallNotice: () => void;
+
+  // ---- Silenciar a otro participante SOLO para mi ----
+  /** userId -> lo silencie localmente (no lo oigo; los demas lo siguen oyendo igual). */
+  locallyMuted: Record<string, boolean>;
+  /** Silencia o reactiva localmente a otro participante. No toca lo que oyen ni reciben los demas. */
+  toggleLocalMute: (identity: string) => void;
 }
 
 export const VoiceContext = createContext<VoiceContextValue | null>(null);

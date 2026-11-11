@@ -25,6 +25,7 @@ import {
   Video,
   VideoOff,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react-native';
 
@@ -148,4 +149,8 @@ export function MonitorOffIcon({ size = 20, color = defaults.color, strokeWidth 
 
 export function PhoneOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <PhoneOff color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function VolumeXIcon({ size = 16, color = colors.textTertiary, strokeWidth = 1.2 }: IconProps) {
+  return <VolumeX color={color} size={size} strokeWidth={strokeWidth} />;
 }

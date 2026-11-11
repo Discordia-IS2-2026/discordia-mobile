@@ -28,13 +28,15 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
 import { ServerRail } from "../components/ServerRail";
-import { ArrowLeftIcon, EllipsisVerticalIcon, SendIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, SendIcon } from "../components/icons";
 import { useDirectRecipient } from "../useDirectRecipient";
+import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
+const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
 type ChatRow =
   | { kind: "message"; message: Message }
   | { kind: "pending"; pending: PendingMessage };
@@ -214,6 +216,28 @@ function DirectChat({
   ]);
   const peer = profiles[recipientId];
   const name = peer?.name ?? "Usuario";
+  // Llamada de voz privada (1 a 1): el boton va en el encabezado de la conversacion.
+  const voice = useVoice();
+  // Sin conversacion todavia (chat nuevo, se crea al mandar el primer mensaje) el boton se ve
+  // apagado pero responde: avisa que hay que escribir primero, en vez de no hacer nada.
+  const noConversation = !conversationId;
+  const callDisabled =
+    block.blocked === true ||
+    block.canSend === false ||
+    voice.activeCall !== null ||
+    voice.status === "connecting";
+  const startCall = () => {
+    if (!conversationId) {
+      Alert.alert("Llamar", NO_CONVERSATION_HINT);
+      return;
+    }
+    if (callDisabled) return;
+    void voice.startCall(conversationId, {
+      id: recipientId,
+      name,
+      avatarUrl: peer?.avatar_url ?? null,
+    });
+  };
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -359,6 +383,22 @@ function DirectChat({
             {realtime.isConnected ? "En línea" : "Reconectando…"}
           </Text>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            conversationId && voice.activeCall?.conversationId === conversationId
+              ? "Llamada en curso"
+              : "Llamar"
+          }
+          accessibilityHint={noConversation ? NO_CONVERSATION_HINT : undefined}
+          accessibilityState={{ disabled: callDisabled }}
+          disabled={callDisabled}
+          hitSlop={8}
+          onPress={startCall}
+          style={callDisabled || noConversation ? styles.callDisabled : undefined}
+        >
+          <PhoneIcon size={18} />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Acciones de conversación"
@@ -820,6 +860,7 @@ const styles = StyleSheet.create({
   },
   backText: { color: colors.text, fontSize: 24, lineHeight: 26, marginTop: -2 },
   headerIdentity: { flex: 1 },
+  callDisabled: { opacity: 0.4 },
   title: { color: colors.textStrong, fontSize: 15, lineHeight: 20, fontWeight: "600" },
   muted: { color: colors.textMuted, fontSize: 11, lineHeight: 14 },
   connection: { color: colors.green, fontSize: 11 },

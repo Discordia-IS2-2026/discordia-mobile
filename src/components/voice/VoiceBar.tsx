@@ -3,7 +3,17 @@ import type { ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MicIcon, MicOffIcon, MonitorOffIcon, MonitorUpIcon, PhoneOffIcon, VideoIcon, VideoOffIcon } from '../icons';
+import {
+  MicIcon,
+  MicOffIcon,
+  MonitorOffIcon,
+  MonitorUpIcon,
+  PhoneOffIcon,
+  VideoIcon,
+  VideoOffIcon,
+  VolumeIcon,
+  VolumeXIcon,
+} from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
 
@@ -27,6 +37,11 @@ export function VoiceBar() {
     canShareScreen,
     isSharingScreen,
     screenError,
+    activeCall,
+    callNotice,
+    locallyMuted,
+    toggleLocalMute,
+    dismissCallNotice,
     toggleMute,
     toggleCamera,
     toggleScreenShare,
@@ -46,7 +61,24 @@ export function VoiceBar() {
     };
   }, []);
 
-  if ((status === 'idle' && !error) || keyboardOpen) return null;
+  if ((status === 'idle' && !error && !callNotice) || keyboardOpen) return null;
+
+  // Llamada privada: "Llamando…" mientras suena, "Llamada en curso" cuando atendieron.
+  const heading = activeCall
+    ? activeCall.phase === 'ringing'
+      ? 'Llamando…'
+      : connected
+        ? 'Llamada en curso'
+        : 'Conectando…'
+    : connected
+      ? 'Voz conectada'
+      : 'Conectando…';
+  const leaveLabel = activeCall
+    ? activeCall.phase === 'ringing' && activeCall.role === 'caller'
+      ? 'Cancelar llamada'
+      : 'Colgar'
+    : 'Salir del canal de voz';
+  const peerMuted = activeCall ? locallyMuted[activeCall.peer.id] === true : false;
 
   return (
     <View accessibilityLabel="Canal de voz" style={[styles.bar, { paddingBottom: spacing.md + insets.bottom }]}>
@@ -59,6 +91,15 @@ export function VoiceBar() {
         </View>
       )}
 
+      {callNotice && (
+        <View accessibilityRole="alert" style={styles.noticeBox}>
+          <Text style={styles.noticeText}>{callNotice}</Text>
+          <Pressable accessibilityLabel="Cerrar aviso de llamada" onPress={dismissCallNotice} hitSlop={8}>
+            <Text style={styles.errorClose}>×</Text>
+          </Pressable>
+        </View>
+      )}
+
       {status !== 'idle' && activeChannel && (
         <>
           <View style={styles.row}>
@@ -66,7 +107,7 @@ export function VoiceBar() {
               <View style={[styles.dot, connected && styles.dotOnline]} />
               <View style={styles.statusText}>
                 <Text numberOfLines={1} style={styles.statusTitle}>
-                  {connected ? 'Voz conectada' : 'Conectando…'}
+                  {heading}
                 </Text>
                 <Text numberOfLines={1} style={styles.channel}>
                   {activeChannel.name}
@@ -104,12 +145,24 @@ export function VoiceBar() {
                   selected={isSharingScreen}
                 />
               )}
+              {/* Llamada privada: silenciar a la otra persona SOLO para mi (el otro no se entera). */}
+              {activeCall && activeCall.phase === 'active' && (
+                <ControlButton
+                  active={false}
+                  danger={peerMuted}
+                  disabled={!connected}
+                  icon={peerMuted ? <VolumeXIcon color={colors.textStrong} size={20} /> : <VolumeIcon color={colors.textSecondary} size={20} />}
+                  label={peerMuted ? `Dejar de silenciar a ${activeCall.peer.name}` : `Silenciar a ${activeCall.peer.name} (solo para vos)`}
+                  onPress={() => toggleLocalMute(activeCall.peer.id)}
+                  selected={peerMuted}
+                />
+              )}
               <ControlButton
                 active={false}
                 danger
                 disabled={false}
                 icon={<PhoneOffIcon color={colors.textStrong} />}
-                label="Salir del canal de voz"
+                label={leaveLabel}
                 onPress={() => void leave()}
                 selected={false}
               />
@@ -187,6 +240,15 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.danger,
   },
+  noticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panel,
+  },
+  noticeText: { flex: 1, color: colors.textSecondary, fontSize: 13 },
   errorText: { flex: 1, color: colors.text, fontSize: 13 },
   errorClose: { color: colors.text, fontSize: 20, lineHeight: 20 },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

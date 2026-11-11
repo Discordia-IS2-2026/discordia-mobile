@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceContextValue } from '../../src/voice/VoiceContext';
 
+const vibration = vi.hoisted(() => ({ vibrate: vi.fn(), cancel: vi.fn() }));
 vi.mock('react-native', async () => ({
   ...(await import('../nativeTestHost')),
+  Vibration: vibration,
   // El arrastre real necesita un dispositivo: aca solo hace falta que exista.
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Keyboard: { addListener: () => ({ remove: () => undefined }) },
@@ -27,6 +29,7 @@ const { VoiceBar } = await import('../../src/components/voice/VoiceBar');
 const { VoiceParticipantList } = await import('../../src/components/voice/VoiceParticipantList');
 const { ScreenShareStage, clampPosition } = await import('../../src/components/voice/ScreenShareStage');
 const { CameraGrid } = await import('../../src/components/voice/CameraGrid');
+const { IncomingCallBanner } = await import('../../src/components/voice/IncomingCallBanner');
 
 const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   status: 'idle',
@@ -55,6 +58,15 @@ const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   closeScreenShare: vi.fn(),
   watchScreenShare: vi.fn(),
   dismissError: vi.fn(),
+  activeCall: null,
+  incomingCall: null,
+  callNotice: null,
+  startCall: vi.fn().mockResolvedValue(undefined),
+  acceptCall: vi.fn().mockResolvedValue(undefined),
+  rejectCall: vi.fn().mockResolvedValue(undefined),
+  dismissCallNotice: vi.fn(),
+  locallyMuted: {},
+  toggleLocalMute: vi.fn(),
   ...over,
 });
 const connected = (over: Partial<VoiceContextValue> = {}) =>
@@ -263,5 +275,139 @@ describe('clampPosition (arrastre de la tarjeta)', () => {
   it('nunca la deja fuera de la pantalla ni debajo de la barra de estado', () => {
     expect(clampPosition({ x: -100, y: 0 }, card, area)).toEqual({ x: 8, y: 48 });
     expect(clampPosition({ x: 999, y: 999 }, card, area)).toEqual({ x: 82, y: 592 });
+  });
+});
+
+describe('IncomingCallBanner (CA1)', () => {
+  const incoming = {
+    id: 'call-9',
+    conversationId: 'conv-9',
+    caller: { id: 'beto', name: 'Beto', avatarUrl: null },
+    expiresAt: '2026-11-06T12:00:30Z',
+  };
+
+  beforeEach(() => {
+    vibration.vibrate.mockClear();
+    vibration.cancel.mockClear();
+  });
+
+  it('muestra quién llama y vibra mientras suena', () => {
+    voice.value = base({ incomingCall: incoming });
+    render(<IncomingCallBanner />);
+    expect(screen.getByLabelText('Llamada entrante de Beto')).toBeInTheDocument();
+    expect(vibration.vibrate).toHaveBeenCalledWith([0, 600, 1200], true);
+  });
+
+  it('Atender y Rechazar llaman a las acciones del contexto', async () => {
+    voice.value = base({ incomingCall: incoming });
+    render(<IncomingCallBanner />);
+    await userEvent.click(screen.getByLabelText('Atender la llamada de Beto'));
+    expect(voice.value.acceptCall).toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText('Rechazar la llamada de Beto'));
+    expect(voice.value.rejectCall).toHaveBeenCalled();
+  });
+
+  it('sin llamada entrante no muestra nada ni vibra', () => {
+    voice.value = base({ incomingCall: null });
+    const { container } = render(<IncomingCallBanner />);
+    expect(container).toBeEmptyDOMElement();
+    expect(vibration.vibrate).not.toHaveBeenCalled();
+  });
+
+  it('deja de vibrar al cerrarse el aviso', () => {
+    voice.value = base({ incomingCall: incoming });
+    const { unmount } = render(<IncomingCallBanner />);
+    unmount();
+    expect(vibration.cancel).toHaveBeenCalled();
+  });
+});
+
+describe('VoiceBar en una llamada privada', () => {
+  const inCall = (phase: 'ringing' | 'active', role: 'caller' | 'callee' = 'caller', over: Partial<VoiceContextValue> = {}) =>
+    connected({
+      activeChannel: { id: 'call-1', name: 'Beto', serverId: null, callId: 'call-1' },
+      activeCall: { id: 'call-1', conversationId: 'conv-1', peer: { id: 'beto', name: 'Beto', avatarUrl: null }, role, phase },
+      ...over,
+    });
+
+  it('mientras suena dice "Llamando…" y el botón cancela', async () => {
+    voice.value = inCall('ringing');
+    render(<VoiceBar />);
+    expect(screen.getByText('Llamando…')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Silenciar a Beto/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('Cancelar llamada'));
+    expect(voice.value.leave).toHaveBeenCalled();
+  });
+
+  it('cuando atienden dice "Llamada en curso" y el botón cuelga (CA4)', async () => {
+    voice.value = inCall('active');
+    render(<VoiceBar />);
+    expect(screen.getByText('Llamada en curso')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Colgar'));
+    expect(voice.value.leave).toHaveBeenCalled();
+  });
+
+  it('ofrece silenciar a la otra persona solo para mí y revertirlo', async () => {
+    voice.value = inCall('active');
+    const { unmount } = render(<VoiceBar />);
+    await userEvent.click(screen.getByLabelText('Silenciar a Beto (solo para vos)'));
+    expect(voice.value.toggleLocalMute).toHaveBeenCalledWith('beto');
+    unmount();
+
+    voice.value = inCall('active', 'caller', { locallyMuted: { beto: true } });
+    render(<VoiceBar />);
+    expect(screen.getByLabelText('Dejar de silenciar a Beto')).toBeInTheDocument();
+  });
+
+  it('muestra el aviso de fin de llamada aunque ya no haya conexión, y se puede cerrar', async () => {
+    voice.value = base({ callNotice: 'Beto rechazó la llamada.' });
+    render(<VoiceBar />);
+    expect(screen.getByText('Beto rechazó la llamada.')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Cerrar aviso de llamada'));
+    expect(voice.value.dismissCallNotice).toHaveBeenCalled();
+  });
+});
+
+describe('Silenciar localmente: lista de participantes', () => {
+  const people = [
+    { userId: 'me', name: 'Yo', avatarUrl: null, muted: false, joinedAt: '' },
+    { userId: 'beto', name: 'Beto', avatarUrl: null, muted: false, joinedAt: '' },
+  ];
+
+  it('ofrece silenciar a los demás (no a uno mismo) y lo ejecuta', async () => {
+    const toggle = vi.fn();
+    render(<VoiceParticipantList locallyMuted={{}} onToggleLocalMute={toggle} participants={people} selfId="me" />);
+    expect(screen.queryByLabelText(/Silenciar a Yo/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('Silenciar a Beto (solo para vos)'));
+    expect(toggle).toHaveBeenCalledWith('beto');
+  });
+
+  it('un silenciado se ve marcado y el botón lo reactiva (CA2)', async () => {
+    const toggle = vi.fn();
+    render(<VoiceParticipantList locallyMuted={{ beto: true }} onToggleLocalMute={toggle} participants={people} selfId="me" />);
+    expect(screen.getByLabelText(/Beto.*silenciado solo para vos/)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Dejar de silenciar a Beto'));
+    expect(toggle).toHaveBeenCalledWith('beto');
+  });
+
+  it('en canales donde no estoy conectado no se ofrece', () => {
+    render(<VoiceParticipantList participants={people} />);
+    expect(screen.queryByLabelText(/Silenciar a/)).toBeNull();
+  });
+});
+
+describe('Silenciar localmente: tarjeta de la cuadrícula', () => {
+  it('hay botón en las tarjetas de otros y no en la mía', async () => {
+    voice.value = connected({
+      cameraShares: [camera('beto')],
+      callParticipants: [
+        { identity: 'me', name: 'Yo', avatarUrl: null, isLocal: true, camera: null },
+        { identity: 'beto', name: 'Beto', avatarUrl: null, isLocal: false, camera: camera('beto') },
+      ],
+    });
+    render(<CameraGrid />);
+    expect(screen.queryByLabelText(/Silenciar a Yo/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('Silenciar a Beto (solo para vos)'));
+    expect(voice.value.toggleLocalMute).toHaveBeenCalledWith('beto');
   });
 });

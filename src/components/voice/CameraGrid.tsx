@@ -3,6 +3,7 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensio
 import { VideoTrack } from '@livekit/react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { VolumeIcon, VolumeXIcon } from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
 import type { CallParticipant } from '../../voice/VoiceContext';
@@ -15,7 +16,7 @@ import type { CallParticipant } from '../../voice/VoiceContext';
  * todas (CA2).
  */
 export function CameraGrid() {
-  const { cameraShares, callParticipants, liveMuted, speaking } = useVoice();
+  const { cameraShares, callParticipants, liveMuted, speaking, locallyMuted, toggleLocalMute } = useVoice();
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [collapsed, setCollapsed] = useState(false);
@@ -49,6 +50,8 @@ export function CameraGrid() {
                 <ParticipantTile
                   isMuted={muted}
                   isSpeaking={!muted && speaking[participant.identity] === true}
+                  isLocallyMuted={locallyMuted[participant.identity] === true}
+                  onToggleLocalMute={() => toggleLocalMute(participant.identity)}
                   participant={participant}
                 />
               </View>
@@ -64,14 +67,17 @@ interface ParticipantTileProps {
   participant: CallParticipant;
   isMuted: boolean;
   isSpeaking: boolean;
+  /** Lo silencie localmente: yo no lo oigo. */
+  isLocallyMuted: boolean;
+  onToggleLocalMute: () => void;
 }
 
-function ParticipantTile({ participant, isMuted, isSpeaking }: ParticipantTileProps) {
+function ParticipantTile({ participant, isMuted, isSpeaking, isLocallyMuted, onToggleLocalMute }: ParticipantTileProps) {
   const label = participant.isLocal ? 'Tú' : participant.name;
   const initial = participant.name.trim().charAt(0).toUpperCase() || '?';
   return (
     <View
-      accessibilityLabel={`${label}${isMuted ? ', micrófono silenciado' : ''}${isSpeaking ? ', hablando' : ''}`}
+      accessibilityLabel={`${label}${isMuted ? ', micrófono silenciado' : ''}${isSpeaking ? ', hablando' : ''}${isLocallyMuted ? ', silenciado solo para vos' : ''}`}
       style={[styles.tile, isSpeaking && styles.tileSpeaking]}
     >
       {participant.camera ? (
@@ -92,6 +98,18 @@ function ParticipantTile({ participant, isMuted, isSpeaking }: ParticipantTilePr
           )}
         </View>
       )}
+      {!participant.isLocal && (
+        <Pressable
+          accessibilityLabel={isLocallyMuted ? `Dejar de silenciar a ${participant.name}` : `Silenciar a ${participant.name} (solo para vos)`}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isLocallyMuted }}
+          hitSlop={8}
+          onPress={onToggleLocalMute}
+          style={[styles.localMute, isLocallyMuted && styles.localMuteOn]}
+        >
+          {isLocallyMuted ? <VolumeXIcon color={colors.textStrong} size={16} /> : <VolumeIcon color={colors.textStrong} size={16} />}
+        </Pressable>
+      )}
       <View style={styles.caption}>
         {isMuted && <Text style={styles.mutedIcon}>🔇</Text>}
         <Text numberOfLines={1} style={styles.name}>
@@ -103,6 +121,15 @@ function ParticipantTile({ participant, isMuted, isSpeaking }: ParticipantTilePr
 }
 
 const styles = StyleSheet.create({
+  localMute: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    padding: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  localMuteOn: { backgroundColor: colors.danger },
   overlay: {
     position: 'absolute',
     left: 0,
