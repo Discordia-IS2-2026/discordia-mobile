@@ -72,7 +72,11 @@ function twoFactorSession(recoveryCodeUsed: boolean, remaining: number | null = 
 }
 
 /** Backend falso: una cola de respuestas por path; /users/me responde según `enabled`. */
-function fakeBackend(enabled: boolean, replies: Record<string, Reply[]> = {}) {
+function fakeBackend(
+  enabled: boolean,
+  replies: Record<string, Reply[]> = {},
+  { hasPassword }: { hasPassword?: boolean } = {},
+) {
   const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
     const path = new URL(url).pathname;
     const queue = replies[path];
@@ -82,7 +86,14 @@ function fakeBackend(enabled: boolean, replies: Record<string, Reply[]> = {}) {
       return next;
     }
     if (path === '/users/me') {
-      return json({ ...session.user, bio: null, avatar_url: null, two_factor_enabled: enabled });
+      // Sin `hasPassword`, como un backend anterior a has_password: sin el campo.
+      return json({
+        ...session.user,
+        bio: null,
+        avatar_url: null,
+        two_factor_enabled: enabled,
+        ...(hasPassword === undefined ? {} : { has_password: hasPassword }),
+      });
     }
     throw new Error(`fetch inesperado: ${path}`);
   });
@@ -133,9 +144,13 @@ function renderApp(route?: Route) {
   );
 }
 
-async function renderSecurity(enabled: boolean, replies: Record<string, Reply[]> = {}) {
+async function renderSecurity(
+  enabled: boolean,
+  replies: Record<string, Reply[]> = {},
+  options: { hasPassword?: boolean } = {},
+) {
   storeSession(session);
-  const backend = fakeBackend(enabled, replies);
+  const backend = fakeBackend(enabled, replies, options);
   renderApp({ name: 'security' });
   await screen.findByText(enabled ? 'Activada' : 'Desactivada');
   return backend;
@@ -304,7 +319,7 @@ describe('login', () => {
 
     expect(await screen.findByText('Volver a entrar')).toBeInTheDocument();
     expect(alert()).toHaveTextContent(
-      'La verificación ya no es válida. Ingresá tu email y contraseña de nuevo.',
+      'La verificación ya no es válida. Iniciá sesión de nuevo.',
     );
     expect(screen.getByLabelText('Correo electrónico')).toHaveValue('ana@example.com');
     expect(screen.getByLabelText('Contraseña')).toHaveValue('');
@@ -679,6 +694,47 @@ describe('Seguridad: contraseña incorrecta', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Contraseña incorrecta.');
     expect(screen.getByLabelText('Contraseña')).toBeInTheDocument();
+    expect(getStoredSession()).toEqual(session);
+  });
+});
+
+describe('Seguridad: cuenta solo de Google', () => {
+  const googleMessage =
+    'Tu cuenta usa Google para iniciar sesión. Para protegerla con verificación en dos pasos, activala en tu cuenta de Google.';
+
+  it('sin contraseña: en lugar de "Activar" explica que lo activa en Google', async () => {
+    await renderSecurity(false, {}, { hasPassword: false });
+
+    expect(screen.getByText(googleMessage)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Activar' })).not.toBeInTheDocument();
+  });
+
+  it('con contraseña (has_password true) se ofrece "Activar" como siempre', async () => {
+    await renderSecurity(false, {}, { hasPassword: true });
+
+    expect(button('Activar')).toBeInTheDocument();
+    expect(screen.queryByText(googleMessage)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['activar', false, 'Activar', 'Continuar', '/auth/2fa/setup'],
+    ['regenerar', true, 'Generar códigos nuevos', 'Generar códigos nuevos', '/auth/2fa/recovery-codes'],
+    ['desactivar', true, 'Desactivar', 'Desactivar', '/auth/2fa/disable'],
+  ])('si igual llega un 409 federated-account al %s, muestra su detail', async (_, enabled, open, submit, path) => {
+    const detail = 'Tu cuenta usa Google para iniciar sesión. Detalle del backend.';
+    vi.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      // Desactivar pide confirmar antes de la contraseña.
+      buttons?.find((option) => option.style === 'destructive')?.onPress?.();
+    });
+    await renderSecurity(enabled, { [path]: [problem('federated-account', 409, detail)] });
+
+    await user.click(button(open));
+    await user.type(screen.getByLabelText('Contraseña'), PASSWORD);
+    await user.click(button(submit));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Olvidé mi contraseña' })).not.toBeInTheDocument();
     expect(getStoredSession()).toEqual(session);
   });
 });
