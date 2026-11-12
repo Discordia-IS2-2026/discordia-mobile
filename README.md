@@ -9,6 +9,23 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ## Requisitos
 
+### Incidencias de la plataforma
+
+El escudo de la barra lateral de servidores permite consultar el estado actual
+(operativo, degradado o en mantenimiento) y los incidentes activos con descripción,
+servicios afectados y fecha. Los avisos aparecen arriba a la derecha, de uno en uno,
+con botones para navegar y cerrar. Cerrar un aviso no elimina el incidente: sigue
+disponible en la consulta durante la sesión.
+
+La consulta usa `GET /platform/status`. Los cambios se reciben por el WebSocket
+autenticado de notificaciones (`platform.status.updated`, originado por RabbitMQ),
+sin polling. Se vuelve a consultar al reconectar y al regresar a primer plano.
+Publicar, resolver y eliminar siguen siendo acciones del backoffice.
+
+Pruebas: `npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/platformStatus.test.tsx`.
+
+### Entorno
+
 - Node ≥ 24 (vía nvm; esta máquina: `v24.14.1`).
 - **JDK 17** (obligatorio para el build Android — ver abajo).
 - Android Studio + Android SDK + emulador (AVD "Pixel").
@@ -374,3 +391,16 @@ en iOS no se registra nada.
   arranque en frío el destino espera a que haya sesión.
 - **Preferencia:** el switch del perfil sigue siendo `GET`/`PUT /push/preferences`; si
   el sistema bloqueó las notificaciones, avisa con un acceso a los ajustes.
+
+## Métricas del servidor en Android
+
+Desde **Ajustes del servidor → Ver métricas**, el propietario o un administrador
+puede elegir 7, 30 o 90 días y ver los totales, la evolución de miembros,
+los mensajes diarios y los nuevos miembros por día. Los gráficos muestran los
+ejes y permiten tocar un punto o elegir una fecha para consultar su valor.
+
+**Exportar CSV** vuelve a validar los permisos y abre el selector nativo para
+compartir o guardar el archivo. Incluye el nombre del servidor, fechas simples
+y una fila por día del período elegido con miembros activos, mensajes y altas.
+Los días sin actividad también se incluyen. Requiere los servicios de métricas
+actualizados; no se reemplazan datos diarios faltantes por totales.
