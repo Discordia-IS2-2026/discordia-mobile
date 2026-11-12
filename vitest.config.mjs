@@ -97,6 +97,8 @@ export default {
   },
   test: {
     include: [
+      "scripts/metrics.test.tsx",
+      "scripts/platformStatus.test.tsx",
       "scripts/coreRoles.test.ts",
       "scripts/roles.test.tsx",
       "scripts/channelPermissions.test.tsx",

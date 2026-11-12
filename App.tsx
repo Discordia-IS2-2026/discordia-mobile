@@ -54,6 +54,7 @@ import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
+import { PlatformStatusProvider } from "./src/platformStatus";
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
@@ -112,7 +113,9 @@ function Screens() {
       <DirectMessagesProvider key={user.id}>
         <MembershipRevocationWatcher />
         <ReportNotificationsWatcher />
-        <AuthenticatedContent />
+        <PlatformStatusProvider key={user.id}>
+          <AuthenticatedContent />
+        </PlatformStatusProvider>
       </DirectMessagesProvider>
     </ServersProvider>
   );

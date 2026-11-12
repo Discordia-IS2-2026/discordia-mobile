@@ -55,6 +55,7 @@ import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
+import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -101,6 +102,8 @@ function SettingsModal({
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [metricsOpen, setMetricsOpen] = useState(false);
+  const metricInsets = useSafeAreaInsets();
   const notificationSettings = useNotificationSettings();
   // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
   const requestClose = () => {
@@ -164,6 +167,20 @@ function SettingsModal({
     }
   }
 
+  if (metricsOpen && permissions?.canManage) return (
+    <Modal animationType="slide" visible onRequestClose={() => setMetricsOpen(false)}>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: metricInsets.top + spacing.md, paddingBottom: metricInsets.bottom }}>
+        <Pressable accessibilityRole="button" onPress={() => setMetricsOpen(false)} style={styles.secondaryButton}>
+          <Text style={styles.secondaryButtonText}>Volver a ajustes</Text>
+        </Pressable>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg }}>
+          <Text style={styles.modalTitle}>{server.name}</Text>
+          <ServerActivityMetricsPanel serverId={server.id} serverName={server.name} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+
   return (
     <Modal animationType="fade" onRequestClose={requestClose} transparent visible>
       <View style={styles.modalBackdrop}>
@@ -204,6 +221,9 @@ function SettingsModal({
               <Text style={styles.secondaryButtonText}>Invitar a personas</Text>
             </Pressable>
 
+            {permissions?.canManage && <Pressable accessibilityRole="button" onPress={() => setMetricsOpen(true)} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Ver métricas</Text>
+            </Pressable>}
             <Text style={styles.sectionTitle}>Notificaciones</Text>
             <Text style={styles.sectionHint}>
               Solo para vos. Los canales usan este nivel salvo que les elijas otro;
