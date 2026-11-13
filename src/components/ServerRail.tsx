@@ -11,7 +11,7 @@ import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
 import { avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
-import { CompassIcon, PlusIcon } from './icons';
+import { CompassIcon, CrownIcon, PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
 import { PlatformStatusButton } from '../platformStatus';
@@ -139,6 +139,16 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
           style={styles.button}
         >
           <CompassIcon size={18} />
+        </Pressable>
+
+        {/* Monetización (solo front): entrada a Discordia Premium, debajo de Explorar. */}
+        <Pressable
+          accessibilityLabel="Discordia Premium"
+          accessibilityRole="button"
+          onPress={() => go({ name: 'premium', back: route })}
+          style={styles.button}
+        >
+          <CrownIcon color="#fbbf24" filled size={18} strokeWidth={1.5} />
         </Pressable>
         <PlatformStatusButton />
       </ScrollView>

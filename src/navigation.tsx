@@ -33,6 +33,8 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
+  /** Monetización (solo front): pantalla de Discordia Premium. */
+  | { name: "premium"; back?: Route }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
