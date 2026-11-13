@@ -46,6 +46,7 @@ import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { PremiumScreen } from "./src/screens/PremiumScreen";
+import { PremiumProvider } from "./src/premium/PremiumProvider";
 import { SecurityScreen } from "./src/screens/SecurityScreen";
 import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
@@ -56,7 +57,13 @@ import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
 import { PlatformStatusProvider } from "./src/platformStatus";
-import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  AppState,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 function Splash() {
   return (
@@ -115,7 +122,9 @@ function Screens() {
         <MembershipRevocationWatcher />
         <ReportNotificationsWatcher />
         <PlatformStatusProvider key={user.id}>
-          <AuthenticatedContent />
+          <PremiumProvider>
+            <AuthenticatedContent />
+          </PremiumProvider>
         </PlatformStatusProvider>
       </DirectMessagesProvider>
     </ServersProvider>
@@ -160,7 +169,12 @@ function AuthenticatedContent() {
     case "bans":
       return <BansScreen server={route.server} />;
     case "reports":
-      return <ReportsScreen key={`reports:${route.server.id}`} server={route.server} />;
+      return (
+        <ReportsScreen
+          key={`reports:${route.server.id}`}
+          server={route.server}
+        />
+      );
     case "roles":
       return (
         <ServerRolesScreen
@@ -187,7 +201,7 @@ function AuthenticatedContent() {
     case "channel":
       return (
         <ChannelScreen
-          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ''}`}
+          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ""}`}
           channel={route.channel}
           initialMessageId={route.messageId}
           server={route.server}
@@ -211,9 +225,7 @@ function AuthenticatedContent() {
         />
       );
     case "notifications":
-      return (
-        <NotificationsScreen initialTab={route.tab} back={route.back} />
-      );
+      return <NotificationsScreen initialTab={route.tab} back={route.back} />;
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":

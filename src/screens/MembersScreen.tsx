@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   ActivityIndicator,
+  AppState,
   FlatList,
   Pressable,
   StyleSheet,
@@ -13,6 +14,7 @@ import {
   formatCustomStatus,
   getUserErrorMessage,
   ownershipTransfersApi,
+  refreshServerPermissions,
   serversApi,
   useAuth,
   useMembershipEvents,
@@ -32,6 +34,9 @@ import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
+import { KickMemberSheet } from "../components/KickMemberSheet";
+import { PremiumBadge } from "../premium/PremiumBadge";
+import { usePublicPremiumBadges } from "../premium/usePublicPremiumBadges";
 import { ReportSheet } from "../components/ReportSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
@@ -51,22 +56,14 @@ const SECTION_COLORS = [
 ];
 
 type MemberItem =
-  | { kind: "section"; key: string; label: string; color: string; count: number }
+  | {
+      kind: "section";
+      key: string;
+      label: string;
+      color: string;
+      count: number;
+    }
   | { kind: "member"; key: string; member: ServerMember };
-
-function friendInitial(
-  profileName: string | undefined,
-  fallback: string,
-): string {
-  if (!profileName) return fallback.charAt(0).toUpperCase();
-  const trimmed = profileName.trim();
-  if (!trimmed) return fallback.charAt(0).toUpperCase();
-  const words = trimmed.split(/\s+/).slice(0, 2);
-  return words
-    .map((word) => word.charAt(0))
-    .join("")
-    .toUpperCase();
-}
 
 export function MembersScreen({ server }: MembersScreenProps) {
   const { user } = useAuth();
@@ -74,6 +71,9 @@ export function MembersScreen({ server }: MembersScreenProps) {
   const insets = useSafeAreaInsets();
 
   const [members, setMembers] = useState<ServerMember[]>([]);
+  const premiumBadges = usePublicPremiumBadges(
+    members.map((member) => member.userId),
+  );
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -85,6 +85,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     actorId: string;
   } | null>(null);
   const [banning, setBanning] = useState<ServerMember | null>(null);
+  const [kicking, setKicking] = useState<ServerMember | null>(null);
   const [reporting, setReporting] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -138,9 +139,20 @@ export function MembersScreen({ server }: MembersScreenProps) {
     setMembers([]);
     setSelection(null);
     setBanning(null);
+    setKicking(null);
     void load();
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
+
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void refreshServerPermissions(server.id);
+        void load();
+      }
+    });
+    return () => listener.remove();
+  }, [server.id, load]);
 
   // Agrupa por el rol de mayor jerarquía. Primero por rol (una request por
   // rol); si el usuario no puede listar miembros por rol, cada miembro expone
@@ -271,7 +283,10 @@ export function MembersScreen({ server }: MembersScreenProps) {
         const aOwner = a.userId.toLowerCase() === server.ownerId.toLowerCase();
         const bOwner = b.userId.toLowerCase() === server.ownerId.toLowerCase();
         if (aOwner !== bOwner) return aOwner ? -1 : 1;
-        return a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId);
+        return (
+          a.joinedAt.localeCompare(b.joinedAt) ||
+          a.userId.localeCompare(b.userId)
+        );
       });
 
     const result: MemberItem[] = [];
@@ -411,250 +426,300 @@ export function MembersScreen({ server }: MembersScreenProps) {
           <ChevronDownIcon size={16} />
         </View>
 
-      {error && (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => setReloadKey((current) => current + 1)}>
-            <Text style={styles.retry}>Reintentar</Text>
-          </Pressable>
-        </View>
-      )}
-
-      <FlatList
-        contentContainerStyle={[
-          styles.list,
-          { paddingBottom: insets.bottom + spacing.lg },
-        ]}
-        data={items}
-        keyExtractor={(item) => item.key}
-        ListEmptyComponent={
-          isLoading ? (
-            <Text style={styles.empty}>Cargando miembros...</Text>
-          ) : (
-            <Text style={styles.empty}>
-              Este servidor no tiene miembros para mostrar.
+        {error && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable onPress={() => setReloadKey((current) => current + 1)}>
+              <Text style={styles.retry}>Reintentar</Text>
+            </Pressable>
+          </View>
+        )}
+        {premiumBadges.error && (
+          <Pressable accessibilityRole="button" onPress={premiumBadges.retry}>
+            <Text style={styles.errorText}>
+              No pudimos verificar las insignias Premium. Reintentar
             </Text>
-          )
-        }
-        ListFooterComponent={
-          nextCursor ? (
-            <Pressable
-              disabled={isLoadingMore}
-              onPress={() => void load(nextCursor)}
-              style={styles.loadMore}
-            >
-              {isLoadingMore ? (
-                <ActivityIndicator color={colors.accent} size="small" />
-              ) : (
-                <Text style={styles.loadMoreText}>Cargar más</Text>
-              )}
-            </Pressable>
-          ) : null
-        }
-        renderItem={({ item }) => {
-          if (item.kind === "section") {
-            return (
-              <View style={styles.sectionHeader}>
-                <Text style={[styles.sectionLabel, { color: item.color }]}>
-                  {item.label}
-                </Text>
-                <Text style={styles.sectionCount}>— {item.count}</Text>
-              </View>
-            );
-          }
-          const member = item.member;
-          const memberIsOwner =
-            member.userId.toLowerCase() === server.ownerId.toLowerCase();
-          const isCurrentUser =
-            member.userId.toLowerCase() === user?.id.toLowerCase();
-          const actionable = Boolean(user);
-          const profile = profiles[member.userId];
-          const displayName = isCurrentUser
-            ? "Vos"
-            : (profile?.name ?? member.userId.slice(0, 8));
-          const customStatus = formatCustomStatus(profile);
+          </Pressable>
+        )}
 
-          return (
-            <Pressable
-              accessibilityRole={actionable ? "button" : undefined}
-              accessibilityLabel={`Acciones para ${profile?.name ?? displayName}`}
-              accessibilityHint={
-                actionable
-                  ? isCurrentUser
-                    ? "Tocá o mantené presionado para consultar o gestionar tus roles"
-                    : "Tocá o mantené presionado para ver acciones y roles del miembro"
-                  : undefined
-              }
-              disabled={!actionable}
-              onPress={() => openMemberActions(member)}
-              onLongPress={() => openMemberActions(member)}
-              style={({ pressed }) => [
-                styles.memberRow,
-                actionable && styles.memberRowActionable,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Avatar
-                name={profile?.name ?? member.userId}
-                uri={profile?.avatar_url}
-                size={36}
-                status={toAvatarStatus(presence[member.userId])}
-              />
-              <View style={styles.memberInfo}>
-                <View style={styles.memberNameRow}>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.memberName,
-                      isCurrentUser && styles.memberNameMe,
-                    ]}
-                  >
-                    {isCurrentUser && profile ? profile.name : displayName}
-                  </Text>
-                  {memberIsOwner ? (
-                    <Text style={styles.ownerBadge}>Propietario</Text>
-                  ) : null}
-                </View>
-                {customStatus ? (
-                  <Text numberOfLines={1} style={styles.memberStatus}>
-                    {customStatus}
-                  </Text>
+        <FlatList
+          contentContainerStyle={[
+            styles.list,
+            { paddingBottom: insets.bottom + spacing.lg },
+          ]}
+          data={items}
+          keyExtractor={(item) => item.key}
+          ListEmptyComponent={
+            isLoading ? (
+              <Text style={styles.empty}>Cargando miembros...</Text>
+            ) : (
+              <Text style={styles.empty}>
+                Este servidor no tiene miembros para mostrar.
+              </Text>
+            )
+          }
+          ListFooterComponent={
+            nextCursor ? (
+              <Pressable
+                disabled={isLoadingMore}
+                onPress={() => void load(nextCursor)}
+                style={styles.loadMore}
+              >
+                {isLoadingMore ? (
+                  <ActivityIndicator color={colors.accent} size="small" />
                 ) : (
-                  <Text numberOfLines={1} style={styles.memberMeta}>
-                    {isCurrentUser ? "Vos" : "Miembro"}
-                  </Text>
+                  <Text style={styles.loadMoreText}>Cargar más</Text>
                 )}
-              </View>
-            </Pressable>
-          );
-        }}
-      />
-      {selected && user && (
-        <ActionSheet
-          title={`Acciones para ${selectedName}`}
-          visible
-          onClose={() => setSelection(null)}
-        >
-          {!selectedIsCurrentUser && (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                style={styles.menuAction}
-                onPress={() => {
-                  setSelection(null);
-                  go({
-                    name: "public-profile",
-                    userId: selected.userId.toLowerCase(),
-                    back: { name: "members", server },
-                  });
-                }}
-              >
-                <Text style={styles.menuText}>Ver perfil</Text>
               </Pressable>
+            ) : null
+          }
+          renderItem={({ item }) => {
+            if (item.kind === "section") {
+              return (
+                <View style={styles.sectionHeader}>
+                  <Text style={[styles.sectionLabel, { color: item.color }]}>
+                    {item.label}
+                  </Text>
+                  <Text style={styles.sectionCount}>— {item.count}</Text>
+                </View>
+              );
+            }
+            const member = item.member;
+            const memberIsOwner =
+              member.userId.toLowerCase() === server.ownerId.toLowerCase();
+            const isCurrentUser =
+              member.userId.toLowerCase() === user?.id.toLowerCase();
+            const actionable = Boolean(user);
+            const profile = profiles[member.userId];
+            const displayName = isCurrentUser
+              ? "Vos"
+              : (profile?.name ?? member.userId.slice(0, 8));
+            const customStatus = formatCustomStatus(profile);
+
+            return (
               <Pressable
-                accessibilityRole="button"
-                style={styles.menuAction}
-                onPress={() => {
-                  setSelection(null);
-                  go({
-                    name: "direct-message",
-                    recipientId: selected.userId.toLowerCase(),
-                  });
-                }}
+                accessibilityRole={actionable ? "button" : undefined}
+                accessibilityLabel={`Acciones para ${profile?.name ?? displayName}`}
+                accessibilityHint={
+                  actionable
+                    ? isCurrentUser
+                      ? "Tocá o mantené presionado para consultar o gestionar tus roles"
+                      : "Tocá o mantené presionado para ver acciones y roles del miembro"
+                    : undefined
+                }
+                disabled={!actionable}
+                onPress={() => openMemberActions(member)}
+                onLongPress={() => openMemberActions(member)}
+                style={({ pressed }) => [
+                  styles.memberRow,
+                  actionable && styles.memberRowActionable,
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.menuText}>Mandar MD</Text>
+                <Avatar
+                  name={profile?.name ?? member.userId}
+                  uri={profile?.avatar_url}
+                  size={36}
+                  status={toAvatarStatus(presence[member.userId])}
+                />
+                <View style={styles.memberInfo}>
+                  <View style={styles.memberNameRow}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.memberName,
+                        isCurrentUser && styles.memberNameMe,
+                      ]}
+                    >
+                      {isCurrentUser && profile ? profile.name : displayName}
+                    </Text>
+                    <PremiumBadge
+                      premium={
+                        premiumBadges.badges.get(
+                          member.userId.toLowerCase(),
+                        ) === true
+                      }
+                    />
+                    {memberIsOwner ? (
+                      <Text style={styles.ownerBadge}>Propietario</Text>
+                    ) : null}
+                  </View>
+                  {customStatus ? (
+                    <Text numberOfLines={1} style={styles.memberStatus}>
+                      {customStatus}
+                    </Text>
+                  ) : (
+                    <Text numberOfLines={1} style={styles.memberMeta}>
+                      {isCurrentUser ? "Vos" : "Miembro"}
+                    </Text>
+                  )}
+                </View>
               </Pressable>
-              {isOwner && (
+            );
+          }}
+        />
+        {selected && user && (
+          <ActionSheet
+            title={`Acciones para ${selectedName}`}
+            visible
+            onClose={() => setSelection(null)}
+          >
+            {!selectedIsCurrentUser && (
+              <>
                 <Pressable
                   accessibilityRole="button"
                   style={styles.menuAction}
                   onPress={() => {
                     setSelection(null);
-                    askTransfer(selected);
+                    go({
+                      name: "public-profile",
+                      userId: selected.userId.toLowerCase(),
+                      back: { name: "members", server },
+                    });
                   }}
                 >
-                  <Text style={styles.menuText}>Transferir propiedad</Text>
+                  <Text style={styles.menuText}>Ver perfil</Text>
                 </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                style={styles.menuAction}
-                onPress={() => {
-                  setSelection(null);
-                  setReporting(selected);
-                }}
-              >
-                <Text style={styles.menuText}>Reportar</Text>
-              </Pressable>
-              {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
-              {canModerate &&
-                selected.userId.toLowerCase() !==
-                  server.ownerId.toLowerCase() && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.menuAction}
+                  onPress={() => {
+                    setSelection(null);
+                    go({
+                      name: "direct-message",
+                      recipientId: selected.userId.toLowerCase(),
+                    });
+                  }}
+                >
+                  <Text style={styles.menuText}>Mandar MD</Text>
+                </Pressable>
+                {isOwner && (
                   <Pressable
                     accessibilityRole="button"
-                    style={[styles.menuAction, styles.menuActionDanger]}
+                    style={styles.menuAction}
                     onPress={() => {
                       setSelection(null);
-                      setBanning(selected);
+                      askTransfer(selected);
                     }}
                   >
-                    <Text style={[styles.menuText, styles.menuTextDanger]}>
-                      Vetar
-                    </Text>
+                    <Text style={styles.menuText}>Transferir propiedad</Text>
                   </Pressable>
                 )}
-              <DirectBlockControl
-                userId={selected.userId}
-                actorId={user.id}
-                userName={selectedName}
-                hideUnknown
-              />
-            </>
-          )}
-          <MemberRolesPanel
-            actorId={user.id}
-            membershipId={selected.membershipId}
-            serverId={server.id}
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.menuAction}
+                  onPress={() => {
+                    setSelection(null);
+                    setReporting(selected);
+                  }}
+                >
+                  <Text style={styles.menuText}>Reportar</Text>
+                </Pressable>
+                {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
+                {canModerate &&
+                  selected.userId.toLowerCase() !==
+                    server.ownerId.toLowerCase() && (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={[styles.menuAction, styles.menuActionDanger]}
+                      onPress={() => {
+                        setSelection(null);
+                        setKicking(selected);
+                      }}
+                    >
+                      <Text style={[styles.menuText, styles.menuTextDanger]}>
+                        Expulsar del servidor
+                      </Text>
+                    </Pressable>
+                  )}
+                {canModerate &&
+                  selected.userId.toLowerCase() !==
+                    server.ownerId.toLowerCase() && (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={[styles.menuAction, styles.menuActionDanger]}
+                      onPress={() => {
+                        setSelection(null);
+                        setBanning(selected);
+                      }}
+                    >
+                      <Text style={[styles.menuText, styles.menuTextDanger]}>
+                        Vetar
+                      </Text>
+                    </Pressable>
+                  )}
+                <DirectBlockControl
+                  userId={selected.userId}
+                  actorId={user.id}
+                  userName={selectedName}
+                  hideUnknown
+                />
+              </>
+            )}
+            <MemberRolesPanel
+              actorId={user.id}
+              membershipId={selected.membershipId}
+              serverId={server.id}
+            />
+            <Pressable
+              accessibilityRole="button"
+              style={styles.menuAction}
+              onPress={() => setSelection(null)}
+            >
+              <Text style={styles.menuText}>Cancelar</Text>
+            </Pressable>
+          </ActionSheet>
+        )}
+        {reporting && (
+          <ReportSheet
+            server={server}
+            target={{ targetType: "USER", userId: reporting.userId }}
+            targetName={
+              profiles[reporting.userId]?.name ?? reporting.userId.slice(0, 8)
+            }
+            onClose={() => setReporting(null)}
           />
-          <Pressable
-            accessibilityRole="button"
-            style={styles.menuAction}
-            onPress={() => setSelection(null)}
-          >
-            <Text style={styles.menuText}>Cancelar</Text>
-          </Pressable>
-        </ActionSheet>
-      )}
-      {reporting && (
-        <ReportSheet
-          server={server}
-          target={{ targetType: "USER", userId: reporting.userId }}
-          targetName={
-            profiles[reporting.userId]?.name ?? reporting.userId.slice(0, 8)
-          }
-          onClose={() => setReporting(null)}
-        />
-      )}
-      {banning && canModerate && (
-        <BanMemberSheet
-          member={banning}
-          memberName={
-            profiles[banning.userId]?.name ?? banning.userId.slice(0, 8)
-          }
-          server={server}
-          onClose={() => setBanning(null)}
-          onBanned={() => {
-            const banned = banning;
-            setBanning(null);
-            setMembers((current) =>
-              current.filter(
-                (member) => member.membershipId !== banned.membershipId,
-              ),
-            );
-            void load();
-          }}
-        />
-      )}
+        )}
+        {kicking && canModerate && user && (
+          <KickMemberSheet
+            key={`${server.id}:${user.id}:${kicking.membershipId}`}
+            server={server}
+            member={kicking}
+            memberName={
+              profiles[kicking.userId]?.name ?? kicking.userId.slice(0, 8)
+            }
+            onClose={() => setKicking(null)}
+            onKicked={() => {
+              setKicking(null);
+              setMembers((current) =>
+                current.filter(
+                  (member) => member.membershipId !== kicking.membershipId,
+                ),
+              );
+              void load();
+            }}
+          />
+        )}
+        {banning && canModerate && (
+          <BanMemberSheet
+            member={banning}
+            memberName={
+              profiles[banning.userId]?.name ?? banning.userId.slice(0, 8)
+            }
+            server={server}
+            onClose={() => setBanning(null)}
+            onBanned={() => {
+              const banned = banning;
+              setBanning(null);
+              setMembers((current) =>
+                current.filter(
+                  (member) => member.membershipId !== banned.membershipId,
+                ),
+              );
+              void load();
+            }}
+          />
+        )}
       </View>
     </View>
   );

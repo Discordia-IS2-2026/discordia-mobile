@@ -6,7 +6,6 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
-  LayoutChangeEvent,
   Modal,
   Pressable,
   ScrollView,
@@ -14,8 +13,8 @@ import {
   Text,
   TextInput,
   View,
-  ViewToken,
 } from 'react-native';
+import type { LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
@@ -913,7 +912,6 @@ function AuthorizedChannelScreen({
               ? resolved.authorId
               : null;
           const profile = authorId ? profiles[authorId] : undefined;
-          const isOwn = authorId === user?.id;
 
           return (
             <MessageRow

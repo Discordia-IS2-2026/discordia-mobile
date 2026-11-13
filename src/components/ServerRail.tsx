@@ -8,7 +8,7 @@ import logo from '../../assets/icon.png';
 import { mentionCountLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
-import { colors, radius, spacing } from '../theme';
+import { colors, spacing } from '../theme';
 import { avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
 import { CompassIcon, CrownIcon, PlusIcon } from './icons';
@@ -141,7 +141,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
           <CompassIcon size={18} />
         </Pressable>
 
-        {/* Monetización (solo front): entrada a Discordia Premium, debajo de Explorar. */}
+        {/* Premium entry below Explore; preserve the current screen as return destination. */}
         <Pressable
           accessibilityLabel="Discordia Premium"
           accessibilityRole="button"

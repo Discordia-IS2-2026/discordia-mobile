@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type * as Core from "@discordia/core";
 import {
   act,
   cleanup,
@@ -49,7 +50,7 @@ vi.mock("../src/voice/useVoice", () => ({
   useVoice: () => ({ status: "idle", activeChannel: null, join: vi.fn() }),
 }));
 vi.mock("@discordia/core", async (original) => ({
-  ...(await original<typeof import("@discordia/core")>()),
+  ...(await original<typeof Core>()),
   useServerOrderRealtime: () => undefined,
   useVoicePresence: () => ({ presence: {} }),
   useUnread: () => ({
@@ -170,7 +171,7 @@ function start(
 }
 function chooseRole(name: string) {
   fireEvent.click(screen.getByRole("button", { name: /^Seleccionar rol:/ }));
-  fireEvent.click(screen.getByRole("button", { name })); // RN radio is adapted to a button by the test host.
+  fireEvent.click(screen.getByRole("radio", { name }));
 }
 function discard(accept = true) {
   const buttons = mocks.alert.mock.calls.at(-1)![2] as {
@@ -284,12 +285,12 @@ describe("Etapa 4 — permisos nativos por canal", () => {
         await screen.findByText("Permisos de 🔊 Reunión"),
       ).toBeInTheDocument();
       expect(
-        await screen.findByRole("button", {
+        await screen.findByRole("radio", {
           name: "Conectarse a voz: Heredar",
         }),
       ).toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "Enviar mensajes: Heredar" }),
+        screen.queryByRole("radio", { name: "Enviar mensajes: Heredar" }),
       ).not.toBeInTheDocument();
     },
   );
@@ -317,21 +318,21 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("conserva borradores al cambiar de rol y guarda un batch completo, versionado y sin duplicados", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     chooseRole("Miembro");
     fireEvent.click(
-      screen.getByRole("button", { name: "Ver canales: Permitir" }),
+      screen.getByRole("radio", { name: "Ver canales: Permitir" }),
     );
     chooseRole("Moderador");
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
     expect(
-      screen.getByRole("button", { name: "Ver canales: Permitir" }),
+      screen.getByRole("radio", { name: "Ver canales: Permitir" }),
     ).toHaveTextContent("✓ Permitir");
     expect(
-      screen.getByRole("button", { name: "Mencionar roles: Heredar" }),
+      screen.getByRole("radio", { name: "Mencionar roles: Heredar" }),
     ).toBeInTheDocument();
     expect(serversApi.batchChannelPermissions).not.toHaveBeenCalled();
     const response = deferred<ChannelPermissionsSnapshot>();
@@ -377,7 +378,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Cambios sin guardar")).not.toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Enviar mensajes: Heredar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Heredar" }),
     );
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" })),
@@ -396,7 +397,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
       }),
     );
     expect(
-      screen.getByRole("button", { name: "Ver canales: Heredar" }),
+      screen.getByRole("radio", { name: "Ver canales: Heredar" }),
     ).toHaveTextContent("✓ Heredar");
     expect(serversApi.batchChannelPermissions).not.toHaveBeenCalled();
     fireEvent.click(
@@ -408,7 +409,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     );
     chooseRole("Miembro");
     fireEvent.click(
-      screen.getByRole("button", { name: "Ver canales: Permitir" }),
+      screen.getByRole("radio", { name: "Ver canales: Permitir" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancelar cambios" }));
     discard(false);
@@ -436,7 +437,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   ])("protege el borrador al navegar con %s", async (action) => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     const leave = () =>
       action === "Atrás físico"
@@ -446,7 +447,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     discard(false);
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
     leave();
     discard();
@@ -457,7 +458,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("conserva el borrador tras un fallo de red y permite reintentar manualmente", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     vi.mocked(serversApi.batchChannelPermissions).mockRejectedValueOnce(
       new Error("network"),
@@ -467,7 +468,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     );
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" })),
@@ -485,7 +486,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("maneja 409, conserva borradores si falla la recuperación y solo los reemplaza tras una recarga exitosa confirmada", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     vi.mocked(serversApi.batchChannelPermissions).mockRejectedValueOnce(
       new ApiError("conflict", 409, {
@@ -515,7 +516,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     await act(async () => discard());
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
     expect(
       screen.getByRole("button", { name: "Guardar cambios" }),
@@ -527,11 +528,11 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     await act(async () => discard());
     expect(screen.queryByText("Cambios sin guardar")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Heredar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Heredar" }),
     ).toHaveTextContent("✓ Heredar");
     expect(serversApi.batchChannelPermissions).toHaveBeenCalledTimes(1);
     fireEvent.click(
-      screen.getByRole("button", { name: "Enviar mensajes: Permitir" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Permitir" }),
     );
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" })),
@@ -547,7 +548,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     async (status) => {
       start();
       fireEvent.click(
-        await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+        await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
       );
       vi.mocked(serversApi.batchChannelPermissions).mockRejectedValueOnce(
         new ApiError("unavailable", status, null),
@@ -569,7 +570,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
         screen.getByRole("button", { name: "Guardar cambios" }),
       ).toHaveAttribute("aria-disabled", "true");
       expect(
-        screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+        screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
       ).toHaveAttribute("aria-disabled", "true");
     },
   );
@@ -577,7 +578,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("actualiza roles y jerarquía sin sobrescribir borradores; detecta el rol eliminado", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     snapshot = {
       ...snapshot,
@@ -600,13 +601,13 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     );
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
     fireEvent.click(screen.getByRole("button", { name: /^Seleccionar rol:/ }));
     const selector = screen.getByRole("dialog");
     expect(
       within(selector)
-        .getAllByRole("button")
+        .getAllByRole("radio")
         .map((button) => button.getAttribute("aria-label"))
         .slice(0, 3),
     ).toEqual(["Miembro", "Moderador", "Nuevo"]);
@@ -661,7 +662,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     for (let index = 0; index < 51; index++) {
       if (index > 0) chooseRole(`Rol ${index}`);
       fireEvent.click(
-        screen.getByRole("button", { name: "Ver canales: Permitir" }),
+        screen.getByRole("radio", { name: "Ver canales: Permitir" }),
       );
     }
     expect(
@@ -672,7 +673,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     chooseRole("Rol 0");
     expect(
-      screen.getByRole("button", { name: "Ver canales: Permitir" }),
+      screen.getByRole("radio", { name: "Ver canales: Permitir" }),
     ).toHaveTextContent("✓ Permitir");
     fireEvent.click(
       screen.getByRole("button", { name: "Deshacer cambios del rol" }),
@@ -695,7 +696,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     snapshot.data = [{ ...snapshot.data[1]!, roleId: "r".repeat(17 * 1024) }];
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Ver canales: Permitir" }),
+      await screen.findByRole("radio", { name: "Ver canales: Permitir" }),
     );
     expect(
       screen.getByText(/Los cambios superan los 16 KiB/),
@@ -710,7 +711,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("rechaza el borrador de un rol eliminado al refrescar sin descartarlo silenciosamente", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     snapshot = { ...snapshot, version: 6, data: snapshot.data.slice(1) };
     await act(async () =>
@@ -737,14 +738,14 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Ir a otro canal" }));
     expect(
-      await screen.findByRole("button", { name: "Conectarse a voz: Heredar" }),
+      await screen.findByRole("radio", { name: "Conectarse a voz: Heredar" }),
     ).toBeInTheDocument();
     await act(async () => old.resolve(makeSnapshot()));
     expect(
-      screen.getByRole("button", { name: "Conectarse a voz: Heredar" }),
+      screen.getByRole("radio", { name: "Conectarse a voz: Heredar" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Enviar mensajes: Heredar" }),
+      screen.queryByRole("radio", { name: "Enviar mensajes: Heredar" }),
     ).not.toBeInTheDocument();
     view.unmount();
     expect(mocks.back.size).toBe(0);
@@ -753,7 +754,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("oculta el toast de éxito después de cuatro segundos", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     vi.useFakeTimers();
     await act(async () =>
@@ -771,7 +772,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("revalida autoridad al volver a primer plano y conserva el borrador al perderla", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     vi.mocked(serversApi.getDefaultPermissions).mockResolvedValue({
       serverId: server.id,
@@ -796,7 +797,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
   it("permite revalidar autoridad tras 409 y fallas de red repetidas sin perder el borrador ni duplicar requests", async () => {
     start();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Enviar mensajes: Denegar" }),
+      await screen.findByRole("radio", { name: "Enviar mensajes: Denegar" }),
     );
     vi.mocked(serversApi.batchChannelPermissions).mockRejectedValueOnce(
       new ApiError("conflict", 409, {
@@ -898,8 +899,17 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(screen.getByText(/Otro administrador modificó/)).toBeInTheDocument();
     expect(screen.getByText("Cambios sin guardar")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Denegar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
     ).toHaveTextContent("✓ Denegar");
+    expect(
+      screen.getByRole("radio", { name: "Enviar mensajes: Denegar" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Enviar mensajes: Heredar" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Enviar mensajes: Permitir" }),
+    ).not.toBeChecked();
     expect(
       screen.getByRole("button", { name: "Guardar cambios" }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -924,7 +934,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     await act(async () => discard());
     expect(screen.queryByText("Cambios sin guardar")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Enviar mensajes: Heredar" }),
+      screen.getByRole("radio", { name: "Enviar mensajes: Heredar" }),
     ).toHaveTextContent("✓ Heredar");
     expect(serversApi.batchChannelPermissions).toHaveBeenCalledTimes(1);
   });

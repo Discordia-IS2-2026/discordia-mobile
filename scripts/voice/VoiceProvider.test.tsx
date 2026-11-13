@@ -18,6 +18,8 @@ const lk = vi.hoisted(() => {
     micFails: false,
     screenFails: null as unknown,
     cameraFails: null as unknown,
+    connectGate: null as Promise<void> | null,
+    micGate: null as Promise<void> | null,
   };
   const videoTrack = (id: string) => ({ id });
   type FakeVideoTrack = ReturnType<typeof videoTrack>;
@@ -57,6 +59,7 @@ const lk = vi.hoisted(() => {
     handlers = new Map<string, Handler[]>();
     micEnabled = false;
     connect = vi.fn(async () => {
+      if (behavior.connectGate) await behavior.connectGate;
       if (behavior.connectFails) throw new Error('sfu down');
     });
     disconnect = vi.fn(async () => undefined);
@@ -83,6 +86,7 @@ const lk = vi.hoisted(() => {
         fake.cameraMuted = !enabled;
       }),
       setMicrophoneEnabled: vi.fn(async (enabled: boolean) => {
+        if (enabled && behavior.micGate) await behavior.micGate;
         if (behavior.micFails) throw new Error('NotAllowedError');
         fake.micEnabled = enabled;
       }),
@@ -92,7 +96,8 @@ const lk = vi.hoisted(() => {
       }),
       getTrackPublication: (source: string) => {
         if (source === 'screen_share' && fake.screen) return { videoTrack: fake.screen };
-        if (source === 'camera' && fake.camera) return { videoTrack: fake.camera, isMuted: fake.cameraMuted };
+        if (source === 'camera' && fake.camera)
+          return { videoTrack: fake.camera, isMuted: fake.cameraMuted };
         return undefined;
       },
     };
@@ -137,7 +142,10 @@ const native = vi.hoisted(() => ({
   platform: { OS: 'android' as 'android' | 'ios' },
   micGranted: true,
   cameraGranted: true,
-  audioSession: { startAudioSession: vi.fn(async () => undefined), stopAudioSession: vi.fn(async () => undefined) },
+  audioSession: {
+    startAudioSession: vi.fn(async () => undefined),
+    stopAudioSession: vi.fn(async () => undefined),
+  },
   request: vi.fn(),
 }));
 
@@ -145,7 +153,10 @@ vi.mock('@livekit/react-native', () => ({ AudioSession: native.audioSession }));
 vi.mock('react-native', () => ({
   Platform: native.platform,
   PermissionsAndroid: {
-    PERMISSIONS: { RECORD_AUDIO: 'android.permission.RECORD_AUDIO', CAMERA: 'android.permission.CAMERA' },
+    PERMISSIONS: {
+      RECORD_AUDIO: 'android.permission.RECORD_AUDIO',
+      CAMERA: 'android.permission.CAMERA',
+    },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
     request: native.request,
   },
@@ -163,6 +174,7 @@ const callsApi = vi.hoisted(() => ({
 const auth = vi.hoisted(() => ({ user: { id: 'me' } as { id: string } | null }));
 // Señales de llamada simuladas: el test las dispara a mano (el socket real no se abre).
 const signals = vi.hoisted(() => ({
+  membership: {} as CoreNamespace.MembershipEventListeners,
   handlers: {} as {
     onIncoming?: (event: unknown) => void;
     onAccepted?: (event: unknown) => void;
@@ -178,6 +190,9 @@ vi.mock('@discordia/core', async (importOriginal) => {
     voiceApi,
     callsApi,
     useAuth: () => ({ user: auth.user }),
+    useMembershipEvents: (listeners: CoreNamespace.MembershipEventListeners) => {
+      signals.membership = listeners;
+    },
     useCallSignals: (handlers: typeof signals.handlers) => {
       signals.handlers = handlers;
     },
@@ -192,7 +207,13 @@ const access = (room: string) => ({
   expiresInSeconds: 300,
   channel: { id: room, serverId: 's1' },
 });
-const callAccess = { url: 'wss://sfu', token: 'token-call', room: 'dm:call-1', identity: 'me', expiresInSeconds: 300 };
+const callAccess = {
+  url: 'wss://sfu',
+  token: 'token-call',
+  room: 'dm:call-1',
+  identity: 'me',
+  expiresInSeconds: 300,
+};
 const call = (status: 'ringing' | 'active' | 'ended') => ({
   id: 'call-1',
   conversationId: 'conv-1',
@@ -243,9 +264,12 @@ beforeEach(() => {
   lk.behavior.micFails = false;
   lk.behavior.screenFails = null;
   lk.behavior.cameraFails = null;
+  lk.behavior.connectGate = null;
+  lk.behavior.micGate = null;
   native.platform.OS = 'android';
   native.request.mockImplementation(async (permission: string) => {
-    const granted = permission === 'android.permission.CAMERA' ? native.cameraGranted : native.micGranted;
+    const granted =
+      permission === 'android.permission.CAMERA' ? native.cameraGranted : native.micGranted;
     return granted ? 'granted' : 'denied';
   });
   native.micGranted = true;
@@ -259,10 +283,155 @@ beforeEach(() => {
   callsApi.end.mockResolvedValue({ call: call('ended') });
   callsApi.current.mockResolvedValue({ call: null });
   signals.handlers = {};
+  signals.membership = {};
 });
 afterEach(() => vi.clearAllMocks());
 
 describe('VoiceProvider mobile — unirse (SCRUM-21)', () => {
+  it('a membership revocation invalidates an in-flight channel join even before it has a room', async () => {
+    let resolve!: (value: ReturnType<typeof access>) => void;
+    voiceApi.join.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await act(async () =>
+      signals.membership.onRevoked?.({
+        serverId: A.serverId,
+        reason: 'KICKED',
+        revokedAt: new Date().toISOString(),
+      }),
+    );
+    await act(async () => {
+      resolve(access(A.id));
+      await joining;
+    });
+    expect(lk.instances).toHaveLength(0);
+    expect(native.audioSession.startAudioSession).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+  });
+  it('a late microphone publication is disabled again after leave, without restoring connected state', async () => {
+    let resolve!: () => void;
+    lk.behavior.micGate = new Promise((done) => {
+      resolve = done;
+    });
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await waitFor(() =>
+      expect(lk.instances[0]?.localParticipant.setMicrophoneEnabled).toHaveBeenCalledWith(true),
+    );
+    await act(() => result.current.leave());
+    await act(async () => {
+      resolve();
+      await joining;
+    });
+    expect(lk.instances[0].localParticipant.setMicrophoneEnabled).toHaveBeenLastCalledWith(false);
+    expect(lk.instances[0].micEnabled).toBe(false);
+    expect(result.current.status).toBe('idle');
+  });
+  it('leave while waiting for the access token never opens audio after a late response', async () => {
+    let resolve!: (value: ReturnType<typeof access>) => void;
+    voiceApi.join.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await act(() => result.current.leave());
+    await act(async () => {
+      resolve(access(A.id));
+      await joining;
+    });
+    expect(lk.instances).toHaveLength(0);
+    expect(native.audioSession.startAudioSession).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+    expect(result.current.activeChannel).toBeNull();
+    expect(voiceApi.leave).toHaveBeenCalledWith(A.id);
+  });
+
+  it('leave during SFU connect disconnects the stale room without ever enabling the microphone', async () => {
+    let resolve!: () => void;
+    lk.behavior.connectGate = new Promise((done) => {
+      resolve = done;
+    });
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await waitFor(() => expect(lk.instances).toHaveLength(1));
+    await act(() => result.current.leave());
+    await act(async () => {
+      resolve();
+      await joining;
+    });
+    expect(lk.instances[0].disconnect).toHaveBeenCalled();
+    expect(lk.instances[0].localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+    expect(native.audioSession.stopAudioSession).toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+    expect(result.current.activeChannel).toBeNull();
+  });
+
+  it('leave while Android asks for microphone permission invalidates the pending grant', async () => {
+    let resolve!: (permission: string) => void;
+    native.request.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await waitFor(() => expect(native.request).toHaveBeenCalled());
+    await act(() => result.current.leave());
+    await act(async () => {
+      resolve('granted');
+      await joining;
+    });
+    expect(lk.instances[0].localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+  });
+
+  it('leave while starting the native audio session stops a late audio session before creating a room', async () => {
+    let resolve!: () => void;
+    native.audioSession.startAudioSession.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const { result } = setup();
+    let joining!: Promise<void>;
+    act(() => {
+      joining = result.current.join(A);
+    });
+    await waitFor(() => expect(native.audioSession.startAudioSession).toHaveBeenCalled());
+    await act(() => result.current.leave());
+    await act(async () => {
+      resolve();
+      await joining;
+    });
+    expect(lk.instances).toHaveLength(0);
+    expect(native.audioSession.stopAudioSession).toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+  });
   it('CA1: pide permiso, abre la sesión de audio, conecta al SFU con url+token y activa el micrófono', async () => {
     const { result } = setup();
 
@@ -271,7 +440,10 @@ describe('VoiceProvider mobile — unirse (SCRUM-21)', () => {
     expect(voiceApi.join).toHaveBeenCalledWith('canal-a');
     expect(native.audioSession.startAudioSession).toHaveBeenCalled();
     expect(lk.instances[0].connect).toHaveBeenCalledWith('wss://sfu', 'token-canal-a');
-    expect(native.request).toHaveBeenCalledWith('android.permission.RECORD_AUDIO', expect.any(Object));
+    expect(native.request).toHaveBeenCalledWith(
+      'android.permission.RECORD_AUDIO',
+      expect.any(Object),
+    );
     expect(result.current.status).toBe('connected');
     expect(result.current.activeChannel).toEqual(A);
     expect(result.current.isMuted).toBe(false);
@@ -322,7 +494,10 @@ describe('VoiceProvider mobile — unirse (SCRUM-21)', () => {
     await act(() => result.current.join(A));
 
     expect(lk.instances).toHaveLength(0);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('paso: permiso'), expect.any(ApiError));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('paso: permiso'),
+      expect.any(ApiError),
+    );
     log.mockRestore();
   });
 
@@ -533,10 +708,14 @@ describe('VoiceProvider mobile — compartir pantalla', () => {
 
     await act(() => result.current.toggleScreenShare());
 
-    expect(lk.instances[0].localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, { audio: false });
+    expect(lk.instances[0].localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, {
+      audio: false,
+    });
     expect(result.current.isSharingScreen).toBe(true);
     expect(result.current.liveStreaming).toEqual({ me: true });
-    expect(result.current.screenShares).toEqual([expect.objectContaining({ identity: 'me', isLocal: true })]);
+    expect(result.current.screenShares).toEqual([
+      expect.objectContaining({ identity: 'me', isLocal: true }),
+    ]);
   });
 
   it('CA2: al dejar de compartir (botón o notificación de Android) desaparece', async () => {
@@ -675,7 +854,9 @@ describe('VoiceProvider mobile — camara', () => {
     expect(result.current.cameraShares).toEqual([
       expect.objectContaining({ identity: 'beto', name: 'Nombre beto', isLocal: false }),
     ]);
-    expect(result.current.cameraShares[0].trackRef.publication).toEqual(beto.getTrackPublication('camera'));
+    expect(result.current.cameraShares[0].trackRef.publication).toEqual(
+      beto.getTrackPublication('camera'),
+    );
   });
 
   it('CA2: al apagarla desaparece y el micrófono no cambia', async () => {
@@ -748,7 +929,9 @@ describe('VoiceProvider mobile — camara', () => {
     await act(() => result.current.toggleCamera());
 
     expect(result.current.cameraShares).toEqual([]);
-    expect(result.current.callParticipants).toEqual([expect.objectContaining({ identity: 'me', camera: null })]);
+    expect(result.current.callParticipants).toEqual([
+      expect.objectContaining({ identity: 'me', camera: null }),
+    ]);
   });
 
   it('la cuadricula incluye a toda la llamada: con camara encendida o con su avatar', async () => {
@@ -764,7 +947,11 @@ describe('VoiceProvider mobile — camara', () => {
 
     expect(result.current.callParticipants).toEqual([
       expect.objectContaining({ identity: 'me', isLocal: true, camera: null }),
-      expect.objectContaining({ identity: 'beto', avatarUrl: 'http://x/beto.png', camera: expect.any(Object) }),
+      expect.objectContaining({
+        identity: 'beto',
+        avatarUrl: 'http://x/beto.png',
+        camera: expect.any(Object),
+      }),
       expect.objectContaining({ identity: 'ana', avatarUrl: null, camera: null }),
     ]);
   });
@@ -805,8 +992,17 @@ describe('VoiceProvider mobile — llamada privada: iniciar (CA1)', () => {
     expect(native.audioSession.startAudioSession).toHaveBeenCalled();
     expect(lk.instances[0].connect).toHaveBeenCalledWith('wss://sfu', 'token-call');
     expect(result.current.status).toBe('connected');
-    expect(result.current.activeCall).toMatchObject({ id: 'call-1', role: 'caller', phase: 'ringing', peer: BETO });
-    expect(result.current.activeChannel).toMatchObject({ callId: 'call-1', name: 'Beto', serverId: null });
+    expect(result.current.activeCall).toMatchObject({
+      id: 'call-1',
+      role: 'caller',
+      phase: 'ringing',
+      peer: BETO,
+    });
+    expect(result.current.activeChannel).toMatchObject({
+      callId: 'call-1',
+      name: 'Beto',
+      serverId: null,
+    });
   });
 
   it('cuando el otro atiende pasa a "en curso" (CA2)', async () => {
@@ -847,7 +1043,10 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
   it('CA1: call:incoming muestra la llamada entrante con quien llama', async () => {
     const { result } = setup();
     await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
-    expect(result.current.incomingCall).toMatchObject({ id: 'call-9', caller: { id: 'beto', name: 'Beto' } });
+    expect(result.current.incomingCall).toMatchObject({
+      id: 'call-9',
+      caller: { id: 'beto', name: 'Beto' },
+    });
   });
 
   it('ignora una llamada entrante dirigida a otro usuario', async () => {
@@ -864,7 +1063,11 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
     expect(callsApi.accept).toHaveBeenCalledWith('call-9');
     expect(lk.instances[0].connect).toHaveBeenCalledWith('wss://sfu', 'token-call');
     expect(result.current.incomingCall).toBeNull();
-    expect(result.current.activeCall).toMatchObject({ role: 'callee', phase: 'active', peer: { name: 'Beto' } });
+    expect(result.current.activeCall).toMatchObject({
+      role: 'callee',
+      phase: 'active',
+      peer: { name: 'Beto' },
+    });
     expect(result.current.status).toBe('connected');
   });
 
@@ -901,7 +1104,11 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
   it('si quien llama corta antes de que atienda, el aviso desaparece y queda "llamada perdida"', async () => {
     const { result } = setup();
     await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
-    await act(async () => signals.handlers.onEnded?.(endedEvent({ callId: 'call-9', reason: 'cancelled', endedBy: 'beto' })));
+    await act(async () =>
+      signals.handlers.onEnded?.(
+        endedEvent({ callId: 'call-9', reason: 'cancelled', endedBy: 'beto' }),
+      ),
+    );
     expect(result.current.incomingCall).toBeNull();
     expect(result.current.callNotice).toMatch(/perdida de Beto/);
   });
@@ -915,7 +1122,12 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
 
   it('al abrir la app (o reconectar) recupera una llamada que sigue sonando', async () => {
     callsApi.current.mockResolvedValue({
-      call: { ...call('ringing'), callerId: 'beto', calleeId: 'me', caller: { name: 'Beto', avatarUrl: null } },
+      call: {
+        ...call('ringing'),
+        callerId: 'beto',
+        calleeId: 'me',
+        caller: { name: 'Beto', avatarUrl: null },
+      },
     });
     const { result } = setup();
     await act(async () => signals.handlers.onConnected?.());
@@ -923,7 +1135,9 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
   });
 
   it('al reabrir la app en plena llamada vuelve al audio con un token nuevo', async () => {
-    callsApi.current.mockResolvedValue({ call: { ...call('active'), callerId: 'beto', calleeId: 'me' } });
+    callsApi.current.mockResolvedValue({
+      call: { ...call('active'), callerId: 'beto', calleeId: 'me' },
+    });
     callsApi.access.mockResolvedValue({ call: call('active'), access: callAccess });
     const { result } = setup();
     await act(async () => signals.handlers.onConnected?.());
@@ -936,7 +1150,9 @@ describe('VoiceProvider mobile — llamada privada: terminar (CA3/CA4)', () => {
   it('CA3: si el destinatario rechaza, quien llamó se entera y se corta el audio', async () => {
     const { result } = setup();
     await act(() => result.current.startCall('conv-1', BETO));
-    await act(async () => signals.handlers.onEnded?.(endedEvent({ reason: 'rejected', endedBy: 'beto' })));
+    await act(async () =>
+      signals.handlers.onEnded?.(endedEvent({ reason: 'rejected', endedBy: 'beto' })),
+    );
 
     await waitFor(() => expect(result.current.status).toBe('idle'));
     expect(result.current.callNotice).toMatch(/Beto rechazó/);
@@ -947,7 +1163,9 @@ describe('VoiceProvider mobile — llamada privada: terminar (CA3/CA4)', () => {
   it('CA3: si no responde, quien llamó recibe "no respondió"', async () => {
     const { result } = setup();
     await act(() => result.current.startCall('conv-1', BETO));
-    await act(async () => signals.handlers.onEnded?.(endedEvent({ reason: 'missed', endedBy: null })));
+    await act(async () =>
+      signals.handlers.onEnded?.(endedEvent({ reason: 'missed', endedBy: null })),
+    );
     await waitFor(() => expect(result.current.callNotice).toMatch(/no respondió/));
     expect(result.current.activeCall).toBeNull();
   });

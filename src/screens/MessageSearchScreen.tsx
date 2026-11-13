@@ -59,7 +59,6 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
       .toLocaleLowerCase()
       .includes(authorQuery.trim().toLocaleLowerCase()),
   );
-  const back = () => go({ name: "server", server });
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",

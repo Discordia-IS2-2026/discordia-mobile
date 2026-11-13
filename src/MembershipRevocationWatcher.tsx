@@ -1,43 +1,98 @@
-import { Alert } from "react-native";
+import { useCallback, useContext, useEffect, useRef } from 'react';
+import { Alert, AppState } from 'react-native';
+import { NotificationEventsContext, useAuth, useMembershipEvents } from '@discordia/core';
+import { bannedNotice } from './bans';
+import { routeServerIds, useNav } from './navigation';
+import type { Route } from './navigation';
+import { useVoice } from './voice/useVoice';
+import { useServers } from './servers';
 
-import { useMembershipEvents } from "@discordia/core";
-
-import { bannedNotice } from "./bans";
-import { routeServerId, useNav } from "./navigation";
-import type { Route } from "./navigation";
-import { useVoice } from "./voice/useVoice";
-
-function routeServerName(route: Route): string | undefined {
-  return "server" in route ? route.server?.name : undefined;
+function routeServerName(route: Route, serverId: string): string | undefined {
+  if ('server' in route && route.server?.id === serverId) return route.server.name;
+  return 'back' in route && route.back ? routeServerName(route.back, serverId) : undefined;
 }
 
-/**
- * Al usuario actual se le cerró la membresía de un servidor (lo vetaron, o salió
- * desde otro dispositivo). Llega por el socket de notificaciones (membership.revoked).
- *
- * - Si está en una pantalla de ese servidor, vuelve al inicio (que vuelve a pedir
- *   la lista de servidores al montarse).
- * - Si está en una llamada de voz de ese servidor, la corta.
- * - Si fue un veto, lo avisa.
- *
- * No renderiza nada: va una sola vez, adentro de la navegación y de VoiceProvider.
- */
+/** Socket invalidations + authoritative foreground/reconnect recovery, including back routes. */
 export function MembershipRevocationWatcher() {
-  const { route, go } = useNav();
-  const { activeChannel, leave } = useVoice();
+  const { user } = useAuth();
+  const nav = useNav();
+  const voice = useVoice();
+  const servers = useServers();
+  const { subscribe } = useContext(NotificationEventsContext);
+  const latest = useRef({ nav, voice, servers, actor: user?.id });
+  latest.current = { nav, voice, servers, actor: user?.id };
+  const names = useRef(new Map<string, string>());
+  servers.servers.forEach((server) => names.current.set(server.id, server.name));
+  const sequence = useRef(0);
+
+  const revoke = useCallback((serverId: string, reason?: string) => {
+    const { nav: currentNav, voice: currentVoice, servers: currentServers } = latest.current;
+    const name = routeServerName(currentNav.route, serverId) ?? names.current.get(serverId);
+    const relevant =
+      routeServerIds(currentNav.route).includes(serverId) ||
+      currentVoice.activeChannel?.serverId === serverId;
+    currentServers.removeServer(serverId);
+    currentNav.exitRevokedServer(serverId);
+    if (currentVoice.activeChannel?.serverId === serverId) void currentVoice.leave();
+    if (reason === 'BANNED') Alert.alert('Te vetaron', bannedNotice(name));
+    else if (reason === 'KICKED')
+      Alert.alert(
+        'Te expulsaron',
+        `Perdiste acceso${name ? ` a ${name}` : ' al servidor'}. Podés volver con una nueva invitación.`,
+      );
+    else if (!reason && relevant)
+      Alert.alert(
+        'Acceso al servidor actualizado',
+        `Ya no tenés acceso${name ? ` a ${name}` : ' a este servidor'}.`,
+      );
+  }, []);
+
+  const revalidate = useCallback(async () => {
+    const ticket = ++sequence.current;
+    const before = latest.current;
+    const actor = before.actor;
+    if (!actor) return;
+    const ids = new Set([
+      ...before.servers.servers.map((server) => server.id),
+      ...routeServerIds(before.nav.route),
+    ]);
+    if (before.voice.activeChannel?.serverId) ids.add(before.voice.activeChannel.serverId);
+    const list = await before.servers.reload();
+    if (!list || ticket !== sequence.current || latest.current.actor !== actor) return;
+    const visible = new Set(list.map((server) => server.id));
+    list.forEach((server) => {
+      names.current.set(server.id, server.name);
+      latest.current.nav.restoreServerAccess(server.id);
+    });
+    ids.forEach((id) => {
+      if (!visible.has(id)) revoke(id);
+    });
+  }, [revoke]);
+
+  useEffect(() => {
+    void revalidate();
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void revalidate();
+    });
+    const unsubscribe = subscribe({ onConnect: () => void revalidate() });
+    return () => {
+      sequence.current++;
+      foreground.remove();
+      unsubscribe();
+    };
+  }, [user?.id, revalidate, subscribe]);
 
   useMembershipEvents({
     onRevoked: (event) => {
-      const isCurrentServer = routeServerId(route) === event.serverId;
-      const serverName = isCurrentServer ? routeServerName(route) : undefined;
-
-      if (activeChannel?.serverId === event.serverId) void leave();
-      if (isCurrentServer) go({ name: "home" });
-      if (event.reason === "BANNED") {
-        Alert.alert("Te vetaron", bannedNotice(serverName));
+      sequence.current++;
+      revoke(event.serverId, event.reason);
+    },
+    onMemberAdded: (event) => {
+      if (event.userId === latest.current.actor) {
+        latest.current.nav.restoreServerAccess(event.serverId);
+        void revalidate();
       }
     },
   });
-
   return null;
 }

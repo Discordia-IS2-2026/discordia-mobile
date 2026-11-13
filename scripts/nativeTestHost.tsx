@@ -44,14 +44,19 @@ export function Pressable({
   onPress,
   onLongPress,
 }: NativeProps & {
-  accessibilityState?: { selected?: boolean };
+  accessibilityState?: { selected?: boolean; checked?: boolean };
   accessibilityHint?: string;
 }) {
   const isTab = accessibilityRole === "tab";
   const hintId = useId();
   return (
     <div
-      role={isTab ? "tab" : "button"}
+      role={isTab ? "tab" : accessibilityRole === "radio" ? "radio" : "button"}
+      aria-checked={
+        accessibilityRole === "radio"
+          ? Boolean(accessibilityState?.checked)
+          : undefined
+      }
       aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
@@ -70,7 +75,9 @@ export function Pressable({
         <span data-hint={accessibilityHint} hidden id={hintId} />
       ) : null}
       {typeof children === "function"
-        ? (children as (state: { pressed: boolean }) => ReactNode)({ pressed: false })
+        ? (children as (state: { pressed: boolean }) => ReactNode)({
+            pressed: false,
+          })
         : children}
     </div>
   );
@@ -213,7 +220,9 @@ export function Image({
   source?: { uri?: string };
   accessibilityLabel?: string;
 }) {
-  return source?.uri ? <img src={source.uri} alt={accessibilityLabel ?? ""} /> : null;
+  return source?.uri ? (
+    <img src={source.uri} alt={accessibilityLabel ?? ""} />
+  ) : null;
 }
 export function ActivityIndicator() {
   return <div role="progressbar" />;
@@ -311,7 +320,10 @@ class AnimatedValue {
     return this;
   }
 }
-const noopAnimation = () => ({ start: (callback?: () => void) => callback?.(), stop: () => undefined });
+const noopAnimation = () => ({
+  start: (callback?: () => void) => callback?.(),
+  stop: () => undefined,
+});
 export const Animated = {
   View,
   Text,

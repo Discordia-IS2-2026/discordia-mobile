@@ -31,13 +31,21 @@ import { Avatar } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { PresenceStatusCard } from '../components/PresenceStatusCard';
 import { PushPreferencesCard } from '../components/PushPreferencesCard';
-import { CalendarIcon, CameraIcon, LogOutIcon, XIcon } from '../components/icons';
+import {
+  CalendarIcon,
+  CameraIcon,
+  LogOutIcon,
+  XIcon,
+} from '../components/icons';
 import { useDirectMessages } from '../directMessages';
 import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { useLogout } from '../useLogout';
 import { colors, radius, spacing } from '../theme';
+import { Crown } from 'lucide-react-native';
+import { usePremium } from '../premium/PremiumProvider';
+import { PremiumBadge } from '../premium/PremiumBadge';
 
 function formatJoinDate(isoDate: string): string {
   const date = new Date(isoDate);
@@ -56,6 +64,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 export function ProfileScreen() {
+  const premium = usePremium();
   const { user, updateUser } = useAuth();
   const { presence } = useUserPresence(user ? [user.id] : []);
   const { go } = useNav();
@@ -69,7 +78,9 @@ export function ProfileScreen() {
   const [name, setName] = useState('');
   const [bio, setBio] = useState('');
   const [customStatus, setCustomStatus] = useState('');
-  const [customStatusEmoji, setCustomStatusEmoji] = useState<string | null>(null);
+  const [customStatusEmoji, setCustomStatusEmoji] = useState<string | null>(
+    null,
+  );
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   // Foto nueva elegida (se sube al guardar, como en la web) o quitar la actual.
   const [avatarPicked, setAvatarPicked] = useState<PickedAvatar | null>(null);
@@ -156,7 +167,11 @@ export function ProfileScreen() {
     });
     const asset = result.assets?.[0];
     if (result.canceled || !asset) return;
-    const picked = { uri: asset.uri, mimeType: asset.mimeType, fileSize: asset.fileSize };
+    const picked = {
+      uri: asset.uri,
+      mimeType: asset.mimeType,
+      fileSize: asset.fileSize,
+    };
     const problem = avatarProblem(picked);
     if (problem) {
       setError(problem);
@@ -173,9 +188,12 @@ export function ProfileScreen() {
 
   const displayName = profile?.name ?? user?.name ?? '';
   // Lo que se ve: la foto elegida, o la actual salvo que la hayan quitado.
-  const shownAvatar = avatarPicked?.uri ?? (avatarRemoved ? null : profile?.avatar_url);
+  const shownAvatar =
+    avatarPicked?.uri ?? (avatarRemoved ? null : profile?.avatar_url);
   const email = profile?.email ?? user?.email ?? '';
-  const handle = email.includes('@') ? email.slice(0, email.indexOf('@')) : email;
+  const handle = email.includes('@')
+    ? email.slice(0, email.indexOf('@'))
+    : email;
   const joined = profile?.created_at ? formatJoinDate(profile.created_at) : '';
   const currentBio = profile?.bio ?? '';
   const currentCustomStatus = formatCustomStatus(profile);
@@ -213,7 +231,10 @@ export function ProfileScreen() {
               accessibilityRole="button"
               disabled={isSubmitting}
               onPress={() => setIsAvatarSheetOpen(true)}
-              style={({ pressed }) => [styles.avatar, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.avatar,
+                pressed && styles.pressed,
+              ]}
             >
               <Avatar
                 name={displayName || '?'}
@@ -240,7 +261,10 @@ export function ProfileScreen() {
           {!isEditing ? (
             <Pressable
               onPress={() => setIsEditing(true)}
-              style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.editButton,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.editButtonText}>Editar perfil</Text>
             </Pressable>
@@ -323,7 +347,10 @@ export function ProfileScreen() {
               <Pressable
                 disabled={isSubmitting}
                 onPress={handleSave}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && styles.pressed,
+                ]}
               >
                 {isSubmitting ? (
                   <ActivityIndicator color={colors.textStrong} size="small" />
@@ -350,19 +377,35 @@ export function ProfileScreen() {
           ) : (
             <>
               <View style={styles.identity}>
-                <Text numberOfLines={1} style={styles.name}>
-                  {displayName}
-                </Text>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: spacing.sm,
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.name, { flexShrink: 1 }]}
+                  >
+                    {displayName}
+                  </Text>
+                  <PremiumBadge />
+                </View>
                 {currentCustomStatus ? (
                   <Text style={styles.customStatus}>{currentCustomStatus}</Text>
                 ) : null}
                 {handle ? <Text style={styles.handle}>@{handle}</Text> : null}
-                {currentBio ? <Text style={styles.bio}>{currentBio}</Text> : null}
+                {currentBio ? (
+                  <Text style={styles.bio}>{currentBio}</Text>
+                ) : null}
               </View>
 
               <View style={styles.chips}>
                 <View style={[styles.chip, styles.chipGreen]}>
-                  <Text style={[styles.chipText, styles.chipTextGreen]}>En línea</Text>
+                  <Text style={[styles.chipText, styles.chipTextGreen]}>
+                    En línea
+                  </Text>
                 </View>
                 {joined ? (
                   <View style={[styles.chip, styles.chipViolet]}>
@@ -399,14 +442,37 @@ export function ProfileScreen() {
           <PresenceStatusCard />
           <PushPreferencesCard />
           <Pressable
+            accessibilityHint="Consultar Premium y administrar su renovación"
+            onPress={() => go({ name: 'premium' })}
+            style={styles.securityRow}
+            accessibilityRole="button"
+            accessibilityLabel="Discordia Premium"
+          >
+            <Crown size={22} color={colors.accentSoft} />
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Discordia Premium</Text>
+              <Text style={styles.securitySubtitle}>
+                {premium?.status === 'error'
+                  ? 'Estado sin verificar. Consultá o reintentá.'
+                  : 'Suscripción, insignia y renovación'}
+              </Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+          <Pressable
             accessibilityHint="Verificación en dos pasos y códigos de recuperación"
             accessibilityRole="button"
             onPress={() => go({ name: 'security' })}
-            style={({ pressed }) => [styles.securityRow, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.securityRow,
+              pressed && styles.pressed,
+            ]}
           >
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Seguridad</Text>
-              <Text style={styles.securitySubtitle}>Verificación en dos pasos</Text>
+              <Text style={styles.securitySubtitle}>
+                Verificación en dos pasos
+              </Text>
             </View>
             <Text style={styles.securityChevron}>›</Text>
           </Pressable>
@@ -423,7 +489,9 @@ export function ProfileScreen() {
             ]}
           >
             <LogOutIcon color={colors.danger} />
-            <Text style={[styles.securityTitle, styles.sheetDangerText]}>Cerrar sesión</Text>
+            <Text style={[styles.securityTitle, styles.sheetDangerText]}>
+              Cerrar sesión
+            </Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -440,7 +508,10 @@ export function ProfileScreen() {
             setIsAvatarSheetOpen(false);
             void handlePickAvatar();
           }}
-          style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.sheetOption,
+            pressed && styles.pressed,
+          ]}
         >
           <Text style={styles.sheetOptionText}>Elegir foto</Text>
         </Pressable>
@@ -452,15 +523,23 @@ export function ProfileScreen() {
               setAvatarRemoved(true);
               setIsAvatarSheetOpen(false);
             }}
-            style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.sheetOption,
+              pressed && styles.pressed,
+            ]}
           >
-            <Text style={[styles.sheetOptionText, styles.sheetDangerText]}>Quitar foto</Text>
+            <Text style={[styles.sheetOptionText, styles.sheetDangerText]}>
+              Quitar foto
+            </Text>
           </Pressable>
         ) : null}
         <Pressable
           accessibilityRole="button"
           onPress={() => setIsAvatarSheetOpen(false)}
-          style={({ pressed }) => [styles.sheetOption, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.sheetOption,
+            pressed && styles.pressed,
+          ]}
         >
           <Text style={styles.sheetOptionText}>Cancelar</Text>
         </Pressable>

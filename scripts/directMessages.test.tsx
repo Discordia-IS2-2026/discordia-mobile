@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
+  billingApi,
   UnreadContext,
   clearUserProfilesCache,
   configureDiscordia,
@@ -267,6 +268,11 @@ beforeEach(() => {
   messages = [{ ...initial }];
   reactions = [];
   requests = [];
+  // Public badges are a read-only POST, covered separately; keep these request
+  // assertions focused on DM/block/ownership mutations, not unrelated profile reads.
+  vi.spyOn(billingApi, "getPublicBadges").mockImplementation(async (ids) =>
+    ids.map((userId) => ({ userId, premium: false })),
+  );
   failSend =
     historyError =
     inboxError =
@@ -499,7 +505,9 @@ describe("Mobile direct messages", () => {
     voiceMock.value.activeCall = { conversationId: CHAT };
     open();
     await screen.findByText(initial.content);
-    expect(screen.getByRole("button", { name: "Llamada en curso" })).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Llamada en curso" }),
+    ).toHaveAttribute("aria-disabled", "true");
     voiceMock.value.activeCall = null;
   });
 
@@ -862,6 +870,7 @@ describe("Mobile direct messages", () => {
         "Mandar MD",
         "Transferir propiedad",
         "Reportar",
+        "Expulsar del servidor",
         "Vetar",
         "Bloquear usuario",
         "Cancelar",

@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 
-import type { Channel, GoogleUsernameRequired, ServerSummary } from "@discordia/core";
+import type {
+  Channel,
+  GoogleUsernameRequired,
+  ServerSummary,
+} from "@discordia/core";
 import type { PropsWithChildren } from "react";
 
 /** Pestañas del centro de notificaciones. */
@@ -25,7 +29,12 @@ export type Route =
   | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
   | { name: "server"; server: ServerSummary; key?: number }
-  | { name: "channel"; channel: Channel; server: ServerSummary; messageId?: string }
+  | {
+      name: "channel";
+      channel: Channel;
+      server: ServerSummary;
+      messageId?: string;
+    }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
@@ -33,7 +42,7 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
-  /** Monetización (solo front): pantalla de Discordia Premium. */
+  /** Premium returns to its entry screen, preserving revocation checks on `back`. */
   | { name: "premium"; back?: Route }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
@@ -61,29 +70,54 @@ export type NavigationGuard = (next: Route, proceed: () => void) => void;
 /** Servidor al que pertenece la pantalla, o undefined si no es de ningún servidor. */
 export function routeServerId(route: Route): string | undefined {
   switch (route.name) {
-    case 'server':
-    case 'channel':
-    case 'message-search':
-    case 'members':
-    case 'bans':
-    case 'reports':
-    case 'roles':
-    case 'role-editor':
-    case 'channel-permissions':
+    case "server":
+    case "channel":
+    case "message-search":
+    case "members":
+    case "bans":
+    case "reports":
+    case "roles":
+    case "role-editor":
+    case "channel-permissions":
       return route.server.id;
-    case 'channel-link':
+    case "channel-link":
       return route.serverId;
-    case 'transfers':
+    case "transfers":
       return route.serverId ?? route.server?.id;
     default:
       return undefined;
   }
 }
 
+/** Includes nested return destinations, not just the currently visible screen. */
+export function routeServerIds(route: Route): string[] {
+  const id = routeServerId(route);
+  return [
+    ...(id ? [id] : []),
+    ...("back" in route && route.back ? routeServerIds(route.back) : []),
+  ];
+}
+
+export function sanitizeRevokedRoute(
+  route: Route,
+  revoked: ReadonlySet<string>,
+): Route {
+  const id = routeServerId(route);
+  if (id && revoked.has(id)) return { name: "home" };
+  if ("back" in route && route.back) {
+    const back = sanitizeRevokedRoute(route.back, revoked);
+    if (back !== route.back) return { ...route, back };
+  }
+  return route;
+}
+
 interface NavigationValue {
   route: Route;
   go: (route: Route) => void;
   registerGuard: (guard: NavigationGuard) => () => void;
+  /** Security revocation invalidates server drafts; never keep a revoked route open. */
+  exitRevokedServer: (serverId?: string) => void;
+  restoreServerAccess: (serverId: string) => void;
 }
 
 const NavigationContext = createContext<NavigationValue | null>(null);
@@ -99,6 +133,9 @@ export function useNav(): NavigationValue {
 export function NavigationProvider({ children }: PropsWithChildren) {
   const [route, setRoute] = useState<Route>({ name: "login" });
   const guard = useRef<NavigationGuard | null>(null);
+  const revoked = useRef(new Set<string>());
+  const routeRef = useRef(route);
+  routeRef.current = route;
 
   const registerGuard = useCallback((nextGuard: NavigationGuard) => {
     guard.current = nextGuard;
@@ -108,13 +145,35 @@ export function NavigationProvider({ children }: PropsWithChildren) {
   }, []);
 
   const go = useCallback((next: Route) => {
-    if (guard.current) guard.current(next, () => setRoute(next));
-    else setRoute(next);
+    const proceed = () => setRoute(sanitizeRevokedRoute(next, revoked.current));
+    if (guard.current)
+      guard.current(sanitizeRevokedRoute(next, revoked.current), proceed);
+    else proceed();
+  }, []);
+
+  const exitRevokedServer = useCallback((serverId?: string) => {
+    if (!serverId) {
+      guard.current = null;
+      setRoute({ name: "home" });
+      return;
+    }
+    revoked.current.add(serverId);
+    if (routeServerId(routeRef.current) === serverId) guard.current = null;
+    setRoute((current) => sanitizeRevokedRoute(current, revoked.current));
+  }, []);
+  const restoreServerAccess = useCallback((serverId: string) => {
+    revoked.current.delete(serverId);
   }, []);
 
   const value = useMemo(
-    () => ({ route, go, registerGuard }),
-    [route, go, registerGuard],
+    () => ({
+      route,
+      go,
+      registerGuard,
+      exitRevokedServer,
+      restoreServerAccess,
+    }),
+    [route, go, registerGuard, exitRevokedServer, restoreServerAccess],
   );
 
   return (

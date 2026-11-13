@@ -15,7 +15,7 @@ import {
   serversApi,
   usersApi,
 } from "@discordia/core";
-import { NavigationProvider } from "../src/navigation";
+import { NavigationProvider, useNav } from "../src/navigation";
 import { MessageSearchScreen } from "../src/screens/MessageSearchScreen";
 
 vi.mock("react-native", async () => ({
@@ -76,6 +76,51 @@ afterEach(() => {
 });
 
 describe("Mobile server message search", () => {
+  function RouteProbe() {
+    const { route } = useNav();
+    return <output data-testid="search-route">{JSON.stringify(route)}</output>;
+  }
+
+  it.each([true, false])(
+    "opens the exact search result only when its channel is visible (%s)",
+    async (visible) => {
+      const channel = {
+        id: result.channelId,
+        serverId: server.id,
+        name: "general",
+        type: "TEXT" as const,
+        categoryId: null,
+        position: 0,
+        topic: null,
+        createdAt: result.createdAt,
+        effectivePermissions: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+      };
+      vi.mocked(serversApi.listChannels).mockResolvedValue(
+        visible ? [channel] : [],
+      );
+      render(
+        <NavigationProvider>
+          <MessageSearchScreen server={server} />
+          <RouteProbe />
+        </NavigationProvider>,
+      );
+      fireEvent.change(screen.getByLabelText("Texto del mensaje"), {
+        target: { value: "entrega" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+      const open = await screen.findByRole("button", { name: "Ver mensaje" });
+      if (visible) expect(open).not.toHaveAttribute("aria-disabled", "true");
+      else expect(open).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(open);
+      const route = JSON.parse(screen.getByTestId("search-route").textContent!);
+      expect(route).toEqual(
+        visible
+          ? { name: "channel", server, channel, messageId: result.messageId }
+          : { name: "login" },
+      );
+    },
+  );
+
   it("shows profile photos and initials in the author list, filters by name and selects a member", async () => {
     vi.mocked(serversApi.listMembers).mockResolvedValue({
       data: [AUTHOR, "author-b"].map((userId) => ({

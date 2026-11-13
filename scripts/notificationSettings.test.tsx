@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
+import type * as Core from "@discordia/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -61,7 +62,7 @@ const mocks = vi.hoisted(() => ({
   canManage: false,
 }));
 vi.mock("@discordia/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@discordia/core")>();
+  const actual = await importOriginal<typeof Core>();
   return {
     ...actual,
     serversApi: {
@@ -235,7 +236,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     const sheet = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(sheet).getByRole("button", { name: "Ninguno" }),
+        within(sheet).getByRole("radio", { name: "Ninguno" }),
       ).toHaveTextContent("●"),
     );
     // Las opciones de nivel (radios en nativo), en orden; solo la elegida con ●.
@@ -244,23 +245,29 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
       "Solo menciones",
       "Ninguno",
       "Usar la del servidor (Todos)",
-    ].map((name) => within(sheet).getByRole("button", { name }));
+    ].map((name) => within(sheet).getByRole("radio", { name }));
     expect(levels.map((level) => level.textContent)).toEqual([
       "Todos",
       "Solo menciones",
       "Ninguno●",
       "Usar la del servidor (Todos)",
     ]);
+    expect(levels.map((level) => level.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "false",
+      "true",
+      "false",
+    ]);
 
     fireEvent.click(
-      within(sheet).getByRole("button", { name: "Solo menciones" }),
+      within(sheet).getByRole("radio", { name: "Solo menciones" }),
     );
     expect(api.putChannel).toHaveBeenCalledWith("s1", "c1", {
       level: "mentions",
       muted: false,
     });
     fireEvent.click(
-      within(sheet).getByRole("button", {
+      within(sheet).getByRole("radio", {
         name: "Usar la del servidor (Todos)",
       }),
     );
@@ -318,7 +325,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     const settings = await screen.findByRole("dialog");
     // Sin configuración: Solo menciones (el default) marcado; no hay "Usar la predeterminada".
     expect(
-      within(settings).getByRole("button", { name: "Solo menciones" }),
+      within(settings).getByRole("radio", { name: "Solo menciones" }),
     ).toHaveTextContent("●");
     expect(within(settings).queryByText(/predeterminada/)).toBeNull();
     fireEvent.click(
@@ -328,7 +335,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
       level: null,
       muted: true,
     });
-    fireEvent.click(within(settings).getByRole("button", { name: "Todos" }));
+    fireEvent.click(within(settings).getByRole("radio", { name: "Todos" }));
     expect(api.putServer).toHaveBeenLastCalledWith("s1", {
       level: "all",
       muted: true,
@@ -354,11 +361,11 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     const settings = await screen.findByRole("dialog");
     await waitFor(() =>
       expect(
-        within(settings).getByRole("button", { name: "Ninguno" }),
+        within(settings).getByRole("radio", { name: "Ninguno" }),
       ).toHaveTextContent("●"),
     );
     fireEvent.click(
-      within(settings).getByRole("button", { name: "Solo menciones" }),
+      within(settings).getByRole("radio", { name: "Solo menciones" }),
     );
     expect(api.deleteServer).toHaveBeenCalledWith("s1");
     expect(api.putServer).not.toHaveBeenCalled();
@@ -377,7 +384,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     ).toBeInTheDocument();
     expect(
       within(
-        within(settings).getByRole("button", { name: "Ninguno" }),
+        within(settings).getByRole("radio", { name: "Ninguno" }),
       ).getByText("Sin avisos, salvo en los canales que configures aparte"),
     ).toBeInTheDocument();
     fireEvent.click(within(settings).getByRole("button", { name: "Cerrar" }));
@@ -386,7 +393,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).queryByText(/Sin avisos, salvo/)).toBeNull();
     expect(
-      within(sheet).getByRole("button", {
+      within(sheet).getByRole("radio", {
         name: "Usar la del servidor (Solo menciones)",
       }),
     ).toBeInTheDocument();

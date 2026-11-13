@@ -7,11 +7,13 @@ export function ActionSheet({
   title,
   visible,
   onClose,
+  dismissible = true,
 }: {
   children: ReactNode;
   title: string;
   visible: boolean;
   onClose: () => void;
+  dismissible?: boolean;
 }) {
   return (
     <Modal
@@ -21,12 +23,14 @@ export function ActionSheet({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Cerrar menú"
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-        />
+        {dismissible && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar menú"
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+          />
+        )}
         <View style={styles.sheet} accessibilityViewIsModal>
           <Text style={styles.title}>{title}</Text>
           {children}
