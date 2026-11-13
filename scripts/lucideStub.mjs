@@ -1,13 +1,14 @@
 // Stub para los tests de jsdom: lucide-react-native importa react-native-svg,
 // que a su vez importa react-native (Flow) y vitest no puede parsearlo.
 // Los tests verifican comportamiento, no íconos.
-import { createElement } from 'react';
+import { createElement } from "react";
 
-const Icon = () => createElement('span');
+const Icon = () => createElement("span");
 
 export const ArrowLeft = Icon;
 export const Bell = Icon;
 export const Calendar = Icon;
+export const Crown = Icon;
 export const ChevronDown = Icon;
 export const Compass = Icon;
 export const EllipsisVertical = Icon;

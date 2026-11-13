@@ -7,6 +7,36 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ---
 
+## Kick y Premium
+
+- En **Miembros**, abrí las opciones de otro miembro y elegí **Expulsar del
+  servidor**. Solo owner/ADMINISTRATOR ven esta acción; Servers valida la jerarquía
+  vigente. La confirmación aclara que puede regresar con una invitación y no crea
+  un ban. La notificación `membership.revoked` retira al usuario expulsado de las
+  pantallas del servidor y de su llamada, incluso con un borrador administrativo.
+- En **Mi perfil → Discordia Premium**, consultá planes, contratación y cobertura
+  pagada. **Continuar con Mercado Pago** abre el checkout alojado en el navegador.
+  Volvé manualmente a la app: se consulta Billing al recuperar primer plano, sin
+  dar por confirmado el pago. También está disponible **Actualizar estado**.
+- **Cancelar renovación** requiere confirmación. Una respuesta pendiente de
+  verificación no se presenta como éxito y puede consultarse nuevamente. Los
+  períodos pagados mantienen su vigencia y la corona del perfil hasta vencer.
+- Los clientes compartidos `billingApi` usan el Gateway autenticado e
+  `Idempotency-Key`; no se guardan credenciales de Mercado Pago ni tarjetas.
+  La única ventaja anunciada es la insignia, no adjuntos, emojis ni boosts.
+
+El entorno debe desplegar las rutas Billing y Kick de Gateway/Servers y disponer
+de un catálogo Billing. La versión de Servers sin Kick responderá sin implementar
+esa operación. El retorno de Mercado Pago utiliza la URL configurada en Billing;
+no se agregaron deep links nativos. Probar con cuentas y credenciales de prueba,
+nunca pagos reales para validar la interfaz.
+
+Pruebas específicas (todas las operaciones financieras están simuladas):
+
+```bash
+npm run test:editor -- scripts/premium.test.tsx scripts/bans.test.tsx
+```
+
 ## Requisitos
 
 ### Incidencias de la plataforma

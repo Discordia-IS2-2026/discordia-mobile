@@ -499,7 +499,9 @@ describe("Mobile direct messages", () => {
     voiceMock.value.activeCall = { conversationId: CHAT };
     open();
     await screen.findByText(initial.content);
-    expect(screen.getByRole("button", { name: "Llamada en curso" })).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Llamada en curso" }),
+    ).toHaveAttribute("aria-disabled", "true");
     voiceMock.value.activeCall = null;
   });
 
@@ -862,6 +864,7 @@ describe("Mobile direct messages", () => {
         "Mandar MD",
         "Transferir propiedad",
         "Reportar",
+        "Expulsar del servidor",
         "Vetar",
         "Bloquear usuario",
         "Cancelar",

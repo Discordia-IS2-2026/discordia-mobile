@@ -7,7 +7,11 @@ import {
   useState,
 } from "react";
 
-import type { Channel, GoogleUsernameRequired, ServerSummary } from "@discordia/core";
+import type {
+  Channel,
+  GoogleUsernameRequired,
+  ServerSummary,
+} from "@discordia/core";
 import type { PropsWithChildren } from "react";
 
 /** Pestañas del centro de notificaciones. */
@@ -33,6 +37,7 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
+  | { name: "premium" }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
@@ -59,19 +64,19 @@ export type NavigationGuard = (next: Route, proceed: () => void) => void;
 /** Servidor al que pertenece la pantalla, o undefined si no es de ningún servidor. */
 export function routeServerId(route: Route): string | undefined {
   switch (route.name) {
-    case 'server':
-    case 'channel':
-    case 'message-search':
-    case 'members':
-    case 'bans':
-    case 'reports':
-    case 'roles':
-    case 'role-editor':
-    case 'channel-permissions':
+    case "server":
+    case "channel":
+    case "message-search":
+    case "members":
+    case "bans":
+    case "reports":
+    case "roles":
+    case "role-editor":
+    case "channel-permissions":
       return route.server.id;
-    case 'channel-link':
+    case "channel-link":
       return route.serverId;
-    case 'transfers':
+    case "transfers":
       return route.serverId ?? route.server?.id;
     default:
       return undefined;
@@ -82,6 +87,8 @@ interface NavigationValue {
   route: Route;
   go: (route: Route) => void;
   registerGuard: (guard: NavigationGuard) => () => void;
+  /** Security revocation invalidates server drafts; never keep a revoked route open. */
+  exitRevokedServer: () => void;
 }
 
 const NavigationContext = createContext<NavigationValue | null>(null);
@@ -110,9 +117,14 @@ export function NavigationProvider({ children }: PropsWithChildren) {
     else setRoute(next);
   }, []);
 
+  const exitRevokedServer = useCallback(() => {
+    guard.current = null;
+    setRoute({ name: "home" });
+  }, []);
+
   const value = useMemo(
-    () => ({ route, go, registerGuard }),
-    [route, go, registerGuard],
+    () => ({ route, go, registerGuard, exitRevokedServer }),
+    [route, go, registerGuard, exitRevokedServer],
   );
 
   return (

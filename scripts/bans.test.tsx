@@ -266,6 +266,130 @@ const openMemberActions = async (name: string) => {
 };
 
 describe("Vetar desde la lista de miembros", () => {
+  it("expulsa por membershipId solo después de confirmar y actualiza la lista sin banear", async () => {
+    const kick = vi
+      .spyOn(serversApi, "kickMember")
+      .mockImplementation(async () => {
+        vi.mocked(serversApi.listMembers).mockResolvedValue({
+          data: [member(OWNER)],
+          nextCursor: null,
+        });
+      });
+    const ban = vi.spyOn(serversApi, "banMember");
+    renderApp({ name: "members", server });
+    const menu = await openMemberActions("Mario");
+    fireEvent.click(
+      within(menu).getByRole("button", { name: "Expulsar del servidor" }),
+    );
+    expect(
+      screen.getByText(/Podrá volver a unirse con una invitación nueva/),
+    ).toBeVisible();
+    expect(kick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(kick).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(await openMemberActions("Mario")).getByRole("button", {
+        name: "Expulsar del servidor",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar expulsión" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Acciones para Mario" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(kick).toHaveBeenCalledExactlyOnceWith(
+      server.id,
+      member(MEMBER).membershipId,
+    );
+    expect(ban).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "Kick no se ofrece sobre uno mismo ni el owner (admin=%s)",
+    async (admin) => {
+      vi.mocked(serversApi.getDefaultPermissions).mockResolvedValue(
+        permissionsFor(admin),
+      );
+      renderApp({ name: "members", server }, { userId: MEMBER });
+      const owner = await openMemberActions("Olga");
+      expect(
+        within(owner).queryByRole("button", { name: "Expulsar del servidor" }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(within(owner).getByRole("button", { name: "Cancelar" }));
+      const self = await openMemberActions("Mario");
+      expect(
+        within(self).queryByRole("button", { name: "Expulsar del servidor" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("MANAGE_ROLES sin ADMINISTRATOR no habilita Kick", async () => {
+    vi.mocked(serversApi.listMembers).mockResolvedValue({
+      data: [member(OWNER), member(MEMBER), member(OTHER)],
+      nextCursor: null,
+    });
+    vi.mocked(serversApi.getDefaultPermissions).mockResolvedValue({
+      ...permissionsFor(false),
+      actorPermissions: ["MANAGE_ROLES"],
+    });
+    renderApp({ name: "members", server }, { userId: MEMBER });
+    const menu = await openMemberActions("Nadia");
+    expect(
+      within(menu).queryByRole("button", { name: "Expulsar del servidor" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([403, 404, 409])(
+    "Kick conserva al miembro y muestra el error de Servers (%s)",
+    async (status) => {
+      vi.spyOn(serversApi, "kickMember").mockRejectedValue(
+        new ApiError("denied", status, {
+          detail: "target has an equal or higher role",
+        }),
+      );
+      renderApp({ name: "members", server });
+      fireEvent.click(
+        within(await openMemberActions("Mario")).getByRole("button", {
+          name: "Expulsar del servidor",
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirmar expulsión" }),
+      );
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Acciones para Mario" }),
+      ).toBeVisible();
+    },
+  );
+
+  it("Kick no permite dos DELETE mientras espera respuesta", async () => {
+    let resolve!: () => void;
+    const kick = vi.spyOn(serversApi, "kickMember").mockImplementation(
+      () =>
+        new Promise<void>((done) => {
+          resolve = done;
+        }),
+    );
+    renderApp({ name: "members", server });
+    fireEvent.click(
+      within(await openMemberActions("Mario")).getByRole("button", {
+        name: "Expulsar del servidor",
+      }),
+    );
+    const confirm = screen.getByRole("button", { name: "Confirmar expulsión" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(kick).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Cancelar" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await act(async () => resolve());
+  });
   it("el owner ve Vetar en el menú del miembro y Vetados en el header", async () => {
     renderApp({ name: "members", server });
 
@@ -388,6 +512,9 @@ describe("Vetar con un rol de administrador", () => {
     ).toBeInTheDocument();
     const otherMenu = await openMemberActions("Nadia");
     expect(
+      within(otherMenu).getByRole("button", { name: "Expulsar del servidor" }),
+    ).toBeVisible();
+    expect(
       within(otherMenu).getByRole("button", { name: "Vetar" }),
     ).toBeInTheDocument();
     fireEvent.click(
@@ -493,6 +620,50 @@ describe("Pantalla de vetos", () => {
 });
 
 describe("Eventos de membresía en vivo", () => {
+  it("Kick remoto fuerza la salida aun con un guard de borradores y corta acceso a canales", async () => {
+    const blockedNavigation = vi.fn();
+    function DraftGuard() {
+      const { route, registerGuard } = useNav();
+      useEffect(
+        () =>
+          route.name === "members"
+            ? registerGuard(blockedNavigation)
+            : undefined,
+        [route.name, registerGuard],
+      );
+      return null;
+    }
+    const initial: Route = { name: "members", server };
+    const voiceValue = voice({
+      status: "connected",
+      activeChannel: { id: "voice-1", name: "General", serverId: server.id },
+    });
+    renderApp(initial, {
+      userId: MEMBER,
+      voiceValue,
+      extra: (
+        <>
+          <Router initial={initial} />
+          <DraftGuard />
+        </>
+      ),
+    });
+    await screen.findByRole("button", { name: "Acciones para Olga" });
+    emit((listeners) =>
+      listeners.onRevoked?.({
+        serverId: server.id,
+        reason: "KICKED",
+        revokedAt: new Date().toISOString(),
+      }),
+    );
+    expect(await screen.findByText("inicio")).toBeVisible();
+    expect(blockedNavigation).not.toHaveBeenCalled();
+    expect(voiceValue.leave).toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(
+      "Te expulsaron",
+      expect.stringContaining("nueva invitación"),
+    );
+  });
   it("la lista de miembros se vuelve a pedir cuando alguien entra o sale", async () => {
     renderApp({ name: "members", server });
     await screen.findByRole("button", { name: "Acciones para Mario" });
