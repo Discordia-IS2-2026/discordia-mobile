@@ -29,7 +29,12 @@ export type Route =
   | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
   | { name: "server"; server: ServerSummary; key?: number }
-  | { name: "channel"; channel: Channel; server: ServerSummary }
+  | {
+      name: "channel";
+      channel: Channel;
+      server: ServerSummary;
+      messageId?: string;
+    }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
@@ -37,7 +42,8 @@ export type Route =
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
-  | { name: "premium" }
+  /** Premium returns to its entry screen, preserving revocation checks on `back`. */
+  | { name: "premium"; back?: Route }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */

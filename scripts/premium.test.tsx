@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { useEffect } from "react";
 import {
   act,
   cleanup,
@@ -25,8 +26,14 @@ import type {
   PremiumPlan,
   PremiumSubscription,
 } from "@discordia/core";
-import { Alert, Linking, setAppState } from "./nativeTestHost";
-import { NavigationProvider } from "../src/navigation";
+import {
+  Alert,
+  Linking,
+  pressHardwareBack,
+  setAppState,
+} from "./nativeTestHost";
+import { NavigationProvider, useNav } from "../src/navigation";
+import type { Route } from "../src/navigation";
 import { PremiumProvider, usePremium } from "../src/premium/PremiumProvider";
 import { PremiumBadge } from "../src/premium/PremiumBadge";
 import { PremiumScreen } from "../src/screens/PremiumScreen";
@@ -740,6 +747,103 @@ describe("Native Premium", () => {
     expect(
       screen.queryByRole("button", { name: "Continuar con Mercado Pago" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Premium navigation after merging the rail entry", () => {
+  function Destination({ back }: { back?: Route }) {
+    const { route, go, exitRevokedServer } = useNav();
+    useEffect(() => go({ name: "premium", back }), [go, back]);
+    return route.name === "premium" ? (
+      <>
+        <PremiumScreen back={route.back} />
+        <button onClick={() => exitRevokedServer("revoked-server")}>
+          Revoke return destination
+        </button>
+      </>
+    ) : (
+      <p data-testid="destination">{route.name}</p>
+    );
+  }
+  function renderNavigation(back?: Route) {
+    return render(
+      <AuthContext.Provider value={auth(actor)}>
+        <NavigationProvider>
+          <PremiumProvider>
+            <Destination back={back} />
+            <Probe />
+          </PremiumProvider>
+        </NavigationProvider>
+      </AuthContext.Provider>,
+    );
+  }
+
+  it.each(["button", "hardware"])(
+    "returns to the rail origin using %s",
+    async (control) => {
+      renderNavigation({ name: "home" });
+      await ready();
+      if (control === "button")
+        fireEvent.click(screen.getByRole("button", { name: "Volver" }));
+      else
+        act(() => {
+          pressHardwareBack();
+        });
+      expect(screen.getByTestId("destination")).toHaveTextContent("home");
+    },
+  );
+
+  it("keeps profile as the default return destination", async () => {
+    renderNavigation();
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Volver al perfil" }));
+    expect(screen.getByTestId("destination")).toHaveTextContent("profile");
+  });
+
+  it("blocks hardware back during a checkout request and keeps the real Billing flow", async () => {
+    let complete!: (value: PremiumSubscription) => void;
+    vi.mocked(billingApi.startCheckout).mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    renderNavigation({ name: "home" });
+    await ready();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+    );
+    act(() => {
+      pressHardwareBack();
+    });
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Operación en curso",
+      expect.any(String),
+    );
+    expect(screen.queryByTestId("destination")).not.toBeInTheDocument();
+    expect(billingApi.startCheckout).toHaveBeenCalledOnce();
+    await act(async () => complete(pending()));
+    expect(Linking.openURL).toHaveBeenCalledWith(checkoutUrl);
+    act(() => {
+      pressHardwareBack();
+    });
+    expect(screen.getByTestId("destination")).toHaveTextContent("home");
+  });
+
+  it("does not return from Premium to a server revoked while the screen is open", async () => {
+    renderNavigation({
+      name: "server",
+      server: {
+        id: "revoked-server",
+        name: "Servidor",
+        ownerId: actor,
+        iconUrl: null,
+      },
+    });
+    await ready();
+    fireEvent.click(screen.getByText("Revoke return destination"));
+    expect(screen.queryByTestId("destination")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Volver" }));
+    expect(screen.getByTestId("destination")).toHaveTextContent("home");
   });
 });
 

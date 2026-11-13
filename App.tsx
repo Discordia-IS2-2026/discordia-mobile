@@ -143,7 +143,7 @@ function AuthenticatedContent() {
     case "profile":
       return <ProfileScreen />;
     case "premium":
-      return <PremiumScreen />;
+      return <PremiumScreen back={route.back} />;
     case "security":
       return <SecurityScreen back={route.back} />;
     case "public-profile":
@@ -201,8 +201,9 @@ function AuthenticatedContent() {
     case "channel":
       return (
         <ChannelScreen
-          key={`${route.server.id}:${route.channel.id}`}
+          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ""}`}
           channel={route.channel}
+          initialMessageId={route.messageId}
           server={route.server}
         />
       );

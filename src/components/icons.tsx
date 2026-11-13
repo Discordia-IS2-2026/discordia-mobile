@@ -5,9 +5,12 @@ import {
   Camera,
   ChevronDown,
   Compass,
+  Crown,
   EllipsisVertical,
+  FileText,
   Gift,
   Hash,
+  Heart,
   LogOut,
   Mic,
   MicOff,
@@ -21,6 +24,7 @@ import {
   Send,
   Shield,
   Smile,
+  Sparkles,
   Users,
   Video,
   VideoOff,
@@ -72,6 +76,27 @@ export function ChevronDownIcon({ size = 14, color = colors.textTertiary, stroke
 
 export function XIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <X color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CrownIcon({
+  size = 18,
+  color = defaults.color,
+  strokeWidth = defaults.strokeWidth,
+  filled = false,
+}: IconProps & { filled?: boolean }) {
+  return <Crown color={color} fill={filled ? color : 'none'} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function FileTextIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <FileText color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function SparklesIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Sparkles color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function HeartIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Heart color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function ArrowLeftIcon({ size = 20, color = defaults.color, strokeWidth = 1.5 }: IconProps) {

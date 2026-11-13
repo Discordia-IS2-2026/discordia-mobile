@@ -59,7 +59,6 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
       .toLocaleLowerCase()
       .includes(authorQuery.trim().toLocaleLowerCase()),
   );
-  const back = () => go({ name: "server", server });
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
@@ -154,9 +153,10 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
             accessibilityRole="button"
             disabled={!text.trim() && !authorId}
             onPress={runSearch}
-            style={styles.chip}
+            style={[styles.searchButton, !text.trim() && !authorId && styles.searchButtonDisabled]}
           >
-            <Text style={styles.chipText}>buscar</Text>
+            <SearchIcon color={colors.textStrong} size={16} />
+            <Text style={styles.searchButtonText}>Buscar</Text>
           </Pressable>
           {authorId ? (
             <Pressable
@@ -226,9 +226,14 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
                 </Text>
               </View>
               <Text style={styles.resultTime}>
-                {new Date(item.createdAt).toLocaleDateString([], {
+                {new Date(item.createdAt).toLocaleDateString(undefined, {
                   day: "2-digit",
                   month: "2-digit",
+                })}
+                {" · "}
+                {new Date(item.createdAt).toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
                 })}
               </Text>
             </View>
@@ -242,13 +247,13 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
                   const channel = channels.find(
                     (candidate) => candidate.id === item.channelId,
                   );
-                  if (channel) go({ name: "channel", server, channel });
+                  if (channel) go({ name: "channel", server, channel, messageId: item.messageId });
                 }}
                 disabled={
                   !channels.some((channel) => channel.id === item.channelId)
                 }
               >
-                <Text style={styles.link}>Abrir canal</Text>
+                <Text style={styles.link}>Ver mensaje</Text>
               </Pressable>
               {item.edited ? <Text style={styles.hint}>Editado</Text> : null}
             </View>
@@ -403,6 +408,23 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 8,
   },
+  searchButton: {
+    minHeight: 36,
+    marginLeft: "auto",
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: colors.accent,
+  },
+  searchButtonDisabled: { opacity: 0.5 },
+  searchButtonText: {
+    color: colors.textStrong,
+    fontSize: 13,
+    fontWeight: "600",
+  },
   chipActive: {
     backgroundColor: "#221a3a",
   },
@@ -511,7 +533,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   resultIdentity: { flex: 1 },
-  resultTime: { color: colors.textTertiary, fontSize: 10 },
+  resultTime: { color: colors.textTertiary, fontSize: 11 },
   resultFooter: {
     flexDirection: "row",
     alignItems: "center",

@@ -12,6 +12,7 @@ import {
 import { Crown } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
+import type { Route } from "../navigation";
 import {
   canCancelRenewal,
   hasOpenSubscription,
@@ -20,7 +21,7 @@ import {
 import { colors, radius, spacing } from "../theme";
 
 /** Hosted checkout only. Returning to the app never grants paid coverage. */
-export function PremiumScreen() {
+export function PremiumScreen({ back }: { back?: Route }) {
   const premium = usePremium();
   const { go, registerGuard } = useNav();
   const insets = useSafeAreaInsets();
@@ -36,12 +37,15 @@ export function PremiumScreen() {
     );
   }, [premium?.busy, registerGuard]);
   useEffect(() => {
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      go({ name: "profile" });
-      return true;
-    });
-    return () => back.remove();
-  }, [go]);
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        go(back ?? { name: "profile" });
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [go, back]);
   if (!premium) return null;
   const { plans, subscription, benefits, status, busy, isPremium } = premium;
   const selected = plans.find((plan) => plan.id === selectedId) ?? plans[0];
@@ -80,12 +84,14 @@ export function PremiumScreen() {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Volver al perfil"
+        accessibilityLabel={back ? "Volver" : "Volver al perfil"}
         disabled={busy}
-        onPress={() => go({ name: "profile" })}
+        onPress={() => go(back ?? { name: "profile" })}
         style={styles.button}
       >
-        <Text style={styles.text}>‹ Volver al perfil</Text>
+        <Text style={styles.text}>
+          {back ? "‹ Volver" : "‹ Volver al perfil"}
+        </Text>
       </Pressable>
       <ScrollView contentContainerStyle={styles.content}>
         <Crown size={28} color={colors.accentSoft} />
