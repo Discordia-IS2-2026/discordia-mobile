@@ -7,8 +7,9 @@ const isId = (value: unknown): value is string => typeof value === 'string' && U
 /**
  * A dónde lleva tocar un push, según su `data` (discordia-notifications, payload de
  * Expo): una mención o un mensaje de un canal con nivel "Todos" abren su canal por
- * ids (ChannelLinkScreen resuelve servidor y canal) y un DM abre la conversación.
- * Cualquier otra cosa se ignora (null).
+ * ids (ChannelLinkScreen resuelve servidor y canal), y un DM o una llamada privada
+ * entrante abren la conversación (al abrirse la app, voice vuelve a avisar la llamada si
+ * todavía suena). Cualquier otra cosa se ignora (null).
  */
 export function pushDestination(data: unknown): Route | null {
   if (typeof data !== 'object' || data === null) return null;
@@ -16,7 +17,7 @@ export function pushDestination(data: unknown): Route | null {
   if ((type === 'mention' || type === 'message') && isId(serverId) && isId(channelId)) {
     return { name: 'channel-link', serverId, channelId };
   }
-  if (type === 'dm' && isId(conversationId)) {
+  if ((type === 'dm' || type === 'call') && isId(conversationId)) {
     return { name: 'direct-message', conversationId };
   }
   return null;

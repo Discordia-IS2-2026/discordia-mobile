@@ -1,0 +1,59 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Alert } from 'react-native';
+import { ServerActivityMetricsPanel } from '../src/components/ServerActivityMetricsPanel';
+
+vi.mock('react-native', () => import('./nativeTestHost'));
+const mocks = vi.hoisted(() => ({ metrics: vi.fn(), growth: vi.fn(), write: vi.fn(), share: vi.fn(), available: vi.fn(), file: vi.fn() }));
+vi.mock('@discordia/core', async (original) => ({ ...await original<object>(), serversApi: { getActivityMetrics: mocks.metrics, getMemberGrowth: mocks.growth } }));
+vi.mock('expo-file-system', () => ({ Paths: { cache: 'cache' }, File: class {
+  uri = 'cache/metrics.csv';
+  constructor(...args: unknown[]) { mocks.file(...args); }
+  write = mocks.write;
+} }));
+vi.mock('expo-sharing', () => ({ isAvailableAsync: mocks.available, shareAsync: mocks.share }));
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.available.mockResolvedValue(true);
+  mocks.growth.mockResolvedValue({ points: [{ date: '2026-11-11', members: 3 }] });
+  mocks.metrics.mockImplementation(async (_id, period) => ({ serverId: 'id', period,
+    from: '2026-11-01', to: '2026-11-12', activeMembers: 3, messagesSent: 8, newMembers: 2, hasActivity: true,
+    daily: Array.from({ length: Number(period.slice(0, -1)) }, (_, index) => ({
+      date: new Date(Date.UTC(2026, 9, index + 1)).toISOString().slice(0, 10),
+      activeMembers: 3, messagesSent: period === '7d' ? 8 : 15, newMembers: 2,
+    })),
+  }));
+});
+
+it('shows all three charts, selects a day and reloads the period', async () => {
+  render(<ServerActivityMetricsPanel serverId="id" serverName="Mi servidor" />);
+  await screen.findByText('Mensajes por día');
+  expect(screen.getByText('Evolución de miembros')).toBeInTheDocument();
+  expect(screen.getByText('Nuevos miembros por día')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mensajes por día: 01/10/2026, 8' }));
+  expect(screen.getByText('01/10/2026 · Mensajes: 8')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Ver actividad de los últimos 30 días' }));
+  expect(await screen.findByRole('button', { name: 'Mensajes por día: 01/10/2026, 15' })).toBeInTheDocument();
+});
+
+it.each(['7d', '30d', '90d'])('saves and shares the selected %s daily CSV after confirmation', async (period) => {
+  const alert = vi.spyOn(Alert, 'alert');
+  render(<ServerActivityMetricsPanel serverId="id" serverName="Mi servidor" />);
+  await screen.findByText('Mensajes por día');
+  fireEvent.click(screen.getByRole('button', { name: `Ver actividad de los últimos ${period.slice(0, -1)} días` }));
+  await waitFor(() => expect(mocks.metrics).toHaveBeenLastCalledWith('id', period, expect.any(AbortSignal)));
+  await screen.findByText('Mensajes por día');
+  fireEvent.click(screen.getByRole('button', { name: 'Exportar métricas a CSV' }));
+  expect(mocks.write).not.toHaveBeenCalled();
+  const buttons = alert.mock.calls.at(-1)![2]!;
+  buttons.find((button) => button.text === 'Exportar')!.onPress!();
+  await waitFor(() => expect(mocks.share).toHaveBeenCalled());
+  const csv = mocks.write.mock.calls[0]![0] as string;
+  expect(csv.charCodeAt(0)).toBe(0xFEFF);
+  expect(csv.slice(1).split('\r\n')[0]).toBe('Servidor,Fecha,Miembros activos,Mensajes enviados,Nuevos miembros');
+  expect(csv.trim().split('\r\n')).toHaveLength(Number(period.slice(0, -1)) + 1);
+  expect(csv).toContain('Miembros activos');
+  expect(csv).toContain('Mi servidor');
+  expect(mocks.file).toHaveBeenCalledWith('cache', expect.stringContaining('Mi-servidor'));
+});

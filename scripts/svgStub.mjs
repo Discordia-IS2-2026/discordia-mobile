@@ -9,3 +9,4 @@ export const Path = Shape;
 export const Circle = Shape;
 export const Line = Shape;
 export const Polyline = Shape;
+export const Text = Shape;

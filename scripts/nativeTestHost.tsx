@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import type { ReactNode } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
@@ -37,16 +37,22 @@ export function Text({ children, accessibilityRole }: NativeProps) {
 export function Pressable({
   children,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityRole,
   accessibilityState,
   disabled,
   onPress,
   onLongPress,
-}: NativeProps & { accessibilityState?: { selected?: boolean } }) {
+}: NativeProps & {
+  accessibilityState?: { selected?: boolean };
+  accessibilityHint?: string;
+}) {
   const isTab = accessibilityRole === "tab";
+  const hintId = useId();
   return (
     <div
       role={isTab ? "tab" : "button"}
+      aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
       aria-disabled={disabled || undefined}
@@ -59,6 +65,10 @@ export function Pressable({
         if (!disabled) onLongPress?.();
       }}
     >
+      {/* Sin texto: duplicaría el mismo texto que muestra la pantalla y rompería getByText. */}
+      {accessibilityHint ? (
+        <span data-hint={accessibilityHint} hidden id={hintId} />
+      ) : null}
       {typeof children === "function"
         ? (children as (state: { pressed: boolean }) => ReactNode)({ pressed: false })
         : children}
@@ -195,8 +205,15 @@ export function FlatList<T>({
     </div>
   );
 }
-export function Image({ source }: { source?: { uri?: string } }) {
-  return source?.uri ? <img src={source.uri} alt="" /> : null;
+/** Con accessibilityLabel es una imagen con nombre (banner, ícono); sin él, decorativa. */
+export function Image({
+  source,
+  accessibilityLabel,
+}: {
+  source?: { uri?: string };
+  accessibilityLabel?: string;
+}) {
+  return source?.uri ? <img src={source.uri} alt={accessibilityLabel ?? ""} /> : null;
 }
 export function ActivityIndicator() {
   return <div role="progressbar" />;

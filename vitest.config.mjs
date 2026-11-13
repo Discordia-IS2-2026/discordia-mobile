@@ -59,6 +59,26 @@ export default {
           new URL("scripts/googleSignInStub.mjs", import.meta.url),
         ),
       },
+      // PIN (SCRUM-48): almacenamiento seguro y bytes aleatorios, módulos nativos.
+      {
+        find: /^expo-secure-store$/,
+        replacement: fileURLToPath(new URL("scripts/secureStoreStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-crypto$/,
+        replacement: fileURLToPath(new URL("scripts/expoCryptoStub.mjs", import.meta.url)),
+      },
+      // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
+      {
+        find: /^expo-image-picker$/,
+        replacement: fileURLToPath(new URL("scripts/imagePickerStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-image-manipulator$/,
+        replacement: fileURLToPath(
+          new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
+        ),
+      },
       // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
       // GoogleIcon; los tests no verifican el dibujo.
       {
@@ -77,9 +97,10 @@ export default {
   },
   test: {
     include: [
+      "scripts/metrics.test.tsx",
+      "scripts/platformStatus.test.tsx",
       "scripts/coreRoles.test.ts",
       "scripts/roles.test.tsx",
-      "scripts/memberGrowth.test.tsx",
       "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
       "scripts/avatarUpload.test.ts",
@@ -98,7 +119,11 @@ export default {
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
       "scripts/twoFactor.test.tsx",
+      "scripts/googleLogin.test.tsx",
       "scripts/logout.test.tsx",
+      "scripts/serverSettings.test.tsx",
+      "scripts/pin.test.ts",
+      "scripts/pinScreens.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

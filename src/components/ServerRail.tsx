@@ -14,6 +14,7 @@ import { CreateServerModal } from './CreateServerModal';
 import { CompassIcon, PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
+import { PlatformStatusButton } from '../platformStatus';
 
 interface ServerRailProps {
   activeServerId?: string | null;
@@ -139,6 +140,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         >
           <CompassIcon size={18} />
         </Pressable>
+        <PlatformStatusButton />
       </ScrollView>
 
       <Pressable

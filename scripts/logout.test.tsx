@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   unregisterForPush: vi.fn(async () => {
     mocks.calls.push('unregisterForPush');
   }),
+  clearPin: vi.fn(async () => {
+    mocks.calls.push('clearPin');
+  }),
 }));
 
 vi.mock('react-native', () => import('./nativeTestHost'));
@@ -26,6 +29,7 @@ vi.mock('react-native-safe-area-context', () => ({
 vi.mock('expo-image-picker', () => ({}));
 vi.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
 vi.mock('../src/push/unregisterForPush', () => ({ unregisterForPush: mocks.unregisterForPush }));
+vi.mock('../src/pin/pinStore', () => ({ clearAll: mocks.clearPin }));
 // Tarjetas con sus propios tests y requests: acá solo estorban.
 vi.mock('../src/components/PresenceStatusCard', () => ({ PresenceStatusCard: () => null }));
 vi.mock('../src/components/PushPreferencesCard', () => ({ PushPreferencesCard: () => null }));
@@ -100,6 +104,7 @@ beforeEach(() => {
   });
   mocks.calls.length = 0;
   mocks.unregisterForPush.mockClear();
+  mocks.clearPin.mockClear();
   logout.mockClear();
 });
 
@@ -132,6 +137,7 @@ describe('Cerrar sesión en Perfil', () => {
       ['Salir', 'destructive'],
     ]);
     expect(mocks.unregisterForPush).not.toHaveBeenCalled();
+    expect(mocks.clearPin).not.toHaveBeenCalled();
     expect(logout).not.toHaveBeenCalled();
   });
 
@@ -147,7 +153,7 @@ describe('Cerrar sesión en Perfil', () => {
     expect(logout).not.toHaveBeenCalled();
   });
 
-  it('confirmar da de baja el push y después cierra la sesión, en ese orden', async () => {
+  it('confirmar da de baja el push, borra el PIN y después cierra la sesión, en ese orden', async () => {
     renderProfile();
 
     const { buttons } = await pressLogout();
@@ -155,7 +161,9 @@ describe('Cerrar sesión en Perfil', () => {
       await buttons[1].onPress?.();
     });
 
-    expect(mocks.calls).toEqual(['unregisterForPush', 'logout']);
+    // SCRUM-48 (D1): el PIN y la sesión guardada se borran antes del logout de core.
+    expect(mocks.calls).toEqual(['unregisterForPush', 'clearPin', 'logout']);
+    expect(mocks.clearPin).toHaveBeenCalledTimes(1);
     expect(mocks.unregisterForPush).toHaveBeenCalledTimes(1);
     expect(logout).toHaveBeenCalledTimes(1);
   });
@@ -184,7 +192,19 @@ describe('Cerrar sesión en Perfil', () => {
       finishUnregister();
       await confirmed;
     });
-    expect(mocks.calls).toEqual(['unregisterForPush', 'logout']);
+    expect(mocks.calls).toEqual(['unregisterForPush', 'clearPin', 'logout']);
+  });
+
+  it('si borrar el PIN falla, igual cierra la sesión', async () => {
+    mocks.clearPin.mockRejectedValueOnce(new Error('keystore no disponible'));
+    renderProfile();
+
+    const { buttons } = await pressLogout();
+    await act(async () => {
+      await buttons[1].onPress?.();
+    });
+
+    expect(logout).toHaveBeenCalledTimes(1);
   });
 });
 

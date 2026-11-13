@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GoogleSignInSection } from '../components/GoogleSignInSection';
 import { useNav } from '../navigation';
+import { useLoginNotice } from '../pin/loginNotice';
 import { colors, radius, spacing } from '../theme';
 import {
   INVALID_MFA_CODE_MESSAGE,
@@ -43,8 +44,12 @@ const RECOVERY_CODE_MAX_LENGTH = 19; // XXXX-XXXX-XXXX-XXXX
 
 export function LoginScreen() {
   const { signIn, completeMfaLogin } = useTwoFactorLogin();
-  const { go } = useNav();
+  const { go, route } = useNav();
   const insets = useSafeAreaInsets();
+  // El login con Google pidió el 2FA, desde esta pantalla o desde otra.
+  const routeMfaToken = route.name === 'login' ? route.mfaToken : undefined;
+  // Por qué se llegó acá desde la pantalla del PIN (sesión vencida, intentos, etc.).
+  const pinNotice = useLoginNotice();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,10 +57,27 @@ export function LoginScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordRef = useRef<TextInput>(null);
   // Segundo paso: existe mientras haya un mfa_token sin usar.
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaToken, setMfaToken] = useState<string | null>(routeMfaToken ?? null);
   const [codeMode, setCodeMode] = useState<CodeMode>('totp');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<CodeError | null>(null);
+
+  function startCodeStep(token: string) {
+    setError(null);
+    setPassword('');
+    setCode('');
+    setCodeMode('totp');
+    setCodeError(null);
+    setMfaToken(token);
+    AccessibilityInfo.announceForAccessibility('Verificación en dos pasos');
+  }
+
+  // El token sale de la ruta apenas se usa: volver al login no reabre el paso del código.
+  useEffect(() => {
+    if (!routeMfaToken) return;
+    startCodeStep(routeMfaToken);
+    go({ name: 'login' });
+  }, [routeMfaToken, go]);
 
   // Botón atrás de Android en el paso del código: vuelve al email y la contraseña.
   useEffect(() => {
@@ -76,12 +98,7 @@ export function LoginScreen() {
     try {
       const result = await signIn({ email: email.trim(), password });
       if (result.status === 'mfa_required') {
-        setPassword('');
-        setCode('');
-        setCodeMode('totp');
-        setCodeError(null);
-        setMfaToken(result.mfaToken);
-        AccessibilityInfo.announceForAccessibility('Verificación en dos pasos');
+        startCodeStep(result.mfaToken);
         return;
       }
       go({ name: 'home' });
@@ -272,6 +289,11 @@ export function LoginScreen() {
       <View style={styles.card}>
         <Text style={styles.eyebrow}>DISCORDIA</Text>
         <Text style={styles.title}>Volver a entrar</Text>
+        {pinNotice && (
+          <Text accessibilityRole="alert" style={styles.notice}>
+            {pinNotice}
+          </Text>
+        )}
 
         <Text style={styles.label}>Correo electrónico</Text>
         <TextInput
@@ -444,4 +466,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  // Aviso de la pantalla del PIN, con los colores de aviso de Seguridad.
+  notice: {
+    borderWidth: 1,
+    borderColor: '#6b5a2e',
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.sm,
+    color: '#f3dfa8',
+    backgroundColor: '#2a2416',
+    fontSize: 13,
+  },
 });
+
+/** Mismos estilos para la pantalla del PIN (SCRUM-48), hermana del paso del código 2FA. */
+export { styles as loginStyles };

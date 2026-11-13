@@ -18,6 +18,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
+import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -26,6 +27,7 @@ import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
 import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
 import { buildConfig } from "./src/config";
 import { NavigationProvider, useNav } from "./src/navigation";
+import { PinGate } from "./src/pin/PinGate";
 import { ServersProvider } from "./src/servers";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
@@ -52,6 +54,7 @@ import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
+import { PlatformStatusProvider } from "./src/platformStatus";
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
@@ -89,16 +92,20 @@ function Screens() {
   usePushNavigation(user?.id ?? null, go);
 
   if (!user) {
-    switch (route.name) {
-      case "register":
-        return <RegisterScreen />;
-      case "forgot":
-        return <ForgotPasswordScreen />;
-      case "choose-username":
-        return <ChooseUsernameScreen signup={route.signup} />;
-      default:
-        return <LoginScreen />;
-    }
+    // SCRUM-48: con el PIN activo, al abrir en frío se pide el PIN antes del login.
+    return (
+      <PinGate>
+        {route.name === "register" ? (
+          <RegisterScreen />
+        ) : route.name === "forgot" ? (
+          <ForgotPasswordScreen />
+        ) : route.name === "choose-username" ? (
+          <ChooseUsernameScreen signup={route.signup} />
+        ) : (
+          <LoginScreen />
+        )}
+      </PinGate>
+    );
   }
 
   return (
@@ -106,7 +113,9 @@ function Screens() {
       <DirectMessagesProvider key={user.id}>
         <MembershipRevocationWatcher />
         <ReportNotificationsWatcher />
-        <AuthenticatedContent />
+        <PlatformStatusProvider key={user.id}>
+          <AuthenticatedContent />
+        </PlatformStatusProvider>
       </DirectMessagesProvider>
     </ServersProvider>
   );
@@ -259,6 +268,8 @@ function Content() {
               <VoiceBar />
               {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
               <ScreenShareStage />
+              {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
+              <IncomingCallBanner />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>

@@ -75,6 +75,15 @@ vi.mock("react-native", async () => ({
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+// El chat directo usa la voz para el boton "Llamar"; aca no se monta el VoiceProvider.
+const voiceMock = vi.hoisted(() => ({
+  value: {
+    activeCall: null as unknown,
+    status: "idle",
+    startCall: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+vi.mock("../src/voice/useVoice", () => ({ useVoice: () => voiceMock.value }));
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -474,6 +483,26 @@ afterEach(() => {
 });
 
 describe("Mobile direct messages", () => {
+  it("Llamar inicia una llamada de voz con el otro usuario de la conversación (CA1)", async () => {
+    voiceMock.value.startCall.mockClear();
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(screen.getByRole("button", { name: "Llamar" }));
+    expect(voiceMock.value.startCall).toHaveBeenCalledWith(
+      CHAT,
+      expect.objectContaining({ id: B }),
+    );
+  });
+
+  it("con una llamada en curso, Llamar queda deshabilitado", async () => {
+    voiceMock.value.activeCall = { conversationId: CHAT };
+    open();
+    await screen.findByText(initial.content);
+    expect(screen.getByRole("button", { name: "Llamada en curso" })).toHaveAttribute("aria-disabled", "true");
+    voiceMock.value.activeCall = null;
+  });
+
   function unreadValue(): UnreadContextValue {
     return {
       isChannelUnread: () => false,

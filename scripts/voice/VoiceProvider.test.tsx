@@ -35,6 +35,11 @@ const lk = vi.hoisted(() => {
       camera: undefined as FakeVideoTrack | null | undefined,
       // Como LiveKit: una camara apagada queda publicada pero muteada.
       cameraMuted: false,
+      // Volumen que yo le pongo a esta persona (solo en MI cliente).
+      volume: 1,
+      setVolume: vi.fn((value: number) => {
+        participant.volume = value;
+      }),
       getTrackPublication(source: string) {
         if (source === 'screen_share' && participant.screen !== undefined) {
           return { videoTrack: participant.screen ?? undefined };
@@ -147,11 +152,36 @@ vi.mock('react-native', () => ({
 }));
 
 const voiceApi = vi.hoisted(() => ({ join: vi.fn(), leave: vi.fn() }));
+const callsApi = vi.hoisted(() => ({
+  start: vi.fn(),
+  accept: vi.fn(),
+  reject: vi.fn(),
+  end: vi.fn(),
+  access: vi.fn(),
+  current: vi.fn(),
+}));
 const auth = vi.hoisted(() => ({ user: { id: 'me' } as { id: string } | null }));
+// Señales de llamada simuladas: el test las dispara a mano (el socket real no se abre).
+const signals = vi.hoisted(() => ({
+  handlers: {} as {
+    onIncoming?: (event: unknown) => void;
+    onAccepted?: (event: unknown) => void;
+    onEnded?: (event: unknown) => void;
+    onConnected?: () => void;
+  },
+}));
 
 vi.mock('@discordia/core', async (importOriginal) => {
   const actual = await importOriginal<typeof CoreNamespace>();
-  return { ...actual, voiceApi, useAuth: () => ({ user: auth.user }) };
+  return {
+    ...actual,
+    voiceApi,
+    callsApi,
+    useAuth: () => ({ user: auth.user }),
+    useCallSignals: (handlers: typeof signals.handlers) => {
+      signals.handlers = handlers;
+    },
+  };
 });
 
 const access = (room: string) => ({
@@ -161,6 +191,45 @@ const access = (room: string) => ({
   identity: 'me',
   expiresInSeconds: 300,
   channel: { id: room, serverId: 's1' },
+});
+const callAccess = { url: 'wss://sfu', token: 'token-call', room: 'dm:call-1', identity: 'me', expiresInSeconds: 300 };
+const call = (status: 'ringing' | 'active' | 'ended') => ({
+  id: 'call-1',
+  conversationId: 'conv-1',
+  callerId: 'me',
+  calleeId: 'beto',
+  status,
+  createdAt: '2026-11-06T12:00:00Z',
+  expiresAt: '2026-11-06T12:00:30Z',
+  answeredAt: null,
+  endedAt: null,
+  endReason: null,
+  endedBy: null,
+  caller: { name: 'Yo', avatarUrl: null },
+});
+const BETO = { id: 'beto', name: 'Beto', avatarUrl: null };
+const incomingEvent = (over: Record<string, unknown> = {}) => ({
+  eventId: 'e1',
+  occurredAt: '2026-11-06T12:00:00Z',
+  callId: 'call-9',
+  conversationId: 'conv-9',
+  callerId: 'beto',
+  calleeId: 'me',
+  caller: { name: 'Beto', avatarUrl: null },
+  expiresAt: new Date(Date.now() + 30_000).toISOString(),
+  ...over,
+});
+const endedEvent = (over: Record<string, unknown> = {}) => ({
+  eventId: 'e2',
+  occurredAt: '2026-11-06T12:00:10Z',
+  callId: 'call-1',
+  conversationId: 'conv-1',
+  callerId: 'me',
+  calleeId: 'beto',
+  reason: 'hangup',
+  endedBy: 'beto',
+  endedAt: '2026-11-06T12:00:10Z',
+  ...over,
 });
 const A = { id: 'canal-a', name: 'General', serverId: 's1' };
 const B = { id: 'canal-b', name: 'Musica', serverId: 's1' };
@@ -184,6 +253,12 @@ beforeEach(() => {
   auth.user = { id: 'me' };
   voiceApi.join.mockImplementation(async (id: string) => access(id));
   voiceApi.leave.mockResolvedValue(undefined);
+  callsApi.start.mockImplementation(async () => ({ call: call('ringing'), access: callAccess }));
+  callsApi.accept.mockImplementation(async () => ({ call: call('active'), access: callAccess }));
+  callsApi.reject.mockResolvedValue({ call: call('ended') });
+  callsApi.end.mockResolvedValue({ call: call('ended') });
+  callsApi.current.mockResolvedValue({ call: null });
+  signals.handlers = {};
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -718,5 +793,278 @@ describe('useVoice', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => renderHook(() => useVoice())).toThrow(/VoiceProvider/);
     spy.mockRestore();
+  });
+});
+
+describe('VoiceProvider mobile — llamada privada: iniciar (CA1)', () => {
+  it('pide la llamada, abre la sesión de audio, se conecta y queda "Llamando…" hasta que atiendan', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+
+    expect(callsApi.start).toHaveBeenCalledWith('conv-1');
+    expect(native.audioSession.startAudioSession).toHaveBeenCalled();
+    expect(lk.instances[0].connect).toHaveBeenCalledWith('wss://sfu', 'token-call');
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeCall).toMatchObject({ id: 'call-1', role: 'caller', phase: 'ringing', peer: BETO });
+    expect(result.current.activeChannel).toMatchObject({ callId: 'call-1', name: 'Beto', serverId: null });
+  });
+
+  it('cuando el otro atiende pasa a "en curso" (CA2)', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => signals.handlers.onAccepted?.({ callId: 'call-1' }));
+    expect(result.current.activeCall?.phase).toBe('active');
+  });
+
+  it('si no se puede iniciar (ocupado) no queda nada conectado y se explica', async () => {
+    callsApi.start.mockRejectedValue(new ApiError('conflict', 409, { code: 'callee_busy' }));
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    expect(result.current.status).toBe('idle');
+    expect(result.current.activeCall).toBeNull();
+    expect(result.current.error).toMatch(/otra llamada/i);
+    expect(lk.instances).toHaveLength(0);
+  });
+
+  it('si falla el SFU después de crear la llamada, la cancela en el servidor y cierra la sesión de audio', async () => {
+    lk.behavior.connectFails = true;
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    expect(callsApi.end).toHaveBeenCalledWith('call-1');
+    expect(native.audioSession.stopAudioSession).toHaveBeenCalled();
+    expect(result.current.activeCall).toBeNull();
+  });
+
+  it('no inicia dos llamadas a la vez', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(() => result.current.startCall('conv-2', BETO));
+    expect(callsApi.start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('VoiceProvider mobile — llamada privada: recibir', () => {
+  it('CA1: call:incoming muestra la llamada entrante con quien llama', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    expect(result.current.incomingCall).toMatchObject({ id: 'call-9', caller: { id: 'beto', name: 'Beto' } });
+  });
+
+  it('ignora una llamada entrante dirigida a otro usuario', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent({ calleeId: 'otro' })));
+    expect(result.current.incomingCall).toBeNull();
+  });
+
+  it('CA2: aceptar conecta al audio y deja la llamada en curso', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(() => result.current.acceptCall());
+
+    expect(callsApi.accept).toHaveBeenCalledWith('call-9');
+    expect(lk.instances[0].connect).toHaveBeenCalledWith('wss://sfu', 'token-call');
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.activeCall).toMatchObject({ role: 'callee', phase: 'active', peer: { name: 'Beto' } });
+    expect(result.current.status).toBe('connected');
+  });
+
+  it('aceptar estando en un canal de voz lo saca del canal primero', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(() => result.current.acceptCall());
+    expect(lk.instances[0].disconnect).toHaveBeenCalled();
+    expect(lk.instances).toHaveLength(2);
+    expect(result.current.activeCall?.id).toBe('call-1');
+  });
+
+  it('CA3: rechazar cierra el aviso y se lo informa al servidor, sin conectar audio', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(() => result.current.rejectCall());
+
+    expect(callsApi.reject).toHaveBeenCalledWith('call-9');
+    expect(result.current.incomingCall).toBeNull();
+    expect(lk.instances).toHaveLength(0);
+  });
+
+  it('si la llamada ya terminó cuando atiendo, avisa y no deja nada conectado', async () => {
+    callsApi.accept.mockRejectedValue(new ApiError('conflict', 409, { code: 'call_ended' }));
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(() => result.current.acceptCall());
+    expect(result.current.error).toMatch(/ya terminó/i);
+    expect(result.current.activeCall).toBeNull();
+    expect(result.current.incomingCall).toBeNull();
+  });
+
+  it('si quien llama corta antes de que atienda, el aviso desaparece y queda "llamada perdida"', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(async () => signals.handlers.onEnded?.(endedEvent({ callId: 'call-9', reason: 'cancelled', endedBy: 'beto' })));
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.callNotice).toMatch(/perdida de Beto/);
+  });
+
+  it('si la atiendo en otro dispositivo, el aviso de este se cierra', async () => {
+    const { result } = setup();
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    await act(async () => signals.handlers.onAccepted?.({ callId: 'call-9' }));
+    expect(result.current.incomingCall).toBeNull();
+  });
+
+  it('al abrir la app (o reconectar) recupera una llamada que sigue sonando', async () => {
+    callsApi.current.mockResolvedValue({
+      call: { ...call('ringing'), callerId: 'beto', calleeId: 'me', caller: { name: 'Beto', avatarUrl: null } },
+    });
+    const { result } = setup();
+    await act(async () => signals.handlers.onConnected?.());
+    await waitFor(() => expect(result.current.incomingCall?.id).toBe('call-1'));
+  });
+
+  it('al reabrir la app en plena llamada vuelve al audio con un token nuevo', async () => {
+    callsApi.current.mockResolvedValue({ call: { ...call('active'), callerId: 'beto', calleeId: 'me' } });
+    callsApi.access.mockResolvedValue({ call: call('active'), access: callAccess });
+    const { result } = setup();
+    await act(async () => signals.handlers.onConnected?.());
+    await waitFor(() => expect(result.current.status).toBe('connected'));
+    expect(result.current.activeCall?.phase).toBe('active');
+  });
+});
+
+describe('VoiceProvider mobile — llamada privada: terminar (CA3/CA4)', () => {
+  it('CA3: si el destinatario rechaza, quien llamó se entera y se corta el audio', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => signals.handlers.onEnded?.(endedEvent({ reason: 'rejected', endedBy: 'beto' })));
+
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    expect(result.current.callNotice).toMatch(/Beto rechazó/);
+    expect(lk.instances[0].disconnect).toHaveBeenCalled();
+    expect(native.audioSession.stopAudioSession).toHaveBeenCalled();
+  });
+
+  it('CA3: si no responde, quien llamó recibe "no respondió"', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => signals.handlers.onEnded?.(endedEvent({ reason: 'missed', endedBy: null })));
+    await waitFor(() => expect(result.current.callNotice).toMatch(/no respondió/));
+    expect(result.current.activeCall).toBeNull();
+  });
+
+  it('CA4: si el otro cuelga, mi llamada termina y se corta el audio', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => signals.handlers.onAccepted?.({ callId: 'call-1' }));
+    await act(async () => signals.handlers.onEnded?.(endedEvent()));
+
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    expect(result.current.callNotice).toMatch(/Beto terminó la llamada/);
+    expect(result.current.activeChannel).toBeNull();
+  });
+
+  it('CA4: si yo cuelgo, corto el audio de inmediato y le aviso al servidor (sin aviso para mí)', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => signals.handlers.onAccepted?.({ callId: 'call-1' }));
+    await act(() => result.current.leave());
+
+    expect(callsApi.end).toHaveBeenCalledWith('call-1');
+    expect(voiceApi.leave).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('idle');
+    await act(async () => signals.handlers.onEnded?.(endedEvent({ endedBy: 'me' })));
+    expect(result.current.callNotice).toBeNull();
+  });
+
+  it('si la sala se cierra antes de que llegue la señal, se informa como fin de llamada (no como error)', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    await act(async () => lk.instances[0].emit('disconnected', 4));
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    expect(result.current.callNotice).toMatch(/terminó/);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('si el servidor dice que ya no hay llamada al reconectar, corta lo que quedó colgado', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    callsApi.current.mockResolvedValue({ call: null });
+    await act(async () => signals.handlers.onConnected?.());
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+  });
+});
+
+describe('VoiceProvider mobile — silenciar a otro participante localmente', () => {
+  it('CA1: silenciar a alguien baja SU volumen a 0 y no toca mi micrófono ni a los demás', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    const carla = lk.remote('carla');
+    room.remoteParticipants.set('beto', beto);
+    room.remoteParticipants.set('carla', carla);
+
+    act(() => result.current.toggleLocalMute('beto'));
+
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+    expect(carla.setVolume).not.toHaveBeenCalled();
+    expect(result.current.locallyMuted).toEqual({ beto: true });
+    // Nada de lo que transmito cambia: ni micrófono ni conexión.
+    expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenCalledTimes(1);
+    expect(result.current.isMuted).toBe(false);
+    expect(room.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('CA2: revertir restaura su volumen', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+
+    act(() => result.current.toggleLocalMute('beto'));
+    act(() => result.current.toggleLocalMute('beto'));
+
+    expect(beto.setVolume).toHaveBeenLastCalledWith(1);
+    expect(beto.volume).toBe(1);
+    expect(result.current.locallyMuted).toEqual({});
+  });
+
+  it('si el silenciado publica audio nuevo, su volumen vuelve a 0 (LiveKit no reaplica el 0)', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const beto = lk.remote('beto');
+    room.remoteParticipants.set('beto', beto);
+    act(() => result.current.toggleLocalMute('beto'));
+    beto.setVolume.mockClear();
+
+    await act(async () => room.emit('trackSubscribed', { kind: 'audio' }, {}, beto));
+    expect(beto.setVolume).toHaveBeenCalledWith(0);
+  });
+
+  it('no se puede silenciar a uno mismo ni sin estar conectado', async () => {
+    const { result } = setup();
+    act(() => result.current.toggleLocalMute('beto'));
+    expect(result.current.locallyMuted).toEqual({});
+    await act(() => result.current.join(A));
+    act(() => result.current.toggleLocalMute('me'));
+    expect(result.current.locallyMuted).toEqual({});
+  });
+
+  it('al salir de la llamada se olvida: la próxima vez nadie está silenciado', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    act(() => result.current.toggleLocalMute('beto'));
+    await act(() => result.current.leave());
+    expect(result.current.locallyMuted).toEqual({});
+  });
+
+  it('también funciona dentro de una llamada privada', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+    act(() => result.current.toggleLocalMute('beto'));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0);
   });
 });

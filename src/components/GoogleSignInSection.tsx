@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { authApi, GOOGLE_UNAVAILABLE_MESSAGE, googleAuthErrorMessage, useAuth } from '@discordia/core';
+import {
+  authApi,
+  GOOGLE_LOGIN_FAILED_MESSAGE,
+  GOOGLE_UNAVAILABLE_MESSAGE,
+  googleAuthErrorMessage,
+  useAuth,
+} from '@discordia/core';
 
 import { isGoogleSignInEnabled, signInWithGoogle } from '../auth/googleSignIn';
 import { useNav } from '../navigation';
@@ -31,13 +37,21 @@ export function GoogleSignInSection() {
       }
 
       const response = await authApi.google({ id_token: result.idToken });
-      if (response.status === 'authenticated') {
-        // CA2 (o un login posterior): sesión activa directo.
-        login(response.session);
-        go({ name: 'home' });
-      } else {
-        // CA1: elegir el nombre de usuario antes de crear la cuenta.
-        go({ name: 'choose-username', signup: response });
+      switch (response.status) {
+        case 'authenticated':
+          // CA2 (o un login posterior): sesión activa directo.
+          login(response.session);
+          go({ name: 'home' });
+          break;
+        case 'username_required':
+          // CA1: elegir el nombre de usuario antes de crear la cuenta.
+          go({ name: 'choose-username', signup: response });
+          break;
+        case 'mfa_required':
+          go({ name: 'login', mfaToken: response.mfa_token });
+          break;
+        default:
+          setError(GOOGLE_LOGIN_FAILED_MESSAGE);
       }
     } catch (caught) {
       setError(googleAuthErrorMessage(caught));
