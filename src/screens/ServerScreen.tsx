@@ -5,11 +5,13 @@ import {
   BackHandler,
   Modal,
   Pressable,
+  ScrollView,
   Share,
   StyleSheet,
   Switch,
   Text,
   TextInput,
+  Image,
   View,
 } from "react-native";
 
@@ -19,15 +21,18 @@ import {
   invitesApi,
   serversApi,
   useAuth,
+  useNotificationSettings,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
+  useServerMembers,
   useUnread,
 } from "@discordia/core";
 import type {
   Category,
   Channel,
   DefaultPermissions,
+  Server,
   ServerSummary,
 } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,7 +40,23 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
+import { ServerRail } from "../components/ServerRail";
+import {
+  ChevronDownIcon,
+  HashIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  UsersIcon,
+  VolumeIcon,
+} from "../components/icons";
 import { ActionSheet } from "../components/ActionSheet";
+import { MutedIcon } from "../components/MutedIcon";
+import { NotificationBell } from "../components/NotificationBell";
+import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import { ServerProfileSettings } from "../components/ServerProfileSettings";
+import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
+import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
 import { mentionCountLabel } from "../mentionCount";
@@ -62,20 +83,32 @@ function SettingsModal({
   onLeave,
   onOpenRoles,
   onOpenTransfers,
+  onOpenInvite,
+  onServerSaved,
 }: {
   server: ServerSummary;
   isOwner: boolean;
   onClose: () => void;
+  onServerSaved: (server: Server) => void;
   onDelete: () => void;
   onLeave: () => void;
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
+  onOpenInvite: () => void;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
   );
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [metricsOpen, setMetricsOpen] = useState(false);
+  const metricInsets = useSafeAreaInsets();
+  const notificationSettings = useNotificationSettings();
+  // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
+  const requestClose = () => {
+    if (!isSavingProfile) onClose();
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -134,119 +167,198 @@ function SettingsModal({
     }
   }
 
+  if (metricsOpen && permissions?.canManage) return (
+    <Modal animationType="slide" visible onRequestClose={() => setMetricsOpen(false)}>
+      <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: metricInsets.top + spacing.md, paddingBottom: metricInsets.bottom }}>
+        <Pressable accessibilityRole="button" onPress={() => setMetricsOpen(false)} style={styles.secondaryButton}>
+          <Text style={styles.secondaryButtonText}>Volver a ajustes</Text>
+        </Pressable>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg }}>
+          <Text style={styles.modalTitle}>{server.name}</Text>
+          <ServerActivityMetricsPanel serverId={server.id} serverName={server.name} />
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+    <Modal animationType="fade" onRequestClose={requestClose} transparent visible>
       <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
+        <View style={[styles.modalCard, styles.settingsCard]}>
           <Text style={styles.modalTitle}>Ajustes del servidor</Text>
           <Text style={styles.modalHint}>{server.name}</Text>
 
-          <Text style={styles.sectionTitle}>Menciones a roles</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione un rol con @rol y notifique a
-            sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
-            tengan el permiso por alguno de sus roles.
-          </Text>
-          {permissions ? (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen roles
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen roles"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_ROLES", value)
-                }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionRolesAllowed}
+          <ScrollView
+            contentContainerStyle={styles.settingsScrollContent}
+            showsVerticalScrollIndicator={false}
+            style={styles.settingsScroll}
+          >
+            {/* Como en la web: con canManage (owner o ADMINISTRATOR) arranca con la información. */}
+            {permissions?.canManage ? (
+              <ServerProfileSettings
+                onSaved={onServerSaved}
+                onSavingChange={setIsSavingProfile}
+                server={server}
               />
-            </View>
-          ) : (
-            !permissionsError && (
-              <Text style={styles.sectionHint}>Cargando permisos...</Text>
-            )
-          )}
-          {isSavingPermissions && (
-            <Text style={styles.sectionHint}>Guardando...</Text>
-          )}
-          {permissionsError && (
-            <Text accessibilityRole="alert" style={styles.settingsError}>
-              {permissionsError}
+            ) : null}
+            <Text
+              style={[
+                styles.sectionTitle,
+                !permissions?.canManage && styles.firstSectionTitle,
+              ]}
+            >
+              Invitar al servidor
             </Text>
-          )}
-          {permissions && !permissions.canManage && (
             <Text style={styles.sectionHint}>
-              Solo el dueño o un administrador puede cambiar esta opción.
+              Generá un código y compartilo. La otra persona lo ingresa desde
+              Inicio → "Unirse con código".
             </Text>
-          )}
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenInvite}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Invitar a personas</Text>
+            </Pressable>
 
-          <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
-          <Text style={styles.sectionHint}>
-            Permite que cualquier miembro mencione a todo el servidor con
-            @everyone. Está apagado por defecto: solo el dueño, los
-            administradores y quienes lo tengan por un rol pueden usarlo hasta
-            que lo actives.
-          </Text>
-          {permissions && (
-            <View style={styles.switchRow}>
-              <Text style={styles.switchLabel}>
-                Permitir que los miembros mencionen a todo el servidor
-              </Text>
-              <Switch
-                accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
-                disabled={!permissions.canManage || isSavingPermissions}
-                onValueChange={(value) =>
-                  void setDefaultPermission("MENTION_EVERYONE", value)
+            {permissions?.canManage && <Pressable accessibilityRole="button" onPress={() => setMetricsOpen(true)} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>Ver métricas</Text>
+            </Pressable>}
+            <Text style={styles.sectionTitle}>Notificaciones</Text>
+            <Text style={styles.sectionHint}>
+              Solo para vos. Los canales usan este nivel salvo que les elijas otro;
+              silenciar el servidor apaga los avisos de todos sus canales. Los no
+              leídos y las menciones se siguen contando.
+            </Text>
+            <NotificationSettingsOptions
+              muteLabel="Silenciar servidor"
+              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
+              levelHints={{
+                none: "Sin avisos, salvo en los canales que configures aparte",
+              }}
+              setting={
+                notificationSettings.serverSetting(server.id) ?? {
+                  level: null,
+                  muted: false,
                 }
-                trackColor={{
-                  false: colors.borderStrong,
-                  true: "rgba(98, 102, 232, 0.6)",
-                }}
-                value={mentionEveryoneAllowed}
-              />
-            </View>
-          )}
+              }
+              onChange={(setting) =>
+                notificationSettings.updateServer(server.id, setting)
+              }
+            />
 
-          <Text style={styles.sectionTitle}>Roles del servidor</Text>
-          <Text style={styles.sectionHint}>
-            Consulta la jerarquía de roles y administra sus permisos generales.
-          </Text>
+            <Text style={styles.sectionTitle}>Menciones a roles</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione un rol con @rol y notifique a
+              sus integrantes. Si lo desactivás, solo podrán hacerlo quienes
+              tengan el permiso por alguno de sus roles.
+            </Text>
+            {permissions ? (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen roles
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen roles"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_ROLES", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionRolesAllowed}
+                />
+              </View>
+            ) : (
+              !permissionsError && (
+                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+              )
+            )}
+            {isSavingPermissions && (
+              <Text style={styles.sectionHint}>Guardando...</Text>
+            )}
+            {permissionsError && (
+              <Text accessibilityRole="alert" style={styles.settingsError}>
+                {permissionsError}
+              </Text>
+            )}
+            {permissions && !permissions.canManage && (
+              <Text style={styles.sectionHint}>
+                Solo el dueño o un administrador puede cambiar esta opción.
+              </Text>
+            )}
+
+            <Text style={styles.sectionTitle}>Menciones a todo el servidor</Text>
+            <Text style={styles.sectionHint}>
+              Permite que cualquier miembro mencione a todo el servidor con
+              @everyone. Está apagado por defecto: solo el dueño, los
+              administradores y quienes lo tengan por un rol pueden usarlo hasta
+              que lo actives.
+            </Text>
+            {permissions && (
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>
+                  Permitir que los miembros mencionen a todo el servidor
+                </Text>
+                <Switch
+                  accessibilityLabel="Permitir que los miembros mencionen a todo el servidor"
+                  disabled={!permissions.canManage || isSavingPermissions}
+                  onValueChange={(value) =>
+                    void setDefaultPermission("MENTION_EVERYONE", value)
+                  }
+                  trackColor={{
+                    false: colors.borderStrong,
+                    true: "rgba(98, 102, 232, 0.6)",
+                  }}
+                  value={mentionEveryoneAllowed}
+                />
+              </View>
+            )}
+
+            <Text style={styles.sectionTitle}>Roles del servidor</Text>
+            <Text style={styles.sectionHint}>
+              Consulta la jerarquía de roles y administra sus permisos generales.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenRoles}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>Roles</Text>
+            </Pressable>
+
+            <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+            <Text style={styles.sectionHint}>
+              Revisa las solicitudes pendientes enviadas o recibidas.
+            </Text>
+            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>
+                Ver transferencias pendientes
+              </Text>
+            </Pressable>
+
+            <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
+              Zona de riesgo
+            </Text>
+            {isOwner ? (
+              <Pressable onPress={onDelete} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={onLeave} style={styles.dangerButton}>
+                <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
+              </Pressable>
+            )}
+          </ScrollView>
+
           <Pressable
             accessibilityRole="button"
-            onPress={onOpenRoles}
-            style={styles.secondaryButton}
+            disabled={isSavingProfile}
+            onPress={requestClose}
+            style={styles.primaryButton}
           >
-            <Text style={styles.secondaryButtonText}>Roles</Text>
-          </Pressable>
-
-          <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
-          <Text style={styles.sectionHint}>
-            Revisa las solicitudes pendientes enviadas o recibidas.
-          </Text>
-          <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>
-              Ver transferencias pendientes
-            </Text>
-          </Pressable>
-
-          <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
-            Zona de riesgo
-          </Text>
-          {isOwner ? (
-            <Pressable onPress={onDelete} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Eliminar servidor</Text>
-            </Pressable>
-          ) : (
-            <Pressable onPress={onLeave} style={styles.dangerButton}>
-              <Text style={styles.dangerButtonText}>Abandonar servidor</Text>
-            </Pressable>
-          )}
-
-          <Pressable onPress={onClose} style={styles.primaryButton}>
             <Text style={styles.primaryButtonText}>Cerrar</Text>
           </Pressable>
         </View>
@@ -610,7 +722,12 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server }: ServerScreenProps) {
+export function ServerScreen({ server: routeServer }: ServerScreenProps) {
+  // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
+  // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
+  // la ruta solo sirve hasta que la lista la tenga.
+  const { servers, updateServer } = useServers();
+  const server = servers.find((item) => item.id === routeServer.id) ?? routeServer;
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
@@ -632,6 +749,10 @@ export function ServerScreen({ server }: ServerScreenProps) {
   const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [ownerId, setOwnerId] = useState(server.ownerId);
+  // Un banner que no carga (URL vencida o storage caído) deja la cabecera de siempre.
+  const [failedBanner, setFailedBanner] = useState<string | null>(null);
+  const banner =
+    server.bannerUrl && server.bannerUrl !== failedBanner ? server.bannerUrl : null;
   const voice = useVoice();
 
   // Presencia de los canales de voz de ESTE servidor (SCRUM-24): snapshot + deltas por socket.
@@ -738,7 +859,9 @@ export function ServerScreen({ server }: ServerScreenProps) {
   }, [reloadChannels, reloadCategories, order.editing]);
 
   const isOwner = canReorder(ownerId, user?.id);
+  const { members } = useServerMembers(server.id);
   const { isChannelUnread, channelMentionCount } = useUnread();
+  const notificationSettings = useNotificationSettings();
 
   const confirmLeave = () => {
     Alert.alert(
@@ -769,62 +892,107 @@ export function ServerScreen({ server }: ServerScreenProps) {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "home" })}
-          style={styles.backButton}
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <View style={styles.container}>
+        <View
+          style={[
+            styles.topbar,
+            { paddingTop: insets.top + 12 },
+            banner ? [styles.topbarWithBanner, { minHeight: insets.top + 132 }] : null,
+          ]}
         >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          {server.name}
-        </Text>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => go({ name: "members", server })}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Miembros</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsInviteOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Invitar</Text>
-        </Pressable>
-        <Pressable
-          disabled={order.editing}
-          onPress={() => setIsSettingsOpen(true)}
-          style={styles.headerAction}
-        >
-          <Text style={styles.headerActionText}>Ajustes</Text>
-        </Pressable>
-      </View>
+          {/* Como en Discord: el banner arriba de los canales, con el nombre encima. */}
+          {banner ? (
+            <View style={styles.bannerLayer}>
+              <Image
+                accessibilityLabel={`Banner de ${server.name}`}
+                onError={() => setFailedBanner(banner)}
+                resizeMode="cover"
+                source={{ uri: banner }}
+                style={styles.bannerImage}
+              />
+              <View style={styles.bannerShade} />
+            </View>
+          ) : null}
+          <View style={styles.titleBlock}>
+            <View style={styles.titleRow}>
+              <Text
+                numberOfLines={1}
+                style={[styles.title, banner ? styles.titleOnBanner : null]}
+              >
+                {server.name}
+              </Text>
+              {/* Servidor silenciado: la campana junto al nombre, como el encabezado de la web. */}
+              {notificationSettings.serverSetting(server.id)?.muted ? (
+                <MutedIcon size={14} />
+              ) : null}
+            </View>
+            <Text style={styles.subtitle}>
+              {members.length} {members.length === 1 ? "miembro" : "miembros"}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityLabel="Ajustes"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ShieldIcon size={16} strokeWidth={1.2} />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Menú del servidor"
+            disabled={order.editing}
+            onPress={() => setIsSettingsOpen(true)}
+          >
+            <ChevronDownIcon size={14} />
+          </Pressable>
+          <View style={styles.spacer} />
+          <NotificationBell
+            back={{ name: "server", server }}
+            disabled={order.editing}
+          />
+          <Pressable
+            accessibilityLabel="Miembros"
+            disabled={order.editing}
+            onPress={() => go({ name: "members", server })}
+          >
+            <UsersIcon size={18} />
+          </Pressable>
+        </View>
 
-      {!order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Buscar mensajes en este servidor"
-          onPress={() => go({ name: "message-search", server })}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Buscar mensajes</Text>
-        </Pressable>
-      )}
+        {!order.editing && (
+          <View style={styles.searchRow}>
+            <Pressable
+              accessibilityLabel="Buscar mensajes en este servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "message-search", server })}
+              style={styles.searchField}
+            >
+              <SearchIcon color={colors.textTertiary} size={16} />
+              <Text style={styles.searchText}>Buscar</Text>
+            </Pressable>
+          </View>
+        )}
 
-      {order.canManage && !order.editing && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={isLoading || Boolean(error)}
-          onPress={order.start}
-          style={[styles.actionButton, { margin: spacing.md, flex: 0 }]}
-        >
-          <Text style={styles.actionText}>Editar orden</Text>
-        </Pressable>
-      )}
+        {order.canManage && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={isLoading || Boolean(error)}
+            onPress={order.start}
+            style={styles.editOrderLink}
+          >
+            <Text style={styles.editOrderText}>Editar orden de canales</Text>
+          </Pressable>
+        )}
+        {isOwner && !order.editing && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsCategoryOpen(true)}
+            style={styles.newCategoryLink}
+          >
+            <Text style={styles.editOrderText}>+ Nueva categoría</Text>
+          </Pressable>
+        )}
 
       {order.editing && (
         <View style={styles.editBar}>
@@ -872,28 +1040,6 @@ export function ServerScreen({ server }: ServerScreenProps) {
         </View>
       )}
 
-      {isOwner && !order.editing && (
-        <View style={styles.actions}>
-          <Pressable
-            onPress={() => setChannelType("TEXT")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal texto</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setChannelType("VOICE")}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Canal voz</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setIsCategoryOpen(true)}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>+ Categoría</Text>
-          </Pressable>
-        </View>
-      )}
 
       {(error || access.error) && !order.editing && (
         <View style={styles.errorBox}>
@@ -914,9 +1060,11 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {!order.editing && (
         <VoiceChannelsPanel channels={voiceChannels} presence={voicePresence} />
       )}
-      {!order.editing && canManageChannelPermissions && (
+      {!order.editing && (
         <Text style={styles.sectionHint}>
-          Mantené presionado un canal para editar sus permisos.
+          {canManageChannelPermissions
+            ? "Mantené presionado un canal para editar sus permisos y sus notificaciones."
+            : "Mantené presionado un canal para elegir sus notificaciones."}
         </Text>
       )}
       <DragOrderList
@@ -933,11 +1081,39 @@ export function ServerScreen({ server }: ServerScreenProps) {
         onChange={order.change}
         onDragging={order.setDragging}
         onItemLongPress={
-          canManageChannelPermissions && !order.editing
+          !order.editing
             ? (item) => {
                 if (item.kind === "channel") setOptionsChannel(item.channel);
               }
             : undefined
+        }
+        // Los de voz no notifican: solo tienen opciones (Editar permisos) para quien puede editarlos.
+        hasItemOptions={(item) =>
+          item.kind === "channel" &&
+          (item.channel.type === "TEXT" || canManageChannelPermissions)
+        }
+        leading={(item) =>
+          item.kind === "channel" && item.channel.type === "VOICE" ? (
+            <VolumeIcon size={16} />
+          ) : (
+            <HashIcon size={16} strokeWidth={1.4} />
+          )
+        }
+        headingAction={(item) =>
+          order.canManage ? (
+            <Pressable
+              accessibilityLabel={`Crear canal en ${item.name}`}
+              onPress={() =>
+                setChannelType(
+                  item.kind === "category" && /voz|voice/i.test(item.name)
+                    ? "VOICE"
+                    : "TEXT",
+                )
+              }
+            >
+              <PlusIcon size={14} strokeWidth={1.3} />
+            </Pressable>
+          ) : null
         }
         onItemPress={(item) => {
           if (order.editing || item.kind !== "channel") return;
@@ -959,6 +1135,13 @@ export function ServerScreen({ server }: ServerScreenProps) {
         isUnread={(item) =>
           item.kind === "channel" && isChannelUnread(item.channel.id)
         }
+        // Solo si ESTE canal de texto está silenciado: el servidor silenciado se ve en el
+        // inicio (HomeScreen), no en cada canal.
+        isMuted={(item) =>
+          item.kind === "channel" &&
+          item.channel.type === "TEXT" &&
+          Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
+        }
         trailing={(item) => {
           // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
           if (item.kind !== "channel" || item.channel.type === "VOICE")
@@ -979,24 +1162,48 @@ export function ServerScreen({ server }: ServerScreenProps) {
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
         channels.some((item) => item.id === optionsChannel.id) &&
-        canManageChannelPermissions && (
+        (optionsChannel.type === "TEXT" || canManageChannelPermissions) && (
           <ActionSheet
             title={`Opciones de ${optionsChannel.name}`}
             visible
             onClose={() => setOptionsChannel(null)}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Editar permisos"
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-              onPress={() => {
-                const channel = optionsChannel;
-                setOptionsChannel(null);
-                go({ name: "channel-permissions", channel, server });
-              }}
-            >
-              <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-            </Pressable>
+            {canManageChannelPermissions && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Editar permisos"
+                style={[styles.secondaryButton, { minHeight: 48 }]}
+                onPress={() => {
+                  const channel = optionsChannel;
+                  setOptionsChannel(null);
+                  go({ name: "channel-permissions", channel, server });
+                }}
+              >
+                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
+              </Pressable>
+            )}
+            {optionsChannel.type === "TEXT" && (
+              <NotificationSettingsOptions
+                muteLabel="Silenciar canal"
+                setting={
+                  notificationSettings.channelSetting(optionsChannel.id) ?? {
+                    level: null,
+                    muted: false,
+                  }
+                }
+                inherit={{
+                  label: "Usar la del servidor",
+                  level: notificationSettings.effectiveLevel(server.id).level,
+                }}
+                onChange={(setting) =>
+                  notificationSettings.updateChannel(
+                    server.id,
+                    optionsChannel.id,
+                    setting,
+                  )
+                }
+              />
+            )}
             <Pressable
               accessibilityRole="button"
               onPress={() => setOptionsChannel(null)}
@@ -1026,6 +1233,11 @@ export function ServerScreen({ server }: ServerScreenProps) {
             setIsSettingsOpen(false);
             go({ name: "transfers", serverId: server.id, server });
           }}
+          onOpenInvite={() => {
+            setIsSettingsOpen(false);
+            setIsInviteOpen(true);
+          }}
+          onServerSaved={updateServer}
           server={server}
         />
       )}
@@ -1059,6 +1271,7 @@ export function ServerScreen({ server }: ServerScreenProps) {
           server={server}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -1075,9 +1288,102 @@ const styles = StyleSheet.create({
   editError: { color: "#f08d91", fontSize: 13 },
   saveOrderButton: { backgroundColor: colors.accent },
   saveOrderText: { color: colors.text, fontWeight: "700", fontSize: 13 },
+  shell: {
+    flex: 1,
+    flexDirection: "row",
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
+  },
+  topbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.panelSunken,
+  },
+  titleBlock: {
+    flexShrink: 1,
+    marginRight: 2,
+  },
+  // Con banner la cabecera crece y los controles quedan abajo, sobre la imagen.
+  topbarWithBanner: {
+    alignItems: "flex-end",
+    overflow: "hidden",
+  },
+  bannerLayer: {
+    ...StyleSheet.absoluteFill,
+  },
+  bannerImage: {
+    width: "100%",
+    height: "100%",
+  },
+  // Oscurece la imagen para que el nombre y los íconos se lean con cualquier banner.
+  bannerShade: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(13, 13, 16, 0.45)",
+  },
+  titleOnBanner: {
+    color: colors.textStrong,
+    textShadowColor: "rgba(0, 0, 0, 0.75)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  title: {
+    flexShrink: 1,
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  subtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  spacer: {
+    flex: 1,
+  },
+  searchRow: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  searchField: {
+    height: 35,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    backgroundColor: colors.panelElevated,
+  },
+  searchText: {
+    color: colors.textTertiary,
+    fontSize: 13,
+  },
+  editOrderLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingVertical: 4,
+  },
+  editOrderText: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    fontWeight: "500",
+  },
+  newCategoryLink: {
+    alignSelf: "flex-start",
+    marginHorizontal: 12,
+    paddingVertical: 8,
   },
   header: {
     flexDirection: "row",
@@ -1085,41 +1391,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
   },
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+    width: 34,
+    height: 34,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.panelElevated,
   },
   backText: {
     color: colors.text,
-    fontSize: 20,
-    lineHeight: 22,
+    fontSize: 24,
+    lineHeight: 26,
+    marginTop: -2,
+  },
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
-    flex: 1,
     color: colors.text,
-    fontSize: 16,
-    fontWeight: "800",
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 14,
   },
   headerAction: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 1,
     backgroundColor: colors.panelElevated,
   },
   headerActionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   actions: {
     flexDirection: "row",
@@ -1129,18 +1442,16 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     flex: 1,
-    minHeight: 38,
-    borderRadius: radius.sm,
+    minHeight: 40,
+    borderRadius: radius.md,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.panel,
+    backgroundColor: colors.panelElevated,
   },
   actionText: {
-    color: colors.textMuted,
+    color: colors.textSecondary,
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "500",
   },
   errorBox: {
     margin: spacing.lg,
@@ -1165,10 +1476,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   category: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.5,
+    color: colors.textTertiary,
+    fontSize: 10,
+    fontWeight: "600",
+    letterSpacing: 0.6,
     textTransform: "uppercase",
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
@@ -1178,7 +1489,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     borderRadius: radius.sm,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.sm,
   },
   pressed: {
@@ -1216,6 +1527,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.xl,
     backgroundColor: colors.panel,
+  },
+  // Ajustes tiene muchas secciones: card más chica y con scroll propio.
+  settingsCard: {
+    maxWidth: 330,
+    maxHeight: "70%",
+    padding: spacing.lg,
+  },
+  settingsScroll: {
+    flexShrink: 1,
+  },
+  settingsScrollContent: {
+    paddingBottom: spacing.xs,
+  },
+  firstSectionTitle: {
+    marginTop: 0,
   },
   modalTitle: {
     color: colors.textStrong,

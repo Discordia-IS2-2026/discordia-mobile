@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import type { ReactNode } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
@@ -37,16 +37,22 @@ export function Text({ children, accessibilityRole }: NativeProps) {
 export function Pressable({
   children,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityRole,
   accessibilityState,
   disabled,
   onPress,
   onLongPress,
-}: NativeProps & { accessibilityState?: { selected?: boolean } }) {
+}: NativeProps & {
+  accessibilityState?: { selected?: boolean };
+  accessibilityHint?: string;
+}) {
   const isTab = accessibilityRole === "tab";
+  const hintId = useId();
   return (
     <div
       role={isTab ? "tab" : "button"}
+      aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
       aria-disabled={disabled || undefined}
@@ -59,12 +65,17 @@ export function Pressable({
         if (!disabled) onLongPress?.();
       }}
     >
+      {/* Sin texto: duplicaría el mismo texto que muestra la pantalla y rompería getByText. */}
+      {accessibilityHint ? (
+        <span data-hint={accessibilityHint} hidden id={hintId} />
+      ) : null}
       {typeof children === "function"
         ? (children as (state: { pressed: boolean }) => ReactNode)({ pressed: false })
         : children}
     </div>
   );
 }
+/** Los props de teclado y autocompletado quedan como atributos para poder verificarlos. */
 export function TextInput({
   accessibilityLabel,
   value,
@@ -72,6 +83,11 @@ export function TextInput({
   editable,
   placeholder,
   maxLength,
+  autoComplete,
+  autoFocus,
+  keyboardType,
+  textContentType,
+  secureTextEntry,
 }: {
   accessibilityLabel?: string;
   value?: string;
@@ -79,6 +95,11 @@ export function TextInput({
   editable?: boolean;
   placeholder?: string;
   maxLength?: number;
+  autoComplete?: string;
+  autoFocus?: boolean;
+  keyboardType?: string;
+  textContentType?: string;
+  secureTextEntry?: boolean;
 }) {
   return (
     <textarea
@@ -87,6 +108,11 @@ export function TextInput({
       disabled={editable === false}
       placeholder={placeholder}
       maxLength={maxLength}
+      autoComplete={autoComplete}
+      autoFocus={autoFocus}
+      data-keyboard-type={keyboardType}
+      data-text-content-type={textContentType}
+      data-secure={secureTextEntry ? "true" : undefined}
       onChange={(event) => onChangeText?.(event.target.value)}
     />
   );
@@ -179,8 +205,15 @@ export function FlatList<T>({
     </div>
   );
 }
-export function Image({ source }: { source?: { uri?: string } }) {
-  return source?.uri ? <img src={source.uri} alt="" /> : null;
+/** Con accessibilityLabel es una imagen con nombre (banner, ícono); sin él, decorativa. */
+export function Image({
+  source,
+  accessibilityLabel,
+}: {
+  source?: { uri?: string };
+  accessibilityLabel?: string;
+}) {
+  return source?.uri ? <img src={source.uri} alt={accessibilityLabel ?? ""} /> : null;
 }
 export function ActivityIndicator() {
   return <div role="progressbar" />;
@@ -234,10 +267,70 @@ export function setAppState(state: AppStateStatus): void {
 }
 
 export const Alert = { alert: () => undefined };
+export const Linking = {
+  openSettings: async () => undefined,
+  openURL: async (_url: string) => undefined,
+};
 export const Share = { share: async () => ({ action: "dismissedAction" }) };
 export const Keyboard = { dismiss: () => undefined };
+type BackListener = () => boolean | null | undefined;
+const backListeners: BackListener[] = [];
+/** Como en RN: el último registrado responde primero; si devuelve true, corta ahí. */
 export const BackHandler = {
+  addEventListener: (_event: "hardwareBackPress", listener: BackListener) => {
+    backListeners.push(listener);
+    return {
+      remove: () => {
+        const index = backListeners.lastIndexOf(listener);
+        if (index >= 0) backListeners.splice(index, 1);
+      },
+    };
+  },
+};
+/** El botón atrás de Android. Devuelve si alguna pantalla lo manejó. */
+export function pressHardwareBack(): boolean {
+  for (let i = backListeners.length - 1; i >= 0; i -= 1) {
+    if (backListeners[i]()) return true;
+  }
+  return false;
+}
+export const AccessibilityInfo = {
+  announceForAccessibility: () => undefined,
+  // Con "reducir movimiento" las pantallas animadas no esperan a las animaciones.
+  isReduceMotionEnabled: async () => true,
   addEventListener: () => ({ remove: () => undefined }),
 };
-export const AccessibilityInfo = { announceForAccessibility: () => undefined };
+
+// Animated: en jsdom las animaciones no corren; los valores solo tienen que existir.
+class AnimatedValue {
+  constructor(private value: number) {}
+  setValue(value: number) {
+    this.value = value;
+  }
+  interpolate() {
+    return this;
+  }
+}
+const noopAnimation = () => ({ start: (callback?: () => void) => callback?.(), stop: () => undefined });
+export const Animated = {
+  View,
+  Text,
+  Value: AnimatedValue,
+  timing: noopAnimation,
+  spring: noopAnimation,
+  sequence: noopAnimation,
+  stagger: noopAnimation,
+  loop: noopAnimation,
+};
+const easing = () => 0;
+export const Easing = {
+  linear: easing,
+  quad: easing,
+  cubic: easing,
+  sin: easing,
+  in: () => easing,
+  out: () => easing,
+  inOut: () => easing,
+  back: () => easing,
+};
 export const PanResponder = { create: () => ({ panHandlers: {} }) };

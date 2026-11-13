@@ -6,14 +6,15 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  ViewToken,
 } from 'react-native';
 
 import {
@@ -48,9 +49,24 @@ import type {
   VisibleChannel,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
+import { Avatar, avatarColor } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { ReportSheet } from '../components/ReportSheet';
+import { NotificationBell } from '../components/NotificationBell';
+import { ServerRail } from '../components/ServerRail';
+import {
+  ChevronDownIcon,
+  GiftIcon,
+  HashIcon,
+  PlusIcon,
+  SearchIcon,
+  SendIcon,
+  SmileIcon,
+  UsersIcon,
+} from '../components/icons';
 import {
   emptyMentionDraft,
   insertMentionIntoDraft,
@@ -67,9 +83,18 @@ import {
 import { colors, radius, spacing } from '../theme';
 import { useVisibleChannels } from '../useVisibleChannels';
 
+/** Mensaje sobre el que se abrió la hoja de reacciones (mantener presionado). */
+interface MessageSheetTarget {
+  messageId: string;
+  authorName: string;
+  authorId?: string;
+  content: string;
+}
+
 interface ChannelScreenProps {
   channel: Channel;
   server: ServerSummary;
+  initialMessageId?: string;
 }
 
 /** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
@@ -83,6 +108,7 @@ function MessageRow({
   currentUserId,
   authorName,
   avatarLetter,
+  avatarUrl,
   isPending,
   mentionedUsers,
   roleNames,
@@ -92,11 +118,14 @@ function MessageRow({
   onOpenReactions,
   onRetry,
   canRetry,
+  focused,
+  onLayout,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
   authorName: string;
   avatarLetter: string;
+  avatarUrl: string | null;
   isPending: boolean;
   mentionedUsers: Record<string, PublicUser>;
   roleNames: Record<string, string>;
@@ -104,9 +133,11 @@ function MessageRow({
   reactionDetail: Record<string, string[]> | undefined;
   onLoadReactions: (messageId: string) => Promise<void>;
   onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
-  onOpenReactions: (target: { messageId: string; authorName: string }) => void;
+  onOpenReactions: (target: MessageSheetTarget) => void;
   onRetry: () => void;
   canRetry: boolean;
+  focused?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -144,7 +175,7 @@ function MessageRow({
 
   if (isDeleted) {
     return (
-      <View style={styles.row}>
+      <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
         <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
       </View>
     );
@@ -169,7 +200,7 @@ function MessageRow({
 
   const openReactions = () => {
     if (!messageId) return;
-    onOpenReactions({ messageId, authorName });
+    onOpenReactions({ messageId, authorName, authorId, content });
   };
 
   const loadAgain = () => {
@@ -189,17 +220,20 @@ function MessageRow({
       }
       delayLongPress={350}
       onLongPress={canReact ? openReactions : undefined}
-      style={[styles.row, mentionsMe && styles.rowMentioned]}
+      onLayout={onLayout}
+      style={[styles.row, mentionsMe && styles.rowMentioned, focused && styles.rowFocused]}
     >
-      <View style={[styles.avatar, isOwn && styles.avatarOwn]}>
-        <Text style={styles.avatarText}>
-          {avatarLetter || (content || '?').charAt(0).toUpperCase()}
-        </Text>
-      </View>
+      <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
         <View style={styles.messageHeader}>
           {'authorId' in message && (
-            <Text style={[styles.author, isOwn && styles.authorOwn]}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.author,
+                { color: isOwn ? colors.accentSoft : avatarColor(authorName || '?') },
+              ]}
+            >
               {authorName}
             </Text>
           )}
@@ -343,7 +377,7 @@ function initialsFor(name: string | undefined, fallback: string): string {
   return trimmed.slice(0, 1).toUpperCase();
 }
 
-export function ChannelScreen({ channel, server }: ChannelScreenProps) {
+export function ChannelScreen({ channel, server, initialMessageId }: ChannelScreenProps) {
   const access = useVisibleChannels(server.id);
   const { user } = useAuth();
   const { go } = useNav();
@@ -394,6 +428,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       channel={visibleChannel}
       server={server}
       access={access}
+      initialMessageId={initialMessageId}
     />
   );
 }
@@ -402,10 +437,12 @@ function AuthorizedChannelScreen({
   channel,
   server,
   access,
+  initialMessageId,
 }: {
   channel: VisibleChannel;
   server: ServerSummary;
   access: ReturnType<typeof useVisibleChannels>;
+  initialMessageId?: string;
 }) {
   const { user } = useAuth();
   const { go } = useNav();
@@ -445,6 +482,7 @@ function AuthorizedChannelScreen({
     loadReactions,
     lastMessageId,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
+    initialMessageId,
     canSend: sendingAllowed,
     permissionsRevision: access.revision,
     onReadForbidden: () => {
@@ -479,6 +517,9 @@ function AuthorizedChannelScreen({
   });
   const { markChannelRead, setActiveChannel } = useUnread();
   const isAppActive = useAppActive();
+  const readMessageId = initialMessageId
+    ? (messages.some((message) => message.messageId === initialMessageId) ? initialMessageId : null)
+    : lastMessageId;
 
   // Mientras está abierto, el canal no se muestra como sin leer y su actividad
   // en vivo no lo marca (con la app en primer plano): lo marca leído el ack.
@@ -487,23 +528,23 @@ function AuthorizedChannelScreen({
     return () => setActiveChannel(null);
   }, [channel.id, setActiveChannel]);
 
-  // Ack con el messageId del último mensaje cargado (nunca el reloj del
-  // dispositivo), al abrir y cada vez que cambia, solo en primer plano.
+  // Desde búsqueda se confirma solo el resultado, no los mensajes posteriores.
   useEffect(() => {
-    if (!lastMessageId || !isAppActive) return;
+    if (!readMessageId || !isAppActive) return;
     const timer = setTimeout(
-      () => markChannelRead(channel.id, lastMessageId),
+      () => markChannelRead(channel.id, readMessageId),
       ACK_DEBOUNCE_MS,
     );
     return () => clearTimeout(timer);
-  }, [channel.id, lastMessageId, isAppActive, markChannelRead]);
+  }, [channel.id, readMessageId, isAppActive, markChannelRead]);
 
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<TextInput>(null);
-  const [reactionTarget, setReactionTarget] = useState<{
-    messageId: string;
-    authorName: string;
-  } | null>(null);
+  const [reactionTarget, setReactionTarget] = useState<MessageSheetTarget | null>(null);
+  const [reportingMessage, setReportingMessage] = useState<MessageSheetTarget | null>(null);
+  const canReportTarget = Boolean(
+    reactionTarget?.authorId && user && reactionTarget.authorId !== user.id,
+  );
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
@@ -520,6 +561,7 @@ function AuthorizedChannelScreen({
   // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
   useEffect(() => {
     setReactionTarget(null);
+    setReportingMessage(null);
     setIsReactionPickerOpen(false);
   }, [channel.id]);
 
@@ -540,7 +582,7 @@ function AuthorizedChannelScreen({
     }
   };
 
-  const openReactions = (target: { messageId: string; authorName: string }) => {
+  const openReactions = (target: MessageSheetTarget) => {
     Keyboard.dismiss();
     setReactionTarget(target);
     setIsReactionPickerOpen(false);
@@ -557,16 +599,46 @@ function AuthorizedChannelScreen({
     if (ok) closeReactions();
   };
 
-  const rows: Message[] = [
-    ...pending.map((p) => ({ ...p }) as unknown as Message),
-    ...messages,
-  ];
+  const listRef = useRef<FlatList<Message>>(null);
+  const stickToBottom = useRef(true);
+  const focusedMessageRef = useRef<string | null>(null);
+  const alignedMessageRef = useRef<string | null>(null);
+  const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+
+  useEffect(() => () => {
+    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+  }, []);
+
+  const centerFocusedMessage = (index: number) => {
+    if (!initialMessageId || index < 0) return;
+    stickToBottom.current = false;
+    focusedMessageRef.current = initialMessageId;
+    listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+  };
+  const onViewableMessagesChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    if (!initialMessageId || alignedMessageRef.current === initialMessageId) return;
+    const target = viewableItems.find((entry) =>
+      (entry.item as Message).messageId === initialMessageId,
+    );
+    if (target?.index == null) return;
+    alignedMessageRef.current = initialMessageId;
+    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+    focusRetryRef.current = null;
+    centerFocusedMessage(target.index);
+  }).current;
+
+  const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
   // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
   // más nuevo, así que van primero (y en orden inverso al de envío).
   const newestFirst: Message[] = [
     ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
   ];
+  const oldestFirst: Message[] = [...newestFirst].reverse();
+  const focusIndex = initialMessageId
+    ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
+    : -1;
 
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
@@ -653,39 +725,55 @@ function AuthorizedChannelScreen({
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior="padding"
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
-      style={styles.container}
-    >
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Pressable
-          onPress={() => go({ name: 'server', server, key: Date.now() })}
-          style={styles.backButton}
-        >
-          <Text style={styles.backText}>‹</Text>
-        </Pressable>
-        <Text numberOfLines={1} style={styles.headerTitle}>
-          <Text style={styles.hashSymbol}>#</Text> {channel.name}
-        </Text>
-        <View style={styles.status}>
-          {connectionError ? (
-            <Text style={styles.statusTextError}>{connectionError}</Text>
-          ) : (
-            <>
-              <View
-                style={[
-                  styles.statusDot,
-                  isConnected ? styles.statusReady : styles.statusOff,
-                ]}
-              />
-              <Text style={styles.statusText}>
-                {isConnected ? 'Conectado' : 'Reconectando'}
-              </Text>
-            </>
-          )}
+    <View style={styles.shell}>
+      <ServerRail activeServerId={server.id} />
+      <KeyboardAvoidingView
+        // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
+        // así que el padding es lo que sube el composer por encima del teclado.
+        behavior="padding"
+        keyboardVerticalOffset={0}
+        style={styles.container}
+      >
+        <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+          <Pressable
+            accessibilityLabel="Canales del servidor"
+            onPress={() => go({ name: 'server', server, key: Date.now() })}
+            style={styles.hashButton}
+          >
+            <HashIcon size={20} strokeWidth={1.5} />
+          </Pressable>
+          <Pressable
+            onPress={() => go({ name: 'server', server, key: Date.now() })}
+            style={styles.titleBlock}
+          >
+            <Text numberOfLines={1} style={styles.title}>
+              {channel.name}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.subtitle, (!isConnected || connectionError) && styles.subtitleOffline]}
+            >
+              {connectionError ?? (isConnected ? server.name : 'Reconectando…')}
+            </Text>
+          </Pressable>
+          <ChevronDownIcon size={14} />
+          <View style={styles.spacer} />
+          <Pressable
+            accessibilityLabel="Buscar mensajes"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'message-search', server })}
+            style={styles.headerIconButton}
+          >
+            <SearchIcon size={20} />
+          </Pressable>
+          <NotificationBell back={{ name: 'channel', channel, server }} />
+          <Pressable
+            accessibilityLabel="Miembros"
+            onPress={() => go({ name: 'members', server })}
+          >
+            <UsersIcon size={18} />
+          </Pressable>
         </View>
-      </View>
 
       {access.error && (
         <View style={styles.errorBar}>
@@ -729,15 +817,81 @@ function AuthorizedChannelScreen({
         </View>
       )}
 
+      {initialMessageId && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go({ name: 'channel', server, channel })}
+          style={styles.errorBar}
+        >
+          <Text style={styles.retry}>Volver al presente</Text>
+        </Pressable>
+      )}
+
+      {initialMessageId && !isLoading && !error && focusIndex < 0 && (
+        <View style={styles.errorBar}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            No pudimos ubicar ese mensaje en el historial del canal.
+          </Text>
+          <Pressable onPress={reload}>
+            <Text style={styles.retry}>Reintentar</Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         contentContainerStyle={styles.list}
-        data={newestFirst}
-        inverted
+        data={oldestFirst}
+        initialNumToRender={initialMessageId ? 60 : 10}
         keyExtractor={(row, index) => row.messageId ?? `pending-${index}`}
-        onEndReached={() => {
+        onContentSizeChange={() => {
+          if (initialMessageId && focusIndex >= 0 && focusedMessageRef.current !== initialMessageId) {
+            centerFocusedMessage(focusIndex);
+            return;
+          }
+          if (stickToBottom.current) listRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          focusedMessageRef.current = null;
+          alignedMessageRef.current = null;
+          listRef.current?.scrollToOffset({ offset: Math.max(0, index * averageItemLength), animated: false });
+          if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+          focusRetryRef.current = setTimeout(() => {
+            centerFocusedMessage(index);
+          }, 150);
+        }}
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          stickToBottom.current =
+            contentOffset.y + layoutMeasurement.height >= contentSize.height - 140;
+        }}
+        onViewableItemsChanged={onViewableMessagesChanged}
+        onStartReached={() => {
           if (hasMore && !isLoadingOlder) void loadOlder();
         }}
-        onEndReachedThreshold={0.4}
+        onStartReachedThreshold={0.4}
+        ref={listRef}
+        scrollEventThrottle={16}
+        ListHeaderComponent={
+          <View style={styles.welcome}>
+            <LinearGradient
+              colors={['#8b5cf6', '#c026d3']}
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.heroAvatar}
+            >
+              <Text style={styles.heroHash}>#</Text>
+            </LinearGradient>
+            <Text style={styles.welcomeTitle}>Bienvenido a #{channel.name}</Text>
+            <Text style={styles.welcomeText}>
+              Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.
+            </Text>
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerLabel}>HOY</Text>
+              <View style={styles.dividerLine} />
+            </View>
+          </View>
+        }
         ListEmptyComponent={
           isLoading ? (
             <Text style={styles.empty}>Cargando mensajes...</Text>
@@ -763,12 +917,20 @@ function AuthorizedChannelScreen({
 
           return (
             <MessageRow
+              focused={Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId)}
+              onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
+                if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+                focusRetryRef.current = setTimeout(() => {
+                  if (alignedMessageRef.current !== initialMessageId) centerFocusedMessage(index);
+                }, 100);
+              } : undefined}
               authorName={fullAuthorName(
                 authorId ?? '?',
                 user?.id ?? null,
                 profile?.name,
               )}
               avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
+              avatarUrl={profile?.avatar_url ?? null}
               currentUserId={user?.id ?? null}
               isPending={Boolean(pendingItem)}
               canRetry={sendingAllowed && !isLoading && !error}
@@ -888,6 +1050,19 @@ function AuthorizedChannelScreen({
               <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
             </Pressable>
 
+            {canReportTarget && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setReportingMessage(reactionTarget);
+                  closeReactions();
+                }}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.reportMessageText}>Reportar mensaje</Text>
+              </Pressable>
+            )}
+
             <Pressable
               accessibilityRole="button"
               onPress={closeReactions}
@@ -899,6 +1074,19 @@ function AuthorizedChannelScreen({
         </View>
       </Modal>
 
+      {reportingMessage && (
+        <ReportSheet
+          server={server}
+          target={{
+            targetType: 'MESSAGE',
+            messageId: reportingMessage.messageId,
+            content: reportingMessage.content,
+          }}
+          targetName={reportingMessage.authorName}
+          onClose={() => setReportingMessage(null)}
+        />
+      )}
+
       <EmojiPicker
         onClose={closeReactions}
         onSelect={(emoji) => void selectReaction(emoji)}
@@ -906,15 +1094,15 @@ function AuthorizedChannelScreen({
         visible={isReactionPickerOpen && Boolean(reactionTarget)}
       />
 
-      <View
-        style={[styles.composer, { paddingBottom: insets.bottom + spacing.md }]}
-      >
-        <View
-          style={[
-            styles.inputContainer,
-            !sendingAllowed && styles.inputDisabled,
-          ]}
-        >
+      <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+        <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
+          <Pressable
+            accessibilityLabel="Adjuntar"
+            onPress={() => Alert.alert('Próximamente', 'Los adjuntos llegan en una próxima versión.')}
+            style={styles.plus}
+          >
+            <PlusIcon size={16} strokeWidth={1.2} />
+          </Pressable>
           {channel.type === 'TEXT' && (!hasSendPermission || sendDenied) && (
             <Text
               accessibilityElementsHidden
@@ -937,12 +1125,8 @@ function AuthorizedChannelScreen({
             editable={sendingAllowed}
             maxLength={2000}
             multiline
-            onChangeText={(text) =>
-              setDraft((current) => updateMentionDraft(current, text))
-            }
-            onSelectionChange={(event) =>
-              setCursor(event.nativeEvent.selection.start)
-            }
+            onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
+            onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
             placeholder={
               channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                 ? `No podés enviar mensajes en #${channel.name}`
@@ -950,92 +1134,150 @@ function AuthorizedChannelScreen({
                   ? 'Comprobando permisos…'
                   : `Mandale un mensaje a #${channel.name}`
             }
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.textTertiary}
             ref={inputRef}
             style={styles.input}
             value={draft.text}
           />
+          <Pressable
+            accessibilityLabel="Enviar"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            onPress={handleSend}
+            style={({ pressed }) => [
+              styles.sendButton,
+              !canSend && styles.sendButtonDisabled,
+              pressed && canSend && styles.pressed,
+            ]}
+          >
+            <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+          </Pressable>
+          {!canSend && sendingAllowed && (
+            <>
+              <Pressable
+                accessibilityLabel="Regalos"
+                onPress={() => Alert.alert('Próximamente', 'Los regalos llegan en una próxima versión.')}
+              >
+                <GiftIcon size={18} />
+              </Pressable>
+              <Pressable accessibilityLabel="Emojis" onPress={() => setComposerEmojiOpen(true)}>
+                <SmileIcon size={18} />
+              </Pressable>
+            </>
+          )}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enviar"
-          accessibilityState={{ disabled: !canSend }}
-          disabled={!canSend}
-          onPress={handleSend}
-          style={({ pressed }) => [
-            styles.sendButton,
-            !canSend && styles.sendButtonDisabled,
-            pressed && canSend && styles.pressed,
-          ]}
-        >
-          <Text style={styles.sendButtonText}>➤</Text>
-        </Pressable>
       </View>
-    </KeyboardAvoidingView>
+
+      <EmojiPicker
+        onClose={() => setComposerEmojiOpen(false)}
+        onSelect={(emoji) =>
+          setDraft((current) => updateMentionDraft(current, `${current.text}${emoji}`))
+        }
+        recentEmojis={recentReactions}
+        visible={composerEmojiOpen}
+      />
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  shell: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
   },
-  header: {
+  topbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: colors.panelSunken,
   },
-  backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
+  hashButton: {
+    width: 20,
+    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.panelElevated,
   },
-  backText: {
+  titleBlock: {
+    flexShrink: 1,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  subtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  subtitleOffline: {
+    color: colors.statusAway,
+  },
+  spacer: {
+    flex: 1,
+  },
+  headerIconButton: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  welcome: {
+    gap: 18,
+  },
+  heroAvatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroHash: {
+    color: colors.textStrong,
+    fontSize: 28,
+    lineHeight: 30,
+    fontWeight: '600',
+    includeFontPadding: false,
+  },
+  welcomeTitle: {
     color: colors.text,
     fontSize: 20,
-    lineHeight: 22,
+    lineHeight: 26,
+    fontWeight: '600',
+    marginTop: 4,
   },
-  headerTitle: {
-    flex: 1,
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+  welcomeText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: -8,
   },
-  hashSymbol: {
-    color: colors.textMuted,
-  },
-  status: {
+  dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 12,
   },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
   },
-  statusReady: {
-    backgroundColor: colors.green,
-  },
-  statusOff: {
-    backgroundColor: '#f2b14b',
-  },
-  statusText: {
-    color: colors.textMuted,
-    fontSize: 11,
-  },
-  statusTextError: {
-    color: '#f08d91',
-    fontSize: 11,
-    maxWidth: 140,
+  dividerLabel: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
   },
   errorBar: {
     flexDirection: 'row',
@@ -1059,64 +1301,66 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   list: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingHorizontal: 18,
+    paddingTop: 22,
+    paddingBottom: 16,
+    gap: 20,
   },
   row: {
     flexDirection: 'row',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
+    gap: 12,
+    alignItems: 'flex-start',
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.avatar,
-  },
-  avatarOwn: {
-    backgroundColor: '#8b8fd6',
-  },
-  avatarText: {
-    color: colors.background,
-    fontSize: 16,
-    fontWeight: '800',
+  rowFocused: {
+    marginHorizontal: -spacing.sm,
+    marginVertical: -spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: 'rgba(124, 92, 252, 0.10)',
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.5)',
   },
   messageBody: {
     flex: 1,
+    gap: 4,
   },
   messageHeader: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: spacing.sm,
+    gap: 8,
   },
   author: {
-    color: colors.text,
-    fontWeight: '700',
+    flexShrink: 1,
+    fontWeight: '600',
     fontSize: 14,
-  },
-  authorOwn: {
-    color: colors.accent,
+    lineHeight: 20,
   },
   timestamp: {
-    color: colors.textMuted,
+    flexShrink: 0,
+    color: colors.textTertiary,
     fontSize: 11,
+    lineHeight: 14,
   },
   content: {
-    color: colors.text,
-    fontSize: 14,
-    marginTop: 1,
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
   },
   contentFailed: {
     color: '#f08d91',
   },
+  // El chip sale hacia afuera con márgenes negativos (igual al padding y al borde) para que el
+  // contenido quede alineado con las filas sin mención y el avatar no toque el borde.
   rowMentioned: {
+    marginLeft: -(2 + spacing.sm),
+    marginVertical: -spacing.xs,
     borderLeftWidth: 2,
     borderLeftColor: colors.accent,
     borderRadius: radius.sm,
-    backgroundColor: 'rgba(98, 102, 232, 0.12)',
+    backgroundColor: 'rgba(124, 92, 252, 0.12)',
     paddingLeft: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   contentMentioned: {
     color: colors.textStrong,
@@ -1131,17 +1375,17 @@ const styles = StyleSheet.create({
   reactionChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: spacing.sm,
+    borderColor: colors.border,
+    borderRadius: radius.full,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     backgroundColor: colors.panelElevated,
   },
   reactionChipMine: {
     borderColor: colors.accent,
-    backgroundColor: 'rgba(98, 102, 232, 0.18)',
+    backgroundColor: 'rgba(124, 92, 252, 0.18)',
   },
   reactionChipPressed: {
     opacity: 0.7,
@@ -1240,6 +1484,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
+  reportMessageText: {
+    color: '#f08d91',
+    fontSize: 15,
+    fontWeight: '700',
+  },
   sheetCancelText: {
     color: colors.textMuted,
     fontSize: 13,
@@ -1333,14 +1582,29 @@ const styles = StyleSheet.create({
     marginTop: spacing.xl,
   },
   composer: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    backgroundColor: colors.panel,
+  },
+  inputPill: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    gap: 10,
+    minHeight: 42,
+    borderRadius: radius.full,
+    paddingLeft: 8,
+    paddingRight: 14,
+    paddingVertical: 6,
+    backgroundColor: colors.panelElevated,
+  },
+  plus: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2e2e36',
+    marginBottom: 1,
   },
   inputContainer: {
     flex: 1,
@@ -1358,28 +1622,25 @@ const styles = StyleSheet.create({
   banIcon: { color: colors.textMuted, fontSize: 22, paddingLeft: spacing.sm },
   input: {
     flex: 1,
-    minHeight: 40,
     maxHeight: 120,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
+    paddingTop: 6,
+    paddingBottom: 6,
     color: colors.text,
+    fontSize: 13,
+    lineHeight: 19,
     backgroundColor: 'transparent',
   },
   sendButton: {
-    width: 44,
-    height: 40,
-    borderRadius: radius.md,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
+    marginBottom: 1,
   },
   sendButtonDisabled: {
     backgroundColor: colors.borderStrong,
-  },
-  sendButtonText: {
-    color: '#fff',
-    fontSize: 16,
   },
   pressed: {
     backgroundColor: colors.accentHover,

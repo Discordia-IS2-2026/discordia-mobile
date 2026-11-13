@@ -55,6 +55,9 @@ vi.mock("@discordia/core", async (original) => ({
   useUnread: () => ({
     isChannelUnread: () => false,
     channelMentionCount: () => 0,
+    unreadServerIds: new Set(),
+    totalMentionCount: 0,
+    totalDirectUnreadCount: 0,
   }),
 }));
 
@@ -645,6 +648,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(serversApi.batchChannelPermissions).not.toHaveBeenCalled();
   });
 
+  // 51 interacciones de UI: con la suite completa en paralelo supera los 5s.
   it("bloquea un batch de 51 roles y conserva todos los borradores sin dividirlo", async () => {
     snapshot.data = Array.from({ length: 51 }, (_, index) => ({
       ...snapshot.data[1]!,
@@ -683,7 +687,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(
       vi.mocked(serversApi.batchChannelPermissions).mock.calls[0]![2].changes,
     ).toHaveLength(50);
-  });
+  }, 15000);
 
   it("aplica el límite UTF-8 de Core a un payload sobredimensionado sin recortarlo", async () => {
     // Synthetic oversized identifier to exercise the byte limit independently

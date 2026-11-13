@@ -3,8 +3,9 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, PanResponder, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../theme';
 import { moveItem } from '../reordering';
+import { MutedIcon } from './MutedIcon';
 
-const ROW_HEIGHT = 56;
+const ROW_HEIGHT = 34;
 interface Item { id: string; name: string; pinned?: boolean; heading?: boolean }
 interface Props<T extends Item> {
   items: T[];
@@ -17,13 +18,23 @@ interface Props<T extends Item> {
   accessibleDestination?: (items: readonly T[], from: number, direction: number) => number;
   onItemPress?: (item: T) => void;
   onItemLongPress?: (item: T) => void;
+  /** Qué filas tienen opciones por long-press (por defecto, todas las que no son encabezado). */
+  hasItemOptions?: (item: T) => boolean;
   /** Filas con mensajes sin leer: en negrita y con una marca (no en modo edición). */
   isUnread?: (item: T) => boolean;
+  /** Filas silenciadas: con la campana tachada (no en modo edición). Nombre y badges no cambian. */
+  isMuted?: (item: T) => boolean;
   /**
    * Algo a la derecha del nombre (no en modo edición), por ejemplo el badge de
    * menciones, y su texto accesible: se suma al de la fila, que lo tapa.
    */
   trailing?: (item: T) => { element: ReactNode; label: string } | null;
+  /** Ícono u ornamento a la izquierda del nombre (canales). */
+  leading?: (item: T) => ReactNode;
+  /** Acción a la derecha de una categoría (por ejemplo, crear canal). */
+  headingAction?: (item: T) => ReactNode;
+  /** Fila resaltada como activa. */
+  selectedId?: string | null;
   onRefresh?: () => void;
   refreshing?: boolean;
   bottomInset?: number;
@@ -31,7 +42,7 @@ interface Props<T extends Item> {
 interface Drag { from: number; to: number; dy: number; initialScroll: number; pageY: number }
 
 export function DragOrderList<T extends Item>({ items, disabled, onChange, onDragging, editable = true,
-  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, isUnread, trailing, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
+  reorder = moveItem, blockEnd, accessibleDestination, onItemPress, onItemLongPress, hasItemOptions = () => true, isUnread, isMuted, trailing, leading, headingAction, selectedId, onRefresh, refreshing = false, bottomInset = 0 }: Props<T>) {
   const scroll = useRef<ScrollView>(null);
   const viewport = useRef<View>(null);
   const bounds = useRef({ top: 0, height: 0 });
@@ -105,7 +116,7 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
   return (
     <View ref={viewport} collapsable={false} style={styles.viewport}>
       <ScrollView ref={scroll} scrollEnabled={!drag && !disabled} scrollEventThrottle={16}
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        contentContainerStyle={{ paddingBottom: bottomInset, paddingHorizontal: 12 }}
         refreshControl={!editable && onRefresh ? <RefreshControl onRefresh={onRefresh} refreshing={refreshing} /> : undefined}
         onScroll={(event) => { offset.current = event.nativeEvent.contentOffset.y; }}>
         {items.map((item, index) => {
@@ -118,20 +129,25 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
             }
           }
           const unread = !editable && !item.heading && Boolean(isUnread?.(item));
+          const muted = !editable && !item.heading && Boolean(isMuted?.(item));
           const extra = !editable && !item.heading ? (trailing?.(item) ?? null) : null;
-          const label = [item.name, unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
+          const longPress = !editable && !item.heading && Boolean(onItemLongPress) && hasItemOptions(item);
+          const label = [item.name, muted && 'silenciado', unread && 'tiene mensajes sin leer', extra?.label].filter(Boolean).join(', ');
           return (
             <Pressable key={item.id} disabled={editable || item.heading} onPress={() => onItemPress?.(item)}
-              onLongPress={!editable && !item.heading && onItemLongPress ? () => onItemLongPress(item) : undefined}
-              accessibilityHint={!editable && !item.heading && onItemLongPress ? 'Mantené presionado para abrir las opciones del canal' : undefined}
-              accessibilityActions={!editable && !item.heading && onItemLongPress ? [{ name: 'longpress', label: 'Opciones del canal' }] : undefined}
+              onLongPress={longPress ? () => onItemLongPress?.(item) : undefined}
+              accessibilityHint={longPress ? 'Mantené presionado para abrir las opciones del canal' : undefined}
+              accessibilityActions={longPress ? [{ name: 'longpress', label: 'Opciones del canal' }] : undefined}
               onAccessibilityAction={(event) => {
-                if (!editable && !item.heading && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
+                if (longPress && event.nativeEvent.actionName === 'longpress') onItemLongPress?.(item);
               }}
-              accessibilityLabel={unread || extra ? label : undefined}
-              style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active]}>
+              accessibilityLabel={unread || muted || extra ? label : undefined}
+              style={[styles.row, item.heading && styles.heading, { transform: [{ translateY }], zIndex: isActive ? 2 : 0 }, isActive && styles.active, !item.heading && item.id === selectedId && styles.selected]}>
               {unread && <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadMark} />}
-              <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName]} numberOfLines={1}>{item.name}</Text>
+              {!item.heading && leading ? <View style={styles.leading}>{leading(item)}</View> : null}
+              <Text style={[styles.name, item.heading && styles.headingText, unread && styles.unreadName, !item.heading && item.id === selectedId && styles.selectedName]} numberOfLines={1}>{item.name}</Text>
+              {muted && <View style={styles.trailing}><MutedIcon /></View>}
+              {item.heading && headingAction ? <View style={styles.headingAction}>{headingAction(item)}</View> : null}
               {extra && <View style={styles.trailing}>{extra.element}</View>}
               {editable && !item.pinned && (
               <View {...responders[index].panHandlers} style={styles.handle} accessible
@@ -162,17 +178,21 @@ export function DragOrderList<T extends Item>({ items, disabled, onChange, onDra
 
 const styles = StyleSheet.create({
   viewport: { flex: 1, minHeight: ROW_HEIGHT * 2 },
-  row: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.md,
-    backgroundColor: colors.panel, borderBottomWidth: 1, borderBottomColor: colors.border },
+  row: { height: ROW_HEIGHT, flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: spacing.sm, borderRadius: 8, backgroundColor: colors.panel },
   active: { backgroundColor: colors.panelElevated, borderWidth: 1, borderColor: colors.accent, borderRadius: radius.sm, elevation: 5 },
-  name: { flex: 1, color: colors.text, fontSize: 15 },
+  selected: { backgroundColor: colors.panelSunken },
+  selectedName: { color: colors.textStrong },
+  leading: { width: 18, alignItems: 'center', justifyContent: 'center' },
+  name: { flex: 1, color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   // Como en la web: marca a la izquierda y nombre en negrita.
-  unreadMark: { position: 'absolute', left: 0, width: 4, height: 8, borderTopRightRadius: 4,
-    borderBottomRightRadius: 4, backgroundColor: colors.text },
-  unreadName: { color: colors.textStrong, fontWeight: '800' },
-  trailing: { marginLeft: spacing.sm, marginRight: spacing.md },
-  heading: { backgroundColor: colors.background },
-  headingText: { color: colors.textMuted, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
+  unreadMark: { position: 'absolute', left: 0, width: 3, height: 18, borderTopRightRadius: 2,
+    borderBottomRightRadius: 2, backgroundColor: colors.textStrong },
+  unreadName: { color: colors.textStrong, fontWeight: '600' },
+  trailing: { marginLeft: spacing.sm, marginRight: spacing.sm },
+  heading: { backgroundColor: colors.panel, paddingLeft: 6, paddingRight: 4 },
+  headingText: { color: colors.textTertiary, fontSize: 10, lineHeight: 14, fontWeight: '600', letterSpacing: 0.6, textTransform: 'uppercase' },
+  headingAction: { paddingHorizontal: 6, paddingVertical: 4 },
   handle: { width: 56, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   grip: { color: colors.accent, fontSize: 22 },
   empty: { color: colors.textMuted, padding: spacing.lg },

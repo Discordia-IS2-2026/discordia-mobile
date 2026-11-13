@@ -45,16 +45,65 @@ export default {
           ),
         ),
       },
+      // Los íconos son fuentes nativas: en jsdom, un stub con el nombre del ícono.
+      {
+        find: /^@expo\/vector-icons\/.+$/,
+        replacement: fileURLToPath(new URL("scripts/vectorIconsStub.tsx", import.meta.url)),
+      },
       // Use the same React instance as the DOM renderer used by these hook tests.
       { find: /^react$/, replacement: webRequire.resolve("react") },
+      // Login con Google: módulo nativo, no parseable ni cargable en jsdom.
+      {
+        find: /^@react-native-google-signin\/google-signin$/,
+        replacement: fileURLToPath(
+          new URL("scripts/googleSignInStub.mjs", import.meta.url),
+        ),
+      },
+      // PIN (SCRUM-48): almacenamiento seguro y bytes aleatorios, módulos nativos.
+      {
+        find: /^expo-secure-store$/,
+        replacement: fileURLToPath(new URL("scripts/secureStoreStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-crypto$/,
+        replacement: fileURLToPath(new URL("scripts/expoCryptoStub.mjs", import.meta.url)),
+      },
+      // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
+      {
+        find: /^expo-image-picker$/,
+        replacement: fileURLToPath(new URL("scripts/imagePickerStub.mjs", import.meta.url)),
+      },
+      {
+        find: /^expo-image-manipulator$/,
+        replacement: fileURLToPath(
+          new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
+        ),
+      },
+      // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
+      // GoogleIcon; los tests no verifican el dibujo.
+      {
+        find: /^react-native-svg$/,
+        replacement: fileURLToPath(new URL("scripts/svgStub.mjs", import.meta.url)),
+      },
+      // lucide-react-native -> react-native-svg -> react-native (Flow): no parseable
+      // en jsdom. Los tests no verifican íconos.
+      {
+        find: /^lucide-react-native$/,
+        replacement: fileURLToPath(
+          new URL("scripts/lucideStub.mjs", import.meta.url),
+        ),
+      },
     ],
   },
   test: {
     include: [
+      "scripts/metrics.test.tsx",
+      "scripts/platformStatus.test.tsx",
       "scripts/coreRoles.test.ts",
       "scripts/roles.test.tsx",
       "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
+      "scripts/avatarUpload.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
       "scripts/channelAccess.test.tsx",
@@ -62,6 +111,19 @@ export default {
       "scripts/messageSearch.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/avatarUpload.test.ts",
+      "scripts/bans.test.tsx",
+      "scripts/reports.test.tsx",
+      "scripts/membersSections.test.tsx",
+      "scripts/push.test.tsx",
+      "scripts/notificationSettings.test.tsx",
+      "scripts/serverRail.test.tsx",
+      "scripts/twoFactor.test.tsx",
+      "scripts/googleLogin.test.tsx",
+      "scripts/logout.test.tsx",
+      "scripts/serverSettings.test.tsx",
+      "scripts/pin.test.ts",
+      "scripts/pinScreens.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

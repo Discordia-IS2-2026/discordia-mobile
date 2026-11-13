@@ -75,6 +75,15 @@ vi.mock("react-native", async () => ({
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+// El chat directo usa la voz para el boton "Llamar"; aca no se monta el VoiceProvider.
+const voiceMock = vi.hoisted(() => ({
+  value: {
+    activeCall: null as unknown,
+    status: "idle",
+    startCall: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+vi.mock("../src/voice/useVoice", () => ({ useVoice: () => voiceMock.value }));
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -474,6 +483,26 @@ afterEach(() => {
 });
 
 describe("Mobile direct messages", () => {
+  it("Llamar inicia una llamada de voz con el otro usuario de la conversación (CA1)", async () => {
+    voiceMock.value.startCall.mockClear();
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(screen.getByRole("button", { name: "Llamar" }));
+    expect(voiceMock.value.startCall).toHaveBeenCalledWith(
+      CHAT,
+      expect.objectContaining({ id: B }),
+    );
+  });
+
+  it("con una llamada en curso, Llamar queda deshabilitado", async () => {
+    voiceMock.value.activeCall = { conversationId: CHAT };
+    open();
+    await screen.findByText(initial.content);
+    expect(screen.getByRole("button", { name: "Llamada en curso" })).toHaveAttribute("aria-disabled", "true");
+    voiceMock.value.activeCall = null;
+  });
+
   function unreadValue(): UnreadContextValue {
     return {
       isChannelUnread: () => false,
@@ -781,13 +810,15 @@ describe("Mobile direct messages", () => {
     ).toBeVisible();
     expect(screen.getByTestId("route")).toHaveTextContent("direct-messages");
   });
-  it("lists conversations only, without fetching server members or showing refresh/search controls", async () => {
+  it("lists conversations only, without fetching server members or showing refresh controls", async () => {
     open({ name: "direct-messages" });
     await screen.findByRole("button", { name: "Conversación con Juan" });
     expect(requests.some((request) => request.path.includes("/servers/"))).toBe(
       false,
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Buscar conversaciones"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByText("Personas de tus servidores"),
     ).not.toBeInTheDocument();
@@ -827,8 +858,11 @@ describe("Mobile direct messages", () => {
       target: B,
       name: "Juan",
       options: [
+        "Ver perfil",
         "Mandar MD",
         "Transferir propiedad",
+        "Reportar",
+        "Vetar",
         "Bloquear usuario",
         "Cancelar",
       ],
@@ -838,14 +872,26 @@ describe("Mobile direct messages", () => {
       owner: A,
       target: A,
       name: "Ana",
-      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
+      options: [
+        "Ver perfil",
+        "Mandar MD",
+        "Reportar",
+        "Bloquear usuario",
+        "Cancelar",
+      ],
     },
     {
       actor: A,
       owner: C,
       target: B,
       name: "Juan",
-      options: ["Mandar MD", "Bloquear usuario", "Cancelar"],
+      options: [
+        "Ver perfil",
+        "Mandar MD",
+        "Reportar",
+        "Bloquear usuario",
+        "Cancelar",
+      ],
     },
   ])(
     "offers only the allowed member options for actor $actor and owner $owner",
@@ -1241,7 +1287,6 @@ describe("Mobile direct messages", () => {
     await screen.findByText(
       "Elegí otro usuario para iniciar una conversación.",
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(requests.some((request) => request.method === "POST")).toBe(false);
   });
   it("does not load history when conversation access is forbidden", async () => {
@@ -1251,7 +1296,6 @@ describe("Mobile direct messages", () => {
     expect(requests.some((request) => request.path.endsWith("/messages"))).toBe(
       false,
     );
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
   it("keeps private histories separate when navigating between conversations", async () => {
     inbox.push({

@@ -9,6 +9,23 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ## Requisitos
 
+### Incidencias de la plataforma
+
+El escudo de la barra lateral de servidores permite consultar el estado actual
+(operativo, degradado o en mantenimiento) y los incidentes activos con descripción,
+servicios afectados y fecha. Los avisos aparecen arriba a la derecha, de uno en uno,
+con botones para navegar y cerrar. Cerrar un aviso no elimina el incidente: sigue
+disponible en la consulta durante la sesión.
+
+La consulta usa `GET /platform/status`. Los cambios se reciben por el WebSocket
+autenticado de notificaciones (`platform.status.updated`, originado por RabbitMQ),
+sin polling. Se vuelve a consultar al reconectar y al regresar a primer plano.
+Publicar, resolver y eliminar siguen siendo acciones del backoffice.
+
+Pruebas: `npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/platformStatus.test.tsx`.
+
+### Entorno
+
 - Node ≥ 24 (vía nvm; esta máquina: `v24.14.1`).
 - **JDK 17** (obligatorio para el build Android — ver abajo).
 - Android Studio + Android SDK + emulador (AVD "Pixel").
@@ -114,21 +131,38 @@ El audio va directo entre la app y LiveKit Cloud.
 5. Quién está conectado: socket `/voice-socket` del gateway (snapshot + deltas), igual que la web
    (`useVoicePresence` de `@discordia/core`). Se ve en el panel **EN VOZ** y como contador
    (`🔊 General · 2`) en la lista de canales.
+
+### Llamadas privadas (1 a 1) y silenciar localmente
+- **Iniciar**: botón de teléfono en el encabezado del chat directo → `POST /voice/calls`
+  (`callsApi` de `@discordia/core`). Quien llama se conecta al audio de entrada y ve «Llamando…».
+- **Recibir**: el mismo socket `/voice-socket` entrega `call:incoming` (`useCallSignals`). Aparece el
+  aviso `IncomingCallBanner` sobre cualquier pantalla y el teléfono vibra. **Atender** conecta el audio;
+  **Rechazar** o no contestar (30 s) termina la llamada y a quien llamó le llega el motivo.
+- **Cortar**: el botón rojo de `VoiceBar` termina la llamada para los dos. Si a alguien se le cae la
+  conexión, el webhook de LiveKit la termina.
+- **Silenciar a otro solo para mí**: botón de parlante en `VoiceBar` (llamada), en la lista EN VOZ y en la
+  cuadrícula de cámaras. Baja a 0 el volumen de esa persona en este teléfono (`participant.setVolume`);
+  no cambia lo que oyen los demás ni lo que ella transmite. Se olvida al salir.
+- Con la app cerrada o en segundo plano, discordia-notifications manda un push «Llamada entrante» (solo si el
+  destinatario tiene los push activados). Al tocarlo se abre el chat directo; si la llamada ya venció (30 s),
+  el aviso no se muestra. El timbre y la vibración continuos son solo con la app abierta.
+
 6. Silenciado y aro verde salen de **datos en vivo de LiveKit** (`TrackMuted`, `ActiveSpeakersChanged`),
    no del snapshot de presencia.
 
 ```
-src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, voiceLogic (puro)
-src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList
+src/voice/            VoiceProvider (LiveKit), VoiceContext, useVoice, micPermission, cameraPermission, voiceLogic (puro)
+src/components/voice/ VoiceBar, VoiceChannelsPanel, VoiceParticipantList, ScreenShareStage (pantallas flotante), CameraGrid (cuadricula de camaras, arriba de la pantalla)
 ```
 
 **Requiere un build nativo (dev build o APK), NO funciona en Expo Go**: usa módulos nativos
 de WebRTC. Los plugins de `app.json` (`@livekit/react-native-expo-plugin`,
 `@config-plugins/react-native-webrtc`) los configuran en `expo prebuild`.
 
-Permisos: Android `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `BLUETOOTH_CONNECT` (se bloquean
-`CAMERA` y `SYSTEM_ALERT_WINDOW`, que la voz no usa). iOS: `NSMicrophoneUsageDescription` y
-`UIBackgroundModes: audio`.
+Permisos: Android `RECORD_AUDIO`, `CAMERA` (solo para encender la cámara), `MODIFY_AUDIO_SETTINGS`,
+`BLUETOOTH_CONNECT` (se bloquea `SYSTEM_ALERT_WINDOW`, que la voz no usa). iOS:
+`NSMicrophoneUsageDescription`, `NSCameraUsageDescription` y `UIBackgroundModes: audio`. Cambiar
+permisos o plugins de `app.json` requiere `expo prebuild` y un rebuild nativo.
 
 **Límite conocido.** En Android, si la app pasa a segundo plano mucho tiempo el sistema puede
 cortar el micrófono: mantener la llamada con la pantalla apagada requeriría un *foreground
@@ -250,7 +284,8 @@ y los endpoints autenticados `/direct-messages/blocks/:userId`, cuyo GET devuelv
 `{ blocked, canSend }`. Hace falta Messaging actualizado. Los menús ocultan acciones
 de bloqueo si no pueden consultar su estado y reintentan al reabrirse. Los fallos
 de conexión o persistencia conservan sus errores y reintentos habituales.
-Las llamadas privadas y su validación de bloqueo siguen pendientes.
+Las llamadas de voz privadas (1 a 1) salen del encabezado de la conversación y validan
+el bloqueo en voz (ver «Llamadas privadas» más abajo). Las videollamadas siguen pendientes.
 
 Se reutilizan los endpoints autenticados del Gateway y el namespace Socket.IO
 `/direct` de Messaging. Messaging publica los eventos por RabbitMQ y su fanout
@@ -331,3 +366,41 @@ montado en `src/unread/MobileUnreadProvider.tsx` solo para las pantallas con ses
   `connect`.
 
 Si el GET o el socket fallan, la app sigue funcionando sin indicadores.
+
+## Notificaciones push (Android)
+
+Push nativo con Expo Push Service (usa FCM por debajo), en `src/push/`. Solo Android:
+en iOS no se registra nada.
+
+- **Prerrequisitos** (sin ellos `expo prebuild` falla o la app no obtiene token):
+  - `google-services.json` del proyecto de Firebase en la raíz, para el paquete
+    `com.discordia.mobile` (`app.json` → `android.googleServicesFile`).
+  - `extra.eas.projectId` en `app.json`: el projectId de EAS del proyecto de Expo, con
+    las credenciales FCM (V1) cargadas en expo.dev. No hace falta EAS Build: el APK se
+    sigue armando con `scripts/build-apk.sh`.
+- **Registro:** al iniciar sesión (o restaurar la sesión), `registerForPush` crea el
+  canal `default`, pide el permiso si todavía no se decidió (si se denegó, no insiste),
+  obtiene el `ExponentPushToken[...]` y lo registra en `POST /push/devices`. El token se
+  guarda en AsyncStorage (`discordia.push.token`) y se vuelve a registrar si cambia.
+- **Logout:** `unregisterForPush` (`DELETE /push/devices`, como máximo 3 s) y después
+  el logout. El logout por 401 no puede llamar al back: ese token lo limpia el back
+  cuando Expo lo da por no registrado, o lo reasigna al próximo usuario del teléfono.
+- **Con la app abierta** no se muestra nada (`src/push/notificationHandler.ts`): el
+  socket ya actualiza los badges.
+- **Al tocarla:** mención → el canal (`channel-link` por ids); DM → la conversación. En
+  arranque en frío el destino espera a que haya sesión.
+- **Preferencia:** el switch del perfil sigue siendo `GET`/`PUT /push/preferences`; si
+  el sistema bloqueó las notificaciones, avisa con un acceso a los ajustes.
+
+## Métricas del servidor en Android
+
+Desde **Ajustes del servidor → Ver métricas**, el propietario o un administrador
+puede elegir 7, 30 o 90 días y ver los totales, la evolución de miembros,
+los mensajes diarios y los nuevos miembros por día. Los gráficos muestran los
+ejes y permiten tocar un punto o elegir una fecha para consultar su valor.
+
+**Exportar CSV** vuelve a validar los permisos y abre el selector nativo para
+compartir o guardar el archivo. Incluye el nombre del servidor, fechas simples
+y una fila por día del período elegido con miembros activos, mensajes y altas.
+Los días sin actividad también se incluyen. Requiere los servicios de métricas
+actualizados; no se reemplazan datos diarios faltantes por totales.

@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 
-import type { Channel, ServerSummary } from "@discordia/core";
+import type { Channel, GoogleUsernameRequired, ServerSummary } from "@discordia/core";
 import type { PropsWithChildren } from "react";
 
 /** Pestañas del centro de notificaciones. */
@@ -17,18 +17,28 @@ export type NotificationsTab = "unread" | "history";
 export type RoleEditorTab = "permissions" | "members";
 
 export type Route =
-  | { name: "login" }
+  /** `mfaToken`: el login con Google pidió el 2FA; LoginScreen abre el paso del código. */
+  | { name: "login"; mfaToken?: string }
   | { name: "register" }
   | { name: "forgot" }
+  /** Primer login con Google: elegir el nombre de usuario antes de crear la cuenta (CA1). */
+  | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
   | { name: "server"; server: ServerSummary; key?: number }
-  | { name: "channel"; channel: Channel; server: ServerSummary }
+  | { name: "channel"; channel: Channel; server: ServerSummary; messageId?: string }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
-  | { name: "notifications"; tab?: NotificationsTab }
+  /** `back`: a dónde vuelve (la pantalla que abrió la campana); sin él, al inicio. */
+  | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
   | { name: "profile" }
+  /** Monetización (solo front): pantalla de Discordia Premium. */
+  | { name: "premium"; back?: Route }
+  /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
+  | { name: "security"; back?: Route }
+  /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
+  | { name: "public-profile"; userId: string; back?: Route }
   | { name: "direct-messages" }
   | { name: "direct-message"; conversationId: string; recipientId?: never }
   | { name: "direct-message"; recipientId: string; conversationId?: never }
@@ -40,9 +50,35 @@ export type Route =
       roleId: string;
       tab?: RoleEditorTab;
     }
+  /** Vetos activos del servidor (solo el owner llega acá, desde Miembros). */
+  | { name: "bans"; server: ServerSummary }
+  /** Reportes del servidor (solo moderadores: desde Miembros o el aviso en vivo). */
+  | { name: "reports"; server: ServerSummary }
   | { name: "transfers"; serverId?: string; server?: ServerSummary };
 
 export type NavigationGuard = (next: Route, proceed: () => void) => void;
+
+/** Servidor al que pertenece la pantalla, o undefined si no es de ningún servidor. */
+export function routeServerId(route: Route): string | undefined {
+  switch (route.name) {
+    case 'server':
+    case 'channel':
+    case 'message-search':
+    case 'members':
+    case 'bans':
+    case 'reports':
+    case 'roles':
+    case 'role-editor':
+    case 'channel-permissions':
+      return route.server.id;
+    case 'channel-link':
+      return route.serverId;
+    case 'transfers':
+      return route.serverId ?? route.server?.id;
+    default:
+      return undefined;
+  }
+}
 
 interface NavigationValue {
   route: Route;

@@ -1,26 +1,43 @@
 import { useEffect, useState } from "react";
+import type { PropsWithChildren } from "react";
+
+// Antes que nada: qué hacer con un push que llega con la app abierta.
+import "./src/push/notificationHandler";
 
 import {
   AuthProvider,
+  NotificationSettingsProvider,
   configureDiscordia,
   getUserErrorMessage,
+  PresenceProvider,
   useAuth,
+  usePresenceControls,
 } from "@discordia/core";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { CameraGrid } from "./src/components/voice/CameraGrid";
+import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
+import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
+import { usePushNavigation } from "./src/push/usePushNavigation";
+import { usePushRegistration } from "./src/push/usePushRegistration";
 import { DirectMessagesProvider } from "./src/directMessages";
 import { DirectMessagesScreen } from "./src/screens/DirectMessagesScreen";
 import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
 import { buildConfig } from "./src/config";
 import { NavigationProvider, useNav } from "./src/navigation";
+import { PinGate } from "./src/pin/PinGate";
+import { ServersProvider } from "./src/servers";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
+import { BansScreen } from "./src/screens/BansScreen";
+import { ReportsScreen } from "./src/screens/ReportsScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ChooseUsernameScreen } from "./src/screens/ChooseUsernameScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
@@ -28,12 +45,18 @@ import { MembersScreen } from "./src/screens/MembersScreen";
 import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { PremiumScreen } from "./src/screens/PremiumScreen";
+import { SecurityScreen } from "./src/screens/SecurityScreen";
+import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
 import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
+import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
+import { PlatformStatusProvider } from "./src/platformStatus";
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from "react-native";
 
 function Splash() {
   return (
@@ -54,32 +77,74 @@ function Screens() {
     }
   }, [user, go]);
 
+  // Con sesión (al abrir la app con la sesión guardada) se arranca en el inicio: la
+  // pestaña del logo del rail. Va antes que usePushNavigation para que tocar un push
+  // siga abriendo su destino.
+  const isAuthRoute =
+    route.name === "login" ||
+    route.name === "register" ||
+    route.name === "forgot" ||
+    route.name === "choose-username";
+  useEffect(() => {
+    if (user && isAuthRoute) go({ name: "home" });
+  }, [user, isAuthRoute, go]);
+
+  // Tocar un push abre su conversación; sin sesión, espera al login.
+  usePushNavigation(user?.id ?? null, go);
+
   if (!user) {
-    switch (route.name) {
-      case "register":
-        return <RegisterScreen />;
-      case "forgot":
-        return <ForgotPasswordScreen />;
-      default:
-        return <LoginScreen />;
-    }
+    // SCRUM-48: con el PIN activo, al abrir en frío se pide el PIN antes del login.
+    return (
+      <PinGate>
+        {route.name === "register" ? (
+          <RegisterScreen />
+        ) : route.name === "forgot" ? (
+          <ForgotPasswordScreen />
+        ) : route.name === "choose-username" ? (
+          <ChooseUsernameScreen signup={route.signup} />
+        ) : (
+          <LoginScreen />
+        )}
+      </PinGate>
+    );
   }
 
   return (
-    <DirectMessagesProvider key={user.id}>
-      <AuthenticatedContent />
-    </DirectMessagesProvider>
+    <ServersProvider key={`servers:${user.id}`}>
+      <DirectMessagesProvider key={user.id}>
+        <MembershipRevocationWatcher />
+        <ReportNotificationsWatcher />
+        <PlatformStatusProvider key={user.id}>
+          <AuthenticatedContent />
+        </PlatformStatusProvider>
+      </DirectMessagesProvider>
+    </ServersProvider>
   );
 }
 
 function AuthenticatedContent() {
+  const { user } = useAuth();
   const { route } = useNav();
+  // Login o sesión restaurada: registra el teléfono para push (una vez por usuario).
+  usePushRegistration(user?.id ?? null);
   switch (route.name) {
     case "register":
     case "forgot":
       return <LoginScreen />;
     case "profile":
       return <ProfileScreen />;
+    case "premium":
+      return <PremiumScreen back={route.back} />;
+    case "security":
+      return <SecurityScreen back={route.back} />;
+    case "public-profile":
+      return (
+        <PublicProfileScreen
+          key={route.userId}
+          userId={route.userId}
+          back={route.back}
+        />
+      );
     case "direct-messages":
       return <DirectMessagesScreen />;
     case "direct-message":
@@ -92,6 +157,10 @@ function AuthenticatedContent() {
       );
     case "members":
       return <MembersScreen server={route.server} />;
+    case "bans":
+      return <BansScreen server={route.server} />;
+    case "reports":
+      return <ReportsScreen key={`reports:${route.server.id}`} server={route.server} />;
     case "roles":
       return (
         <ServerRolesScreen
@@ -118,8 +187,9 @@ function AuthenticatedContent() {
     case "channel":
       return (
         <ChannelScreen
-          key={`${route.server.id}:${route.channel.id}`}
+          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ''}`}
           channel={route.channel}
+          initialMessageId={route.messageId}
           server={route.server}
         />
       );
@@ -141,7 +211,9 @@ function AuthenticatedContent() {
         />
       );
     case "notifications":
-      return <NotificationsScreen initialTab={route.tab} />;
+      return (
+        <NotificationsScreen initialTab={route.tab} back={route.back} />
+      );
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
     case "server":
@@ -159,18 +231,53 @@ function AuthenticatedContent() {
 
 // La llamada de voz vive POR ENCIMA de las pantallas: seguir en el canal al navegar (SCRUM-21/22).
 // La barra de voz se ve en todas las pantallas mientras haya una conexion; sin sesion no hay voz.
+// CA2: tocar la pantalla o volver a primer plano cuenta como actividad. La captura no
+// quita el gesto a los componentes (devuelve false) y el provider limita cuántos se envían.
+function ActivityRoot({ children }: PropsWithChildren) {
+  const { reportActivity } = usePresenceControls();
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") reportActivity();
+    });
+    return () => subscription.remove();
+  }, [reportActivity]);
+
+  return (
+    <View
+      onStartShouldSetResponderCapture={() => {
+        reportActivity();
+        return false;
+      }}
+      style={styles.root}
+    >
+      {children}
+    </View>
+  );
+}
+
 function Content() {
   return (
-    <MobileUnreadProvider>
-      <VoiceProvider>
-        <View style={styles.root}>
-          <View style={styles.screen}>
-            <Screens />
-          </View>
-          <VoiceBar />
-        </View>
-      </VoiceProvider>
-    </MobileUnreadProvider>
+    <PresenceProvider>
+      <MobileUnreadProvider>
+        <NotificationSettingsProvider>
+          <VoiceProvider>
+            <ActivityRoot>
+              {/* Overlay arriba de la pantalla: solo si alguien tiene la camara encendida. */}
+              <CameraGrid />
+              <View style={styles.screen}>
+                <Screens />
+              </View>
+              <VoiceBar />
+              {/* Flotante sobre todas las pantallas: sigue visible al navegar. */}
+              <ScreenShareStage />
+              {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
+              <IncomingCallBanner />
+            </ActivityRoot>
+          </VoiceProvider>
+        </NotificationSettingsProvider>
+      </MobileUnreadProvider>
+    </PresenceProvider>
   );
 }
 

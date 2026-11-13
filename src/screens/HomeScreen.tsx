@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -16,16 +16,27 @@ import {
   ApiError,
   invitesApi,
   getUserErrorMessage,
-  serversApi,
   useAuth,
+  useMembershipEvents,
+  useNotificationSettings,
   useUnread,
+  useUserProfiles,
 } from '@discordia/core';
 import type { InvitePreview, ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '../components/Avatar';
+import { CreateServerModal } from '../components/CreateServerModal';
+import { getJoinErrorMessage } from '../bans';
 import { MentionBadge } from '../components/MentionBadge';
+import { MutedIcon } from '../components/MutedIcon';
+import { ServerRail } from '../components/ServerRail';
+import { MessageSquareIcon, PlusIcon } from '../components/icons';
+import { NotificationBell } from '../components/NotificationBell';
+import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
+import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
 
 function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: number }) {
@@ -37,67 +48,6 @@ function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: num
     <View style={[styles.avatar, { width: size, height: size }]}>
       <Text style={styles.avatarText}>{initial}</Text>
     </View>
-  );
-}
-
-function CreateServerModal({ onClose }: { onClose: () => void }) {
-  const { go } = useNav();
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  async function handleCreate() {
-    if (!name.trim() || isSubmitting) return;
-    setError(null);
-    setIsSubmitting(true);
-    try {
-      const server = await serversApi.create({ name: name.trim() });
-      onClose();
-      go({ name: 'server', server, key: Date.now() });
-    } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos crear el servidor.'));
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
-      <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Crear servidor</Text>
-          <Text style={styles.modalHint}>Elegi un nombre para tu servidor. Despues vas a poder crear canales y categorias.</Text>
-          <Text style={styles.label}>Nombre del servidor</Text>
-          <TextInput
-            autoFocus
-            maxLength={50}
-            onChangeText={setName}
-            onSubmitEditing={handleCreate}
-            placeholder="Ej: La comunidad"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={name}
-          />
-          {error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          )}
-          <View style={styles.modalActions}>
-            <Pressable onPress={onClose} style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>Cancelar</Text>
-            </Pressable>
-            <Pressable
-              disabled={isSubmitting || !name.trim()}
-              onPress={handleCreate}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryButtonText}>{isSubmitting ? 'Creando...' : 'Crear'}</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -136,7 +86,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
         key: Date.now(),
       });
     } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos unirte al servidor.'));
+      setError(getJoinErrorMessage(caught));
     } finally {
       setIsJoining(false);
     }
@@ -210,12 +160,11 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
 }
 
 export function HomeScreen() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const selfProfile = useUserProfiles(user ? [user.id] : [])[user?.id ?? ''];
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const [servers, setServers] = useState<ServerSummary[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { servers, loading: isLoading, error, reload, removeServer } = useServers();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
   const {
@@ -225,37 +174,26 @@ export function HomeScreen() {
     totalDirectUnreadCount,
     markAllRead,
   } = useUnread();
+  const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
-  const notificationCount = totalMentionCount + totalDirectUnreadCount;
-  const notificationsLabel = [
-    'Notificaciones',
-    totalMentionCount > 0 && mentionCountLabel(totalMentionCount),
-    totalDirectUnreadCount > 0 && unreadMessagesLabel(totalDirectUnreadCount),
-  ]
-    .filter(Boolean)
-    .join(', ');
   const directsLabel =
     totalDirectUnreadCount > 0
       ? `Mensajes directos, ${unreadMessagesLabel(totalDirectUnreadCount)}`
       : 'Mensajes directos';
   const [isMarkingAll, setIsMarkingAll] = useState(false);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      setServers(await serversApi.list());
-    } catch (caught) {
-      setError(getUserErrorMessage(caught, 'No pudimos cargar tus servidores.'));
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const load = useCallback(() => {
+    void reload();
+  }, [reload]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // Lo vetaron o salió desde otro dispositivo: el servidor deja de estar en la lista
+  // sin esperar a recargar. El aviso y la navegación los hace MembershipRevocationWatcher.
+  useMembershipEvents({
+    onRevoked: (event) => {
+      removeServer(event.serverId);
+    },
+  });
 
   // Optimista: los indicadores se limpian ya; si el servidor falla, core los
   // repone en el próximo GET y avisamos.
@@ -271,148 +209,247 @@ export function HomeScreen() {
     }
   }
 
-  const handleLogout = () => {
-    Alert.alert('Cerrar sesión', 'Se cierra en todas tus instancias', [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Salir', style: 'destructive', onPress: () => logout() },
-    ]);
-  };
-
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
-        <Text style={styles.headerTitle}>Discordia</Text>
-        <Pressable
-          accessibilityLabel={notificationsLabel}
-          accessibilityRole="button"
-          onPress={() => go({ name: 'notifications' })}
-          style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
-        >
-          <Text style={styles.bellIcon}>🔔</Text>
-          <MentionBadge
-            count={notificationCount}
-            label={(count) => (count === 1 ? '1 notificación' : `${count} notificaciones`)}
-            style={styles.bellBadge}
-          />
-        </Pressable>
-        <Pressable onPress={() => go({ name: 'profile' })} style={styles.userChip}>
-          <Text style={styles.userChipBadge}>{(user?.name ?? '?').slice(0, 1).toUpperCase()}</Text>
-          <Text numberOfLines={1} style={styles.userChipName}>
-            {user?.name}
-          </Text>
-        </Pressable>
-        <Pressable onPress={handleLogout} style={styles.logout}>
-          <Text style={styles.logoutText}>Salir</Text>
-        </Pressable>
-      </View>
-
-      <Pressable accessibilityLabel={directsLabel} accessibilityRole="button" onPress={() => go({ name: 'direct-messages' })} style={[styles.actionButton, styles.directsButton]}>
-        <Text style={styles.actionText}>✉ Mensajes directos</Text>
-        <MentionBadge count={totalDirectUnreadCount} label={unreadMessagesLabel} />
-      </Pressable>
-      <View style={styles.actions}>
-        <Pressable onPress={() => setIsCreateOpen(true)} style={styles.actionButton}>
-          <Text style={styles.actionText}>+ Crear servidor</Text>
-        </Pressable>
-        <Pressable onPress={() => setIsJoinOpen(true)} style={styles.actionButton}>
-          <Text style={styles.actionText}>Unirse con código</Text>
-        </Pressable>
-      </View>
-
-      {hasUnread && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={isMarkingAll}
-          onPress={handleMarkAllRead}
-          style={({ pressed }) => [styles.markAllButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.actionText}>Marcar todo como leído</Text>
-        </Pressable>
-      )}
-
-      {error && (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={load}>
-            <Text style={styles.retry}>Reintentar</Text>
+    <View style={styles.shell}>
+      <ServerRail />
+      <View style={styles.container}>
+        <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+          <View style={styles.headerText}>
+            <Text style={styles.headerTitle}>Discordia</Text>
+            <Text style={styles.headerSubtitle}>
+              {servers.length} {servers.length === 1 ? 'servidor' : 'servidores'}
+            </Text>
+          </View>
+          <NotificationBell back={{ name: 'home' }} />
+          <Pressable
+            accessibilityLabel="Tu perfil"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'profile' })}
+          >
+            <Avatar
+              name={user?.name ?? '?'}
+              size={32}
+              shape="circle"
+              uri={selfProfile?.avatar_url}
+            />
           </Pressable>
         </View>
-      )}
 
-      <FlatList
-        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
-        data={servers}
-        keyExtractor={(server) => server.id}
-        ListEmptyComponent={
-          isLoading ? (
-            <Text style={styles.empty}>Cargando servidores...</Text>
-          ) : error ? null : (
-            <Text style={styles.empty}>
-              Todavía no estás en ningún servidor. Crea uno o unite con un código de invitación.
-            </Text>
-          )
-        }
-        refreshControl={<RefreshControl onRefresh={load} refreshing={isLoading} />}
-        renderItem={({ item }) => {
-          const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
-          const unread = unreadServerIds.has(item.id);
-          const mentions = serverMentionCount(item.id);
-          const label = [
-            item.name,
-            meta,
-            unread && 'tiene mensajes sin leer',
-            mentions > 0 && mentionCountLabel(mentions),
-          ]
-            .filter(Boolean)
-            .join(', ');
-          return (
-            <Pressable
-              accessibilityLabel={unread || mentions > 0 ? label : undefined}
-              onPress={() => go({ name: 'server', server: item, key: Date.now() })}
-              style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
-            >
-              {/* Como el rail de la web: el badge en la esquina del avatar; el punto a la derecha. */}
-              <View style={styles.avatarWrap}>
-                <ServerAvatar server={item} />
-                <MentionBadge count={mentions} style={styles.serverMentionBadge} />
-              </View>
-              <View style={styles.serverInfo}>
-                <Text style={[styles.serverName, unread && styles.serverNameUnread]}>{item.name}</Text>
-                <Text style={styles.serverMeta}>{meta}</Text>
-              </View>
-              {unread && (
-                <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
-              )}
+        <RecoveryCodeNotice back={{ name: 'home' }} />
+
+        <View style={styles.quickRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsCreateOpen(true)}
+            style={styles.quickAction}
+          >
+            <PlusIcon color={colors.textSecondary} size={14} strokeWidth={1.4} />
+            <Text style={styles.quickActionText}>Crear servidor</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setIsJoinOpen(true)}
+            style={styles.quickAction}
+          >
+            <Text style={styles.quickActionText}>Unirse con código</Text>
+          </Pressable>
+        </View>
+
+        <Pressable
+          accessibilityLabel={directsLabel}
+          accessibilityRole="button"
+          onPress={() => go({ name: 'direct-messages' })}
+          style={({ pressed }) => [styles.directRow, pressed && styles.pressed]}
+        >
+          <View style={styles.directIcon}>
+            <MessageSquareIcon color={colors.text} size={18} />
+          </View>
+          <View style={styles.serverInfo}>
+            <Text style={styles.serverName}>Mensajes directos</Text>
+            <Text style={styles.serverMeta}>Conversaciones privadas</Text>
+          </View>
+          <MentionBadge count={totalDirectUnreadCount} label={unreadMessagesLabel} />
+        </Pressable>
+
+        {hasUnread && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={isMarkingAll}
+            onPress={handleMarkAllRead}
+            style={({ pressed }) => [styles.markAllButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.quickActionText}>Marcar todo como leído</Text>
+          </Pressable>
+        )}
+
+        {error && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
+            <Pressable onPress={load}>
+              <Text style={styles.retry}>Reintentar</Text>
             </Pressable>
-          );
-        }}
-      />
+          </View>
+        )}
+
+        <FlatList
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.lg }]}
+          data={servers}
+          keyExtractor={(server) => server.id}
+          ListHeaderComponent={
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionLabel}>SERVIDORES</Text>
+              <Text style={styles.sectionCount}>{servers.length}</Text>
+            </View>
+          }
+          ListEmptyComponent={
+            isLoading ? (
+              <Text style={styles.empty}>Cargando servidores...</Text>
+            ) : error ? null : (
+              <Text style={styles.empty}>
+                Todavía no estás en ningún servidor. Crea uno o unite con un código de invitación.
+              </Text>
+            )
+          }
+          refreshControl={<RefreshControl onRefresh={load} refreshing={isLoading} />}
+          renderItem={({ item }) => {
+            const meta = item.ownerId === user?.id ? 'Servidor propio' : 'Servidor';
+            const unread = unreadServerIds.has(item.id);
+            const mentions = serverMentionCount(item.id);
+            // Silenciado: solo la campana tachada; el nombre, el punto y el badge no cambian.
+            const muted = serverSetting(item.id)?.muted ?? false;
+            const label = [
+              item.name,
+              meta,
+              muted && 'silenciado',
+              unread && 'tiene mensajes sin leer',
+              mentions > 0 && mentionCountLabel(mentions),
+            ]
+              .filter(Boolean)
+              .join(', ');
+            return (
+              <Pressable
+                accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
+                onPress={() => go({ name: 'server', server: item, key: Date.now() })}
+                style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
+              >
+                <View style={styles.avatarWrap}>
+                  <ServerAvatar server={item} size={40} />
+                  <MentionBadge count={mentions} style={styles.serverMentionBadge} />
+                </View>
+                <View style={styles.serverInfo}>
+                  <Text numberOfLines={1} style={[styles.serverName, unread && styles.serverNameUnread]}>
+                    {item.name}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.serverMeta}>
+                    {unread ? 'Mensajes sin leer' : meta}
+                  </Text>
+                </View>
+                {muted && <MutedIcon size={16} />}
+                {unread && (
+                  <View accessible accessibilityLabel="tiene mensajes sin leer" style={styles.unreadDot} />
+                )}
+              </Pressable>
+            );
+          }}
+        />
 
       {isCreateOpen && <CreateServerModal onClose={() => setIsCreateOpen(false)} />}
       {isJoinOpen && <JoinServerModal onClose={() => setIsJoinOpen(false)} />}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  shell: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: colors.panel,
+  },
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.panel,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.panel,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    gap: 12,
+    backgroundColor: colors.panelSunken,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  headerText: {
+    flex: 1,
   },
   headerTitle: {
     color: colors.text,
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  headerSubtitle: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+  },
+  quickAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 12,
+    borderRadius: radius.full,
+    backgroundColor: colors.panelElevated,
+  },
+  quickActionText: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  directRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 12,
+    marginTop: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: colors.panelElevated,
+  },
+  directIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.panelSunken,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 6,
+  },
+  sectionLabel: {
+    color: colors.accentSoft,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+  },
+  sectionCount: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
   },
   userChip: {
     flex: 1,
@@ -437,18 +474,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 13,
     maxWidth: 160,
-  },
-  logout: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    backgroundColor: colors.panelElevated,
-  },
-  logoutText: {
-    color: colors.textMuted,
-    fontSize: 13,
   },
   actions: {
     flexDirection: 'row',
@@ -484,14 +509,6 @@ const styles = StyleSheet.create({
   bellIcon: {
     fontSize: 18,
   },
-  // Como el de los servidores: sobresale de la esquina, con borde del color del header.
-  bellBadge: {
-    position: 'absolute',
-    right: -6,
-    top: -6,
-    borderWidth: 2,
-    borderColor: colors.panel,
-  },
   actionText: {
     color: colors.textMuted,
     fontSize: 13,
@@ -516,17 +533,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   list: {
-    padding: spacing.lg,
-    gap: spacing.md,
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    gap: 2,
   },
   serverCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.lg,
+    gap: 12,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
     backgroundColor: colors.panel,
   },
   pressed: {
@@ -535,43 +552,49 @@ const styles = StyleSheet.create({
   avatarWrap: {
     position: 'relative',
   },
-  // Sobresale del avatar, con un borde del color de la tarjeta para separarlo.
+  // Sobresale del avatar, con un borde del color de la tarjeta para separarlo. Mismo
+  // ajuste que bellBadge: la caja crece por el borde para no apretar el número.
   serverMentionBadge: {
     position: 'absolute',
-    right: -6,
-    bottom: -6,
+    right: -8,
+    bottom: -8,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 3,
     borderWidth: 2,
     borderColor: colors.panel,
   },
   avatar: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.avatar,
   },
   avatarImage: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: radius.lg,
   },
   avatarText: {
-    color: colors.background,
-    fontSize: 18,
-    fontWeight: '800',
+    color: colors.textStrong,
+    fontSize: 15,
+    fontWeight: '600',
   },
   serverInfo: {
     flex: 1,
   },
   serverName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '500',
   },
   serverNameUnread: {
     color: colors.textStrong,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   // Como en el rail de la web: punto claro.
   unreadDot: {
@@ -581,20 +604,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.text,
   },
   markAllButton: {
-    minHeight: 40,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    backgroundColor: colors.panel,
+    alignSelf: 'flex-start',
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingVertical: 4,
   },
   serverMeta: {
-    color: colors.textMuted,
+    color: colors.textTertiary,
     fontSize: 12,
-    marginTop: 2,
+    lineHeight: 16,
+    fontWeight: '500',
   },
   empty: {
     color: colors.textMuted,

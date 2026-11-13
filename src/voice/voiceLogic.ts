@@ -11,6 +11,10 @@ export interface ParticipantView {
   muted: boolean;
   /** Esta hablando ahora (aro verde). Nunca si esta silenciado. */
   speaking: boolean;
+  /** Esta compartiendo pantalla ("EN VIVO"). */
+  streaming: boolean;
+  /** Lo silencie localmente: yo no lo oigo (los demas si). */
+  locallyMuted: boolean;
 }
 
 /**
@@ -21,11 +25,16 @@ export interface ParticipantView {
  * entra todavia no tiene pista de microfono, asi que quedaria clavado en "silenciado". Para
  * quien no esta en la llamada no hay datos en vivo y no se muestra nada: un dato viejo es peor
  * que ninguno (mismo criterio que la web).
+ *
+ * "EN VIVO" (comparte pantalla) SI puede salir de la presencia: los deltas
+ * voice:stream_started/stopped lo mantienen al dia. En el canal activo manda el dato del SFU.
  */
 export function toParticipantViews(
   participants: readonly VoiceParticipant[],
   liveMuted?: Readonly<Record<string, boolean>>,
   speaking?: Readonly<Record<string, boolean>>,
+  liveStreaming?: Readonly<Record<string, boolean>>,
+  locallyMuted?: Readonly<Record<string, boolean>>,
 ): ParticipantView[] {
   return participants.map((participant) => {
     const muted = liveMuted?.[participant.userId] === true;
@@ -36,6 +45,10 @@ export function toParticipantViews(
       initial: participant.name.trim().charAt(0).toUpperCase() || '?',
       muted,
       speaking: !muted && speaking?.[participant.userId] === true,
+      streaming: liveStreaming
+        ? liveStreaming[participant.userId] === true
+        : participant.streaming === true,
+      locallyMuted: locallyMuted?.[participant.userId] === true,
     };
   });
 }
