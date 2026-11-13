@@ -6,6 +6,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import {
   Text,
   TextInput,
   View,
+  ViewToken,
 } from 'react-native';
 
 import {
@@ -92,6 +94,7 @@ interface MessageSheetTarget {
 interface ChannelScreenProps {
   channel: Channel;
   server: ServerSummary;
+  initialMessageId?: string;
 }
 
 /** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
@@ -115,6 +118,8 @@ function MessageRow({
   onOpenReactions,
   onRetry,
   canRetry,
+  focused,
+  onLayout,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -131,6 +136,8 @@ function MessageRow({
   onOpenReactions: (target: MessageSheetTarget) => void;
   onRetry: () => void;
   canRetry: boolean;
+  focused?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -168,7 +175,7 @@ function MessageRow({
 
   if (isDeleted) {
     return (
-      <View style={styles.row}>
+      <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
         <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
       </View>
     );
@@ -213,7 +220,8 @@ function MessageRow({
       }
       delayLongPress={350}
       onLongPress={canReact ? openReactions : undefined}
-      style={[styles.row, mentionsMe && styles.rowMentioned]}
+      onLayout={onLayout}
+      style={[styles.row, mentionsMe && styles.rowMentioned, focused && styles.rowFocused]}
     >
       <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
@@ -369,7 +377,7 @@ function initialsFor(name: string | undefined, fallback: string): string {
   return trimmed.slice(0, 1).toUpperCase();
 }
 
-export function ChannelScreen({ channel, server }: ChannelScreenProps) {
+export function ChannelScreen({ channel, server, initialMessageId }: ChannelScreenProps) {
   const access = useVisibleChannels(server.id);
   const { user } = useAuth();
   const { go } = useNav();
@@ -420,6 +428,7 @@ export function ChannelScreen({ channel, server }: ChannelScreenProps) {
       channel={visibleChannel}
       server={server}
       access={access}
+      initialMessageId={initialMessageId}
     />
   );
 }
@@ -428,10 +437,12 @@ function AuthorizedChannelScreen({
   channel,
   server,
   access,
+  initialMessageId,
 }: {
   channel: VisibleChannel;
   server: ServerSummary;
   access: ReturnType<typeof useVisibleChannels>;
+  initialMessageId?: string;
 }) {
   const { user } = useAuth();
   const { go } = useNav();
@@ -471,6 +482,7 @@ function AuthorizedChannelScreen({
     loadReactions,
     lastMessageId,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
+    initialMessageId,
     canSend: sendingAllowed,
     permissionsRevision: access.revision,
     onReadForbidden: () => {
@@ -505,6 +517,9 @@ function AuthorizedChannelScreen({
   });
   const { markChannelRead, setActiveChannel } = useUnread();
   const isAppActive = useAppActive();
+  const readMessageId = initialMessageId
+    ? (messages.some((message) => message.messageId === initialMessageId) ? initialMessageId : null)
+    : lastMessageId;
 
   // Mientras está abierto, el canal no se muestra como sin leer y su actividad
   // en vivo no lo marca (con la app en primer plano): lo marca leído el ack.
@@ -513,16 +528,15 @@ function AuthorizedChannelScreen({
     return () => setActiveChannel(null);
   }, [channel.id, setActiveChannel]);
 
-  // Ack con el messageId del último mensaje cargado (nunca el reloj del
-  // dispositivo), al abrir y cada vez que cambia, solo en primer plano.
+  // Desde búsqueda se confirma solo el resultado, no los mensajes posteriores.
   useEffect(() => {
-    if (!lastMessageId || !isAppActive) return;
+    if (!readMessageId || !isAppActive) return;
     const timer = setTimeout(
-      () => markChannelRead(channel.id, lastMessageId),
+      () => markChannelRead(channel.id, readMessageId),
       ACK_DEBOUNCE_MS,
     );
     return () => clearTimeout(timer);
-  }, [channel.id, lastMessageId, isAppActive, markChannelRead]);
+  }, [channel.id, readMessageId, isAppActive, markChannelRead]);
 
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<TextInput>(null);
@@ -587,7 +601,32 @@ function AuthorizedChannelScreen({
 
   const listRef = useRef<FlatList<Message>>(null);
   const stickToBottom = useRef(true);
+  const focusedMessageRef = useRef<string | null>(null);
+  const alignedMessageRef = useRef<string | null>(null);
+  const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+
+  useEffect(() => () => {
+    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+  }, []);
+
+  const centerFocusedMessage = (index: number) => {
+    if (!initialMessageId || index < 0) return;
+    stickToBottom.current = false;
+    focusedMessageRef.current = initialMessageId;
+    listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+  };
+  const onViewableMessagesChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    if (!initialMessageId || alignedMessageRef.current === initialMessageId) return;
+    const target = viewableItems.find((entry) =>
+      (entry.item as Message).messageId === initialMessageId,
+    );
+    if (target?.index == null) return;
+    alignedMessageRef.current = initialMessageId;
+    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+    focusRetryRef.current = null;
+    centerFocusedMessage(target.index);
+  }).current;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
   // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
@@ -597,6 +636,9 @@ function AuthorizedChannelScreen({
     ...messages.slice().reverse(),
   ];
   const oldestFirst: Message[] = [...newestFirst].reverse();
+  const focusIndex = initialMessageId
+    ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
+    : -1;
 
   const authorIds = rows
     .map((row) => ('authorId' in row ? row.authorId : null))
@@ -718,9 +760,11 @@ function AuthorizedChannelScreen({
           <View style={styles.spacer} />
           <Pressable
             accessibilityLabel="Buscar mensajes"
+            accessibilityRole="button"
             onPress={() => go({ name: 'message-search', server })}
+            style={styles.headerIconButton}
           >
-            <SearchIcon size={18} />
+            <SearchIcon size={20} />
           </Pressable>
           <NotificationBell back={{ name: 'channel', channel, server }} />
           <Pressable
@@ -773,18 +817,54 @@ function AuthorizedChannelScreen({
         </View>
       )}
 
+      {initialMessageId && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go({ name: 'channel', server, channel })}
+          style={styles.errorBar}
+        >
+          <Text style={styles.retry}>Volver al presente</Text>
+        </Pressable>
+      )}
+
+      {initialMessageId && !isLoading && !error && focusIndex < 0 && (
+        <View style={styles.errorBar}>
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            No pudimos ubicar ese mensaje en el historial del canal.
+          </Text>
+          <Pressable onPress={reload}>
+            <Text style={styles.retry}>Reintentar</Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         contentContainerStyle={styles.list}
         data={oldestFirst}
+        initialNumToRender={initialMessageId ? 60 : 10}
         keyExtractor={(row, index) => row.messageId ?? `pending-${index}`}
         onContentSizeChange={() => {
+          if (initialMessageId && focusIndex >= 0 && focusedMessageRef.current !== initialMessageId) {
+            centerFocusedMessage(focusIndex);
+            return;
+          }
           if (stickToBottom.current) listRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          focusedMessageRef.current = null;
+          alignedMessageRef.current = null;
+          listRef.current?.scrollToOffset({ offset: Math.max(0, index * averageItemLength), animated: false });
+          if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+          focusRetryRef.current = setTimeout(() => {
+            centerFocusedMessage(index);
+          }, 150);
         }}
         onScroll={(event) => {
           const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
           stickToBottom.current =
             contentOffset.y + layoutMeasurement.height >= contentSize.height - 140;
         }}
+        onViewableItemsChanged={onViewableMessagesChanged}
         onStartReached={() => {
           if (hasMore && !isLoadingOlder) void loadOlder();
         }}
@@ -837,6 +917,13 @@ function AuthorizedChannelScreen({
 
           return (
             <MessageRow
+              focused={Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId)}
+              onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
+                if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+                focusRetryRef.current = setTimeout(() => {
+                  if (alignedMessageRef.current !== initialMessageId) centerFocusedMessage(index);
+                }, 100);
+              } : undefined}
               authorName={fullAuthorName(
                 authorId ?? '?',
                 user?.id ?? null,
@@ -1139,6 +1226,12 @@ const styles = StyleSheet.create({
   spacer: {
     flex: 1,
   },
+  headerIconButton: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   welcome: {
     gap: 18,
   },
@@ -1217,6 +1310,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     alignItems: 'flex-start',
+  },
+  rowFocused: {
+    marginHorizontal: -spacing.sm,
+    marginVertical: -spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    backgroundColor: 'rgba(124, 92, 252, 0.10)',
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(167, 139, 250, 0.5)',
   },
   messageBody: {
     flex: 1,
