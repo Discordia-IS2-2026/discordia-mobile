@@ -35,6 +35,8 @@ import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { KickMemberSheet } from "../components/KickMemberSheet";
+import { PremiumBadge } from "../premium/PremiumBadge";
+import { usePublicPremiumBadges } from "../premium/usePublicPremiumBadges";
 import { ReportSheet } from "../components/ReportSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
@@ -63,26 +65,15 @@ type MemberItem =
     }
   | { kind: "member"; key: string; member: ServerMember };
 
-function friendInitial(
-  profileName: string | undefined,
-  fallback: string,
-): string {
-  if (!profileName) return fallback.charAt(0).toUpperCase();
-  const trimmed = profileName.trim();
-  if (!trimmed) return fallback.charAt(0).toUpperCase();
-  const words = trimmed.split(/\s+/).slice(0, 2);
-  return words
-    .map((word) => word.charAt(0))
-    .join("")
-    .toUpperCase();
-}
-
 export function MembersScreen({ server }: MembersScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
 
   const [members, setMembers] = useState<ServerMember[]>([]);
+  const premiumBadges = usePublicPremiumBadges(
+    members.map((member) => member.userId),
+  );
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -443,6 +434,13 @@ export function MembersScreen({ server }: MembersScreenProps) {
             </Pressable>
           </View>
         )}
+        {premiumBadges.error && (
+          <Pressable accessibilityRole="button" onPress={premiumBadges.retry}>
+            <Text style={styles.errorText}>
+              No pudimos verificar las insignias Premium. Reintentar
+            </Text>
+          </Pressable>
+        )}
 
         <FlatList
           contentContainerStyle={[
@@ -535,6 +533,13 @@ export function MembersScreen({ server }: MembersScreenProps) {
                     >
                       {isCurrentUser && profile ? profile.name : displayName}
                     </Text>
+                    <PremiumBadge
+                      premium={
+                        premiumBadges.badges.get(
+                          member.userId.toLowerCase(),
+                        ) === true
+                      }
+                    />
                     {memberIsOwner ? (
                       <Text style={styles.ownerBadge}>Propietario</Text>
                     ) : null}

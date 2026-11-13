@@ -108,6 +108,7 @@ export default {
   test: {
     include: [
       "scripts/premium.test.tsx",
+      "scripts/publicPremium.test.tsx",
       "scripts/metrics.test.tsx",
       "scripts/platformStatus.test.tsx",
       "scripts/coreRoles.test.ts",

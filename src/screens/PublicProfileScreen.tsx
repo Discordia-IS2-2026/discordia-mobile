@@ -20,6 +20,8 @@ import {
 import type { UserPresenceStatus } from '@discordia/core';
 
 import { Avatar } from '../components/Avatar';
+import { PremiumBadge } from '../premium/PremiumBadge';
+import { usePublicPremiumBadges } from '../premium/usePublicPremiumBadges';
 import { ArrowLeftIcon } from '../components/icons';
 import { toAvatarStatus } from '../presence/avatarStatus';
 import { useNav } from '../navigation';
@@ -45,15 +47,11 @@ interface PublicProfileScreenProps {
  * Perfil público de otro usuario (CA1): nombre, foto, descripción, estado de
  * actividad y servidores en común. No muestra email ni datos privados.
  */
-export function PublicProfileScreen({
-  userId,
-  back = HOME,
-}: PublicProfileScreenProps) {
+export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreenProps) {
   const { go } = useNav();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
-  const { profile, isLoading, notFound, error, reload } =
-    usePublicProfile(userId);
+  const { profile, isLoading, notFound, error, reload } = usePublicProfile(userId);
   const {
     servers,
     isLoading: areServersLoading,
@@ -63,15 +61,13 @@ export function PublicProfileScreen({
   const { presence } = useUserPresence([userId]);
   const status = presence[userId] ?? 'offline';
   const isSelf = user?.id.toLowerCase() === userId.toLowerCase();
+  const premium = usePublicPremiumBadges(profile && !isLoading ? [userId] : []);
 
   useEffect(() => {
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        go(back);
-        return true;
-      },
-    );
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      go(back);
+      return true;
+    });
     return () => subscription.remove();
   }, [go, back]);
 
@@ -102,9 +98,7 @@ export function PublicProfileScreen({
         <View style={styles.state}>
           <Text style={styles.stateTitle}>Perfil no disponible</Text>
           <Text style={styles.stateText}>Este perfil no está disponible.</Text>
-          <Text style={styles.stateText}>
-            La cuenta puede haber sido suspendida o eliminada.
-          </Text>
+          <Text style={styles.stateText}>La cuenta puede haber sido suspendida o eliminada.</Text>
         </View>
       )}
 
@@ -120,10 +114,7 @@ export function PublicProfileScreen({
 
       {!isLoading && profile && (
         <ScrollView
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: insets.bottom + spacing.xxl },
-          ]}
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xxl }]}
         >
           <View style={styles.identity}>
             <Avatar
@@ -133,28 +124,29 @@ export function PublicProfileScreen({
               statusBorderColor={colors.background}
               uri={profile.avatar_url}
             />
-            <Text style={styles.name}>{profile.name}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+              <Text style={[styles.name, { flexShrink: 1 }]}>{profile.name}</Text>
+              <PremiumBadge premium={premium.badges.get(userId.toLowerCase()) === true} />
+            </View>
+            {premium.error && (
+              <Pressable accessibilityRole="button" onPress={premium.retry}>
+                <Text style={{ color: colors.textSecondary }}>
+                  No pudimos verificar la insignia. Reintentar
+                </Text>
+              </Pressable>
+            )}
             {formatCustomStatus(profile) ? (
-              <Text style={styles.customStatus}>
-                {formatCustomStatus(profile)}
-              </Text>
+              <Text style={styles.customStatus}>{formatCustomStatus(profile)}</Text>
             ) : null}
             <View style={styles.statusRow}>
-              <View
-                style={[
-                  styles.statusDot,
-                  { backgroundColor: statusColor(status) },
-                ]}
-              />
+              <View style={[styles.statusDot, { backgroundColor: statusColor(status) }]} />
               <Text style={styles.statusText}>{PRESENCE_LABEL[status]}</Text>
             </View>
             {!isSelf && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Mandar mensaje directo a ${profile.name}`}
-                onPress={() =>
-                  go({ name: 'direct-message', recipientId: userId })
-                }
+                onPress={() => go({ name: 'direct-message', recipientId: userId })}
                 style={styles.dmButton}
               >
                 <Text style={styles.dmButtonText}>Mandar MD</Text>
@@ -164,9 +156,7 @@ export function PublicProfileScreen({
 
           <View style={styles.card}>
             <Text style={styles.cardLabel}>DESCRIPCIÓN</Text>
-            <Text style={styles.bio}>
-              {profile.bio?.trim() ? profile.bio : 'Sin descripción.'}
-            </Text>
+            <Text style={styles.bio}>{profile.bio?.trim() ? profile.bio : 'Sin descripción.'}</Text>
           </View>
 
           <View style={styles.card}>
@@ -185,21 +175,12 @@ export function PublicProfileScreen({
                 </Pressable>
               </View>
             )}
-            {!areServersLoading &&
-              !serversError &&
-              servers.length === 0 && (
-                <Text style={styles.stateText}>
-                  No tienen servidores en común.
-                </Text>
-              )}
+            {!areServersLoading && !serversError && servers.length === 0 && (
+              <Text style={styles.stateText}>No tienen servidores en común.</Text>
+            )}
             {servers.map((server) => (
               <View key={server.id} style={styles.serverRow}>
-                <Avatar
-                  name={server.name}
-                  shape="squircle"
-                  size={36}
-                  uri={server.iconUrl}
-                />
+                <Avatar name={server.name} shape="squircle" size={36} uri={server.iconUrl} />
                 <Text numberOfLines={1} style={styles.serverName}>
                   {server.name}
                 </Text>

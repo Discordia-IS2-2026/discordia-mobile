@@ -30,11 +30,12 @@ interface Snapshot {
 }
 interface PremiumValue extends Snapshot {
   status: "loading" | "ready" | "error";
+  refreshing: boolean;
   busy: boolean;
   error: string | null;
   notice: string | null;
   isPremium: boolean;
-  refresh: (includePlans?: boolean) => Promise<void>;
+  refresh: (includePlans?: boolean) => Promise<Snapshot | null>;
   checkout: (planId: string) => Promise<void>;
   resumeCheckout: () => Promise<void>;
   cancelRenewal: () => Promise<void>;
@@ -51,6 +52,15 @@ const openStatuses = new Set([
 ]);
 export const hasOpenSubscription = (subscription: PremiumSubscription | null) =>
   Boolean(subscription && openStatuses.has(subscription.status));
+export const canCancelRenewal = (subscription: PremiumSubscription | null) =>
+  Boolean(
+    subscription &&
+    ["PENDING", "ACTIVE", "PAUSED"].includes(subscription.status) &&
+    subscription.renewalStatus !== "CANCELED" &&
+    !["PENDING_VERIFICATION", "CONFIRMED"].includes(
+      subscription.cancellation?.status ?? "",
+    ),
+  );
 const newKeyRequired = (error: unknown) =>
   error instanceof ApiError &&
   (["PROVIDER_REQUEST_REJECTED", "IDEMPOTENCY_KEY_REUSED"].includes(
@@ -81,6 +91,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
   data.current = snapshot;
   const [status, setStatus] = useState<PremiumValue["status"]>("loading");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -89,10 +100,18 @@ function PremiumSession({ children }: { children: ReactNode }) {
   const request = useRef(0);
   const reader = useRef<AbortController | null>(null);
   const checkoutKey = useRef<{ planId: string; key: string } | null>(null);
-  const cancellationKey = useRef<string | null>(null);
+  const cancellationKey = useRef<{
+    subscriptionId: string;
+    key: string;
+  } | null>(null);
   const wantPlans = useRef(false);
   const reading = useRef(false);
   const readingPlans = useRef(false);
+  const awaitingCheckout = useRef(false);
+  const pollGeneration = useRef(0);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const current = useCallback(
     () =>
       alive.current && Boolean(actor) && getStoredSession()?.user.id === actor,
@@ -102,21 +121,22 @@ function PremiumSession({ children }: { children: ReactNode }) {
   const refresh = useCallback(
     async (includePlans = false) => {
       wantPlans.current ||= includePlans;
-      if (!current() || locked.current) return;
+      if (!current() || locked.current) return null;
       if (
         reading.current &&
         (!wantPlans.current ||
           readingPlans.current ||
           data.current.plans.length > 0)
       )
-        return;
+        return null;
       reader.current?.abort();
       const controller = new AbortController();
       reader.current = controller;
       const sequence = ++request.current;
       reading.current = true;
       readingPlans.current = wantPlans.current;
-      setStatus("loading");
+      setStatus((previous) => (previous === "ready" ? "ready" : "loading"));
+      setRefreshing(true);
       setError(null);
       try {
         const [benefits, subscription, plans] = await Promise.all([
@@ -131,17 +151,34 @@ function PremiumSession({ children }: { children: ReactNode }) {
           controller.signal.aborted ||
           sequence !== request.current
         )
-          return;
-        setSnapshot({ benefits, subscription, plans });
+          return null;
+        const next = { benefits, subscription, plans };
+        data.current = next;
+        setSnapshot(next);
+        setNotice(null);
+        if (
+          ["FAILED", "REVIEW_REQUIRED"].includes(
+            subscription?.cancellation?.status ?? "",
+          )
+        )
+          cancellationKey.current = null;
+        if (
+          benefits.active ||
+          ["FAILED", "CANCELED", "EXPIRED"].includes(subscription?.status ?? "")
+        ) {
+          awaitingCheckout.current = false;
+          checkoutKey.current = null;
+        }
         setStatus("ready");
         setNow(Date.now());
+        return next;
       } catch (caught) {
         if (
           !current() ||
           controller.signal.aborted ||
           sequence !== request.current
         )
-          return;
+          return null;
         setStatus("error");
         setError(
           message(
@@ -150,12 +187,39 @@ function PremiumSession({ children }: { children: ReactNode }) {
           ),
         );
         // Keep the last snapshot for diagnosis, but unknown is never presented as inactive.
+        return null;
       } finally {
-        if (sequence === request.current) reading.current = false;
+        if (sequence === request.current) {
+          reading.current = false;
+          setRefreshing(false);
+        }
       }
     },
     [current],
   );
+
+  const stopPolling = useCallback(() => {
+    pollGeneration.current++;
+    clearTimeout(pollTimer.current);
+  }, []);
+  const refreshAfterReturn = useCallback(() => {
+    stopPolling();
+    const generation = pollGeneration.current;
+    let attempt = 0;
+    const delays = [1500, 3000, 5000, 10000];
+    const check = async () => {
+      await refresh();
+      if (
+        !current() ||
+        generation !== pollGeneration.current ||
+        !awaitingCheckout.current
+      )
+        return;
+      if (attempt < delays.length)
+        pollTimer.current = setTimeout(() => void check(), delays[attempt++]);
+    };
+    void check();
+  }, [current, refresh, stopPolling]);
 
   useEffect(() => {
     alive.current = true;
@@ -163,16 +227,17 @@ function PremiumSession({ children }: { children: ReactNode }) {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         setNow(Date.now());
-        void refresh();
-      }
+        refreshAfterReturn();
+      } else stopPolling();
     });
     return () => {
       alive.current = false;
       request.current++;
       reader.current?.abort();
+      stopPolling();
       listener.remove();
     };
-  }, [actor, refresh]);
+  }, [actor, refresh, refreshAfterReturn, stopPolling]);
 
   useEffect(() => {
     const until = snapshot.benefits?.validUntil;
@@ -189,7 +254,9 @@ function PremiumSession({ children }: { children: ReactNode }) {
   }, [snapshot.benefits?.validUntil]);
 
   const begin = () => {
-    if (!current() || locked.current || status !== "ready") return false;
+    if (!current() || locked.current || reading.current || status !== "ready")
+      return false;
+    stopPolling();
     locked.current = true;
     reader.current?.abort();
     request.current++;
@@ -206,9 +273,18 @@ function PremiumSession({ children }: { children: ReactNode }) {
   const open = async (url: string) => {
     if (!isPremiumCheckoutUrl(url))
       throw new Error("El enlace de pago no es válido. Actualizá el estado.");
-    if (current()) await Linking.openURL(url);
+    if (current()) {
+      awaitingCheckout.current = true;
+      try {
+        await Linking.openURL(url);
+      } catch (caught) {
+        awaitingCheckout.current = false;
+        throw caught;
+      }
+    }
   };
   const checkout = async (planId: string) => {
+    let recoverExisting = false;
     if (
       !data.current.plans.some((p) => p.id === planId) ||
       hasOpenSubscription(data.current.subscription) ||
@@ -236,6 +312,10 @@ function PremiumSession({ children }: { children: ReactNode }) {
         );
     } catch (caught) {
       if (!current()) return;
+      recoverExisting =
+        caught instanceof ApiError &&
+        caught.status === 409 &&
+        caught.body?.code === "PREMIUM_SUBSCRIPTION_EXISTS";
       if (newKeyRequired(caught)) checkoutKey.current = null;
       setError(
         message(
@@ -246,6 +326,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
     } finally {
       finish();
     }
+    if (recoverExisting && current()) await refresh(true);
   };
   const resumeCheckout = async () => {
     const url = data.current.subscription?.checkoutUrl;
@@ -262,19 +343,18 @@ function PremiumSession({ children }: { children: ReactNode }) {
     }
   };
   const cancelRenewal = async () => {
+    let failureMessage: string | null = null;
     const subscription = data.current.subscription;
-    if (
-      !subscription ||
-      subscription.renewalStatus === "CANCELED" ||
-      ["PENDING_VERIFICATION", "REVIEW_REQUIRED", "CONFIRMED"].includes(
-        subscription.cancellation?.status ?? "",
-      ) ||
-      !begin()
-    )
-      return;
-    cancellationKey.current ??= randomUUID();
+    if (!subscription || !canCancelRenewal(subscription) || !begin()) return;
+    if (cancellationKey.current?.subscriptionId !== subscription.id)
+      cancellationKey.current = {
+        subscriptionId: subscription.id,
+        key: randomUUID(),
+      };
     try {
-      const result = await billingApi.cancelRenewal(cancellationKey.current);
+      const result = await billingApi.cancelRenewal(
+        cancellationKey.current.key,
+      );
       if (!current()) return;
       if (result.subscriptionId !== subscription.id)
         throw new Error("Unexpected cancellation target");
@@ -298,19 +378,23 @@ function PremiumSession({ children }: { children: ReactNode }) {
             ? "La cancelación está pendiente de verificación. No la confirmamos todavía; actualizá el estado más tarde."
             : "La cancelación no está confirmada. Actualizá el estado para revisar el resultado.",
       );
-      if (result.cancellation.status === "FAILED")
+      if (["FAILED", "REVIEW_REQUIRED"].includes(result.cancellation.status))
         cancellationKey.current = null;
     } catch (caught) {
       if (!current()) return;
-      if (newKeyRequired(caught)) cancellationKey.current = null;
-      setError(
-        message(
-          caught,
-          "No pudimos confirmar la cancelación. Actualizá el estado o reintentá la misma solicitud.",
-        ),
+      failureMessage = message(
+        caught,
+        "No pudimos confirmar la cancelación. Actualizá el estado o reintentá la misma solicitud.",
       );
+      setError(failureMessage);
     } finally {
       finish();
+    }
+    if (failureMessage && current()) {
+      // Billing returns FAILED via HTTP errors. Read its persisted operation
+      // before rotating the key; a timeout alone never permits a new operation.
+      await refresh();
+      if (current()) setError(failureMessage);
     }
   };
   const isPremium =
@@ -323,6 +407,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
         ...snapshot,
         status,
         busy,
+        refreshing,
         error,
         notice,
         isPremium,

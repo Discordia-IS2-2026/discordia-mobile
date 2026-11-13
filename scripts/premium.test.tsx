@@ -143,6 +143,323 @@ afterEach(() => {
 });
 
 describe("Native Premium", () => {
+  it("uses a new checkout key only after Billing confirms a failed previous subscription", async () => {
+    render(<Tree />);
+    await ready();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+    );
+    await screen.findByRole("button", { name: "Continuar en Mercado Pago" });
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({
+      ...pending(),
+      status: "FAILED",
+      checkoutUrl: null,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
+    const retry = await screen.findByRole("button", {
+      name: "Continuar con Mercado Pago",
+    });
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(billingApi.startCheckout).toHaveBeenCalledTimes(2),
+    );
+    expect(vi.mocked(billingApi.startCheckout).mock.calls[0][1]).not.toBe(
+      vi.mocked(billingApi.startCheckout).mock.calls[1][1],
+    );
+  });
+
+  it("scopes cancellation keys to the subscription instead of reusing an earlier contract request", async () => {
+    let id = "subscription-1";
+    vi.mocked(billingApi.getSubscription).mockImplementation(async () => ({
+      ...pending(),
+      id,
+      status: "ACTIVE",
+    }));
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({
+      active: true,
+      validUntil: until(),
+    });
+    vi.mocked(billingApi.cancelRenewal).mockImplementation(async () => ({
+      subscriptionId: id,
+      renewalStatus: "CANCELED",
+      premiumActive: true,
+      validUntil: until(),
+      cancellation: {
+        id: `cancel-${id}`,
+        status: "CONFIRMED",
+        requestedAt: new Date().toISOString(),
+        confirmedAt: new Date().toISOString(),
+        lastErrorCode: null,
+      },
+    }));
+    render(<Tree />);
+    await ready();
+    const confirm = async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancelar renovación" }),
+      );
+      await act(async () =>
+        vi
+          .mocked(Alert.alert)
+          .mock.calls.at(-1)![2]!
+          .find((button) => button.style === "destructive")!.onPress!(),
+      );
+    };
+    await confirm();
+    id = "subscription-2";
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
+    await screen.findByRole("button", { name: "Cancelar renovación" });
+    await confirm();
+    expect(vi.mocked(billingApi.cancelRenewal).mock.calls[0][0]).not.toBe(
+      vi.mocked(billingApi.cancelRenewal).mock.calls[1][0],
+    );
+  });
+  it("keeps verified coverage during a secondary refresh and clears stale checkout notices after confirmation", async () => {
+    render(<Tree />);
+    await ready();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+    );
+    await screen.findByText(/El pago todavía no está confirmado/);
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({
+      active: true,
+      validUntil: until(),
+    });
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({
+      ...pending(),
+      status: "ACTIVE",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
+    await screen.findByRole("img", { name: "Discordia Premium" });
+    expect(screen.queryByText(/El pago todavía no está confirmado/)).toBeNull();
+    let resolve!: (value: PremiumBenefits) => void;
+    vi.mocked(billingApi.getBenefits).mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
+    expect(
+      screen.getByRole("img", { name: "Discordia Premium" }),
+    ).toBeVisible();
+    await act(async () => resolve({ active: true, validUntil: until() }));
+    expect(
+      screen.getByRole("img", { name: "Discordia Premium" }),
+    ).toBeVisible();
+  });
+
+  it.each(["CREATING", "RECONCILIATION_REQUIRED"] as const)(
+    "does not offer cancellation before Billing identifies the remote contract (%s)",
+    async (status) => {
+      vi.mocked(billingApi.getSubscription).mockResolvedValue({
+        ...pending(),
+        status,
+        checkoutUrl: null,
+      });
+      render(<Tree />);
+      await ready();
+      expect(
+        screen.queryByRole("button", { name: "Cancelar renovación" }),
+      ).toBeNull();
+      expect(billingApi.cancelRenewal).not.toHaveBeenCalled();
+    },
+  );
+
+  it("recovers an existing hosted checkout after a conflict without another creation request", async () => {
+    vi.mocked(billingApi.startCheckout).mockImplementationOnce(async () => {
+      vi.mocked(billingApi.getSubscription).mockResolvedValue(pending());
+      throw new ApiError("exists", 409, {
+        code: "PREMIUM_SUBSCRIPTION_EXISTS",
+      });
+    });
+    render(<Tree />);
+    await ready();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Continuar en Mercado Pago" }),
+    );
+    await waitFor(() =>
+      expect(Linking.openURL).toHaveBeenCalledExactlyOnceWith(checkoutUrl),
+    );
+    expect(billingApi.startCheckout).toHaveBeenCalledOnce();
+  });
+
+  it("shows a failed subscription as failed, not as a payment still being confirmed", async () => {
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({
+      ...pending(),
+      status: "FAILED",
+      checkoutUrl: null,
+    });
+    render(<Tree />);
+    await ready();
+    expect(screen.getByText(/La contratación no se completó/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+    ).toBeVisible();
+  });
+
+  it("retries a persisted FAILED cancellation with a new key, but only after reading Billing", async () => {
+    const subscription = { ...pending(), status: "ACTIVE" as const };
+    vi.mocked(billingApi.getSubscription).mockResolvedValue(subscription);
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({
+      active: true,
+      validUntil: until(),
+    });
+    vi.mocked(billingApi.cancelRenewal)
+      .mockImplementationOnce(async () => {
+        vi.mocked(billingApi.getSubscription).mockResolvedValue({
+          ...subscription,
+          cancellation: {
+            id: "op",
+            status: "FAILED",
+            requestedAt: new Date().toISOString(),
+            confirmedAt: null,
+            lastErrorCode: "MP_REQUEST_REJECTED",
+          },
+        });
+        throw new ApiError("failed", 502, { code: "MP_REQUEST_REJECTED" });
+      })
+      .mockResolvedValueOnce({
+        subscriptionId: subscription.id,
+        renewalStatus: "CANCELED",
+        premiumActive: true,
+        validUntil: until(),
+        cancellation: {
+          id: "op",
+          status: "CONFIRMED",
+          requestedAt: new Date().toISOString(),
+          confirmedAt: new Date().toISOString(),
+          lastErrorCode: null,
+        },
+      });
+    render(<Tree />);
+    await ready();
+    const confirm = async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancelar renovación" }),
+      );
+      await act(async () =>
+        vi
+          .mocked(Alert.alert)
+          .mock.calls.at(-1)![2]!
+          .find((button) => button.style === "destructive")!.onPress!(),
+      );
+    };
+    await confirm();
+    expect(
+      await screen.findByText(/No se pudo cancelar la renovación/),
+    ).toBeVisible();
+    await confirm();
+    expect(vi.mocked(billingApi.cancelRenewal).mock.calls[0][0]).not.toBe(
+      vi.mocked(billingApi.cancelRenewal).mock.calls[1][0],
+    );
+    expect(
+      screen.getByRole("img", { name: "Discordia Premium" }),
+    ).toBeVisible();
+  });
+
+  it("allows an explicit REVIEW_REQUIRED retry with a new key and never repeats a pending verification", async () => {
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({
+      ...pending(),
+      status: "ACTIVE",
+    });
+    const result: PremiumCancellationResult = {
+      subscriptionId: "subscription-1",
+      renewalStatus: "UNKNOWN",
+      premiumActive: false,
+      validUntil: null,
+      cancellation: {
+        id: "op",
+        status: "REVIEW_REQUIRED",
+        requestedAt: new Date().toISOString(),
+        confirmedAt: null,
+        lastErrorCode: "MP_UNAVAILABLE",
+      },
+    };
+    vi.mocked(billingApi.cancelRenewal)
+      .mockResolvedValueOnce(result)
+      .mockResolvedValueOnce({
+        ...result,
+        cancellation: {
+          ...result.cancellation,
+          status: "PENDING_VERIFICATION",
+        },
+      });
+    render(<Tree />);
+    await ready();
+    for (const name of ["Cancelar renovación", "Reintentar cancelación"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await act(async () =>
+        vi
+          .mocked(Alert.alert)
+          .mock.calls.at(-1)![2]!
+          .find((button) => button.style === "destructive")!.onPress!(),
+      );
+    }
+    expect(vi.mocked(billingApi.cancelRenewal).mock.calls[0][0]).not.toBe(
+      vi.mocked(billingApi.cancelRenewal).mock.calls[1][0],
+    );
+    expect(
+      screen.queryByRole("button", { name: "Cancelar renovación" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reintentar cancelación" }),
+    ).toBeNull();
+  });
+
+  it("polls only a bounded number of reads after checkout return, grants only verified coverage and cleans timers", async () => {
+    vi.useFakeTimers();
+    const view = render(<Tree />);
+    await act(async () => {});
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      ),
+    );
+    await act(async () => {
+      setAppState("background");
+      setAppState("active");
+    });
+    expect(screen.queryByRole("img", { name: "Discordia Premium" })).toBeNull();
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({
+      active: true,
+      validUntil: until(),
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(
+      screen.getByRole("img", { name: "Discordia Premium" }),
+    ).toBeVisible();
+    const reads = vi.mocked(billingApi.getBenefits).mock.calls.length;
+    view.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(billingApi.getBenefits).toHaveBeenCalledTimes(reads);
+    expect(billingApi.startCheckout).toHaveBeenCalledOnce();
+  });
+
+  it("stops polling after five reads if the payment remains unknown, without making another payment request", async () => {
+    vi.useFakeTimers();
+    render(<Tree />);
+    await act(async () => {});
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      ),
+    );
+    const before = vi.mocked(billingApi.getBenefits).mock.calls.length;
+    await act(async () => {
+      setAppState("background");
+      setAppState("active");
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(billingApi.getBenefits).toHaveBeenCalledTimes(before + 5);
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(billingApi.getBenefits).toHaveBeenCalledTimes(before + 5);
+    expect(screen.queryByRole("img", { name: "Discordia Premium" })).toBeNull();
+    expect(billingApi.startCheckout).toHaveBeenCalledOnce();
+  });
   it("shows plans, selects one and opens only the hosted checkout with actor email and an idempotency key", async () => {
     const annual = { ...plan, id: "plan-2", name: "Anual", frequency: 12 };
     vi.mocked(billingApi.listPlans).mockResolvedValue([plan, annual]);

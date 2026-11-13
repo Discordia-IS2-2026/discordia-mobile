@@ -7,8 +7,21 @@ import { AudioSession } from '@livekit/react-native';
 import type * as LiveKit from 'livekit-client';
 import type { Participant, Room } from 'livekit-client';
 
-import { ApiError, callsApi, getUserErrorMessage, useAuth, useCallSignals, voiceApi } from '@discordia/core';
-import type { CallAcceptedEvent, CallEndedEvent, CallIncomingEvent, VoiceCall } from '@discordia/core';
+import {
+  ApiError,
+  callsApi,
+  getUserErrorMessage,
+  useAuth,
+  useCallSignals,
+  useMembershipEvents,
+  voiceApi,
+} from '@discordia/core';
+import type {
+  CallAcceptedEvent,
+  CallEndedEvent,
+  CallIncomingEvent,
+  VoiceCall,
+} from '@discordia/core';
 
 import { callErrorFromCode, endNotice, missedCallNotice } from './callLogic';
 import { ensureCameraPermission } from './cameraPermission';
@@ -109,6 +122,9 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const audioSessionRef = useRef(false);
   // Evita dos "unirse" simultaneos (doble toque mientras conecta).
   const joiningRef = useRef(false);
+  const leavingRef = useRef(0);
+  const channelJoinEpoch = useRef(0);
+  const pendingChannel = useRef<VoiceChannelRef | null>(null);
   // Evita pedir dos veces el permiso de captura (doble toque mientras Android pregunta).
   const sharingRef = useRef(false);
   // Evita dos pedidos de camara seguidos (doble toque mientras Android pregunta).
@@ -185,7 +201,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     const add = (participant: Participant, isLocal: boolean) => {
       const publication = participant.getTrackPublication(CAMERA_SOURCE);
       // La pista remota existe recien cuando termina la suscripcion (TrackSubscribed).
-      const live = publication && !publication.isMuted && publication.videoTrack ? publication : undefined;
+      const live =
+        publication && !publication.isMuted && publication.videoTrack ? publication : undefined;
       const name = participant.name || 'Usuario';
       people.push({
         identity: participant.identity,
@@ -193,7 +210,12 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         avatarUrl: avatarFromMetadata(participant.metadata),
         isLocal,
         camera: live
-          ? { identity: participant.identity, name, isLocal, trackRef: { participant, publication: live, source: CAMERA_SOURCE } }
+          ? {
+              identity: participant.identity,
+              name,
+              isLocal,
+              trackRef: { participant, publication: live, source: CAMERA_SOURCE },
+            }
           : null,
       });
     };
@@ -205,7 +227,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   }, []);
 
   /** Corta la conexion local y limpia el estado. NO avisa al servidor (lo hace leave()). */
-  const teardown = useCallback(async () => {
+  const teardown = useCallback(async (invalidateJoin = true) => {
+    if (invalidateJoin) channelJoinEpoch.current++;
     const room = roomRef.current;
     roomRef.current = null; // primero, para que el evento Disconnected no lo trate como "forzado"
     if (room) await room.disconnect().catch(() => undefined);
@@ -247,6 +270,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       // tambien esos eventos; si no, queda "silenciado" aunque el microfono este abierto.
       // Los mismos eventos mantienen al dia las pantallas compartidas y las camaras.
       const refresh = () => {
+        if (roomRef.current !== room) return;
         syncMuted(room);
         syncScreenShares(room);
         syncCameras(room);
@@ -270,6 +294,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       // Quien esta hablando ahora (el aro verde). Lo calcula el SFU por nivel de audio y
       // llega en cada cambio con la lista completa de hablantes activos (yo incluido).
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers: Array<{ identity: string }>) => {
+        if (roomRef.current !== room) return;
         const next: Record<string, boolean> = {};
         speakers.forEach((participant) => {
           next[participant.identity] = true;
@@ -300,21 +325,36 @@ export function VoiceProvider({ children }: PropsWithChildren) {
    * Si el usuario niega el microfono igual entra como OYENTE (silenciado).
    */
   const connectAudio = useCallback(
-    async (url: string, token: string) => {
+    async (url: string, token: string, isCurrent: () => boolean = () => true) => {
+      const check = () => {
+        if (!isCurrent()) throw new Error('voice-join-cancelled');
+      };
+      check();
       await AudioSession.startAudioSession();
       audioSessionRef.current = true;
+      check();
       const lk = await import('livekit-client'); // carga diferida (ver comentario arriba)
+      check();
       const room = new lk.Room();
       roomRef.current = room;
       wireRoom(room, lk);
       await room.connect(url, token);
+      check();
       try {
         if (!(await ensureMicPermission())) throw new Error('mic-denied');
+        check();
         await room.localParticipant.setMicrophoneEnabled(true);
+        if (!isCurrent()) {
+          await room.localParticipant.setMicrophoneEnabled(false);
+          check();
+        }
         setIsMuted(false);
       } catch {
+        check();
         setIsMuted(true);
-        setMicError('No pudimos usar tu micrófono. Entraste como oyente: revisá el permiso de la app en Ajustes.');
+        setMicError(
+          'No pudimos usar tu micrófono. Entraste como oyente: revisá el permiso de la app en Ajustes.',
+        );
       }
       syncMuted(room);
       syncCameras(room);
@@ -324,9 +364,12 @@ export function VoiceProvider({ children }: PropsWithChildren) {
 
   const join = useCallback(
     async (channel: VoiceChannelRef) => {
-      if (joiningRef.current) return;
+      if (joiningRef.current || leavingRef.current) return;
       if (roomRef.current && activeChannel?.id === channel.id) return; // ya estoy ahi
       joiningRef.current = true;
+      const epoch = ++channelJoinEpoch.current;
+      const isCurrent = () => channelJoinEpoch.current === epoch;
+      pendingChannel.current = channel;
       setError(null);
       setStatus('connecting');
       setActiveChannel(channel);
@@ -336,23 +379,31 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       try {
         // CA3 (cambio de canal): primero salgo localmente del canal anterior. El servidor
         // tambien me desconecta del anterior al emitir el token nuevo (cubre 2 dispositivos).
-        if (roomRef.current) await teardown();
+        if (roomRef.current) await teardown(false);
+        if (!isCurrent()) return;
         setStatus('connecting');
         setActiveChannel(channel);
 
         // 1) Permiso + token. Si no tengo acceso, esto falla con 403 y NO se abre ninguna conexion.
         const access = await voiceApi.join(channel.id);
+        if (!isCurrent()) {
+          await voiceApi.leave(channel.id).catch(() => undefined);
+          return;
+        }
         step = 'sfu'; // desde aca el fallo es de la conexion WebRTC con LiveKit
 
         // 2) Sesion de audio del sistema + conexion WebRTC al SFU con ese token + 3) microfono.
-        await connectAudio(access.url, access.token);
+        await connectAudio(access.url, access.token, isCurrent);
+        if (!isCurrent()) return;
 
         setStatus('connected');
       } catch (caught) {
+        const cancelled = !isCurrent();
+        await teardown();
+        if (cancelled) return;
         // Falla en cualquier paso: no dejamos una conexion a medias.
         // Registrar el error REAL: sin esto, un fallo de red o del SFU es imposible de diagnosticar.
         console.error(`[voz] fallo al unirse (paso: ${step})`, caught);
-        await teardown();
         setError(
           // 403 = no tenes acceso o falta el permiso de conectar: mensaje propio y claro.
           caught instanceof ApiError && caught.status === 403
@@ -362,6 +413,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
               : 'No pudimos conectar con el servidor de audio. Revisá tu conexión e intentá de nuevo.',
         );
       } finally {
+        pendingChannel.current = null;
         joiningRef.current = false;
       }
     },
@@ -369,19 +421,34 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   );
 
   const leave = useCallback(async () => {
-    const channelId = activeChannel?.id;
+    leavingRef.current++;
+    channelJoinEpoch.current++;
+    const wasJoining = joiningRef.current;
+    joiningRef.current = true;
+    const channelId = pendingChannel.current?.id ?? activeChannel?.id;
     const callId = activeChannel?.callId;
-    await teardown(); // SCRUM-22 CA1: deja de transmitir y recibir audio de inmediato
-    if (callId) {
-      // Llamada privada: colgar la termina para los dos (o la cancela si todavia suena).
-      // Best effort: si falla, al cerrarse mi conexion el webhook de LiveKit la termina igual.
-      await callsApi.end(callId).catch(() => undefined);
-    } else if (channelId) {
-      // Aviso al servidor para garantizar la desconexion aunque el SFU no se haya enterado.
-      // Es idempotente y "best effort": si falla, el webhook de LiveKit igual limpia la presencia.
-      await voiceApi.leave(channelId).catch(() => undefined);
+    try {
+      await teardown(); // SCRUM-22 CA1: deja de transmitir y recibir audio de inmediato
+      if (callId) {
+        // Llamada privada: colgar la termina para los dos (o la cancela si todavia suena).
+        // Best effort: si falla, al cerrarse mi conexion el webhook de LiveKit la termina igual.
+        await callsApi.end(callId).catch(() => undefined);
+      } else if (channelId) {
+        // Aviso al servidor para garantizar la desconexion aunque el SFU no se haya enterado.
+        // Es idempotente y "best effort": si falla, el webhook de LiveKit igual limpia la presencia.
+        await voiceApi.leave(channelId).catch(() => undefined);
+      }
+    } finally {
+      leavingRef.current--;
+      if (!wasJoining) joiningRef.current = false;
     }
   }, [activeChannel?.id, activeChannel?.callId, teardown]);
+
+  useMembershipEvents({
+    onRevoked: (event) => {
+      if (pendingChannel.current?.serverId === event.serverId) void leave();
+    },
+  });
 
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
@@ -665,7 +732,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
 
   // Cerrar sesion (o desmontar la app) corta el audio: no puede quedar una llamada huerfana.
   useEffect(() => {
-    if (!user && roomRef.current) void teardown();
+    if (!user) void teardown();
   }, [user, teardown]);
   useEffect(
     () => () => {

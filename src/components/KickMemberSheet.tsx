@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ApiError, getUserErrorMessage, serversApi } from "@discordia/core";
+import {
+  ApiError,
+  getUserErrorMessage,
+  isServerSuspendedError,
+  serversApi,
+} from "@discordia/core";
 import type { ServerMember, ServerSummary } from "@discordia/core";
 import { ActionSheet } from "./ActionSheet";
 import { colors, radius, spacing } from "../theme";
@@ -39,16 +44,18 @@ export function KickMemberSheet({
     } catch (caught) {
       if (!alive.current) return;
       setError(
-        caught instanceof ApiError && caught.status === 403
-          ? "No podés expulsar a este miembro: no tenés autoridad o su rol es igual o superior al tuyo."
-          : caught instanceof ApiError && caught.status === 409
-            ? "No se puede expulsar al propietario o el servidor no permite esta operación ahora."
-            : caught instanceof ApiError && caught.status === 404
-              ? "El miembro ya no pertenece al servidor. Actualizá la lista."
-              : getUserErrorMessage(
-                  caught,
-                  "No pudimos expulsar al miembro. Intentá de nuevo.",
-                ),
+        isServerSuspendedError(caught)
+          ? getUserErrorMessage(caught, "Este servidor está suspendido.")
+          : caught instanceof ApiError && caught.status === 403
+            ? "No podés expulsar a este miembro: no tenés autoridad o su rol es igual o superior al tuyo."
+            : caught instanceof ApiError && caught.status === 409
+              ? "No se puede expulsar al propietario o el servidor no permite esta operación ahora."
+              : caught instanceof ApiError && caught.status === 404
+                ? "El miembro ya no pertenece al servidor. Actualizá la lista."
+                : getUserErrorMessage(
+                    caught,
+                    "No pudimos expulsar al miembro. Intentá de nuevo.",
+                  ),
       );
     } finally {
       locked.current = false;

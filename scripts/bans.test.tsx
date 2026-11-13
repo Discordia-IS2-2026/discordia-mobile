@@ -10,11 +10,13 @@ import {
 } from "@testing-library/react";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import type * as Core from "@discordia/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
   AuthContext,
+  billingApi,
   clearServerPermissionsCache,
   clearServerRolesCache,
   clearUserProfilesCache,
@@ -34,7 +36,7 @@ import type {
   UnreadContextValue,
 } from "@discordia/core";
 
-import { Alert } from "./nativeTestHost";
+import { Alert, setAppState } from "./nativeTestHost";
 import { bannedNotice, getJoinErrorMessage } from "../src/bans";
 import { MembershipRevocationWatcher } from "../src/MembershipRevocationWatcher";
 import { NavigationProvider, routeServerId, useNav } from "../src/navigation";
@@ -65,7 +67,7 @@ vi.mock("../src/components/roles/MemberRolesPanel", () => ({
  */
 const membershipListeners = new Set<{ current: MembershipEventListeners }>();
 vi.mock("@discordia/core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@discordia/core")>()),
+  ...(await importOriginal<typeof Core>()),
   useMembershipEvents: (listeners: MembershipEventListeners) => {
     const ref = useRef(listeners);
     ref.current = listeners;
@@ -620,6 +622,157 @@ describe("Pantalla de vetos", () => {
 });
 
 describe("Eventos de membresía en vivo", () => {
+  it("removes revoked nested back routes and rejects stale navigation to the same server", async () => {
+    function BackRoutes() {
+      const { route, go } = useNav();
+      useEffect(
+        () =>
+          go({
+            name: "public-profile",
+            userId: OTHER,
+            back: { name: "notifications", back: { name: "members", server } },
+          }),
+        [go],
+      );
+      return (
+        <>
+          <p>{route.name}</p>
+          <button
+            onClick={() =>
+              go("back" in route && route.back ? route.back : { name: "home" })
+            }
+          >
+            Atrás
+          </button>
+          <button onClick={() => go({ name: "members", server })}>
+            Destino antiguo
+          </button>
+        </>
+      );
+    }
+    renderApp({ name: "home" }, { userId: MEMBER, extra: <BackRoutes /> });
+    await screen.findByText("public-profile");
+    emit((listeners) =>
+      listeners.onRevoked?.({
+        serverId: server.id,
+        reason: "KICKED",
+        revokedAt: new Date().toISOString(),
+      }),
+    );
+    expect(alert).toHaveBeenCalledWith(
+      "Te expulsaron",
+      expect.stringContaining(server.name),
+    );
+    fireEvent.click(screen.getByText("Atrás"));
+    expect(screen.getByText("notifications")).toBeVisible();
+    fireEvent.click(screen.getByText("Atrás"));
+    expect(screen.getByText("home")).toBeVisible();
+    fireEvent.click(screen.getByText("Destino antiguo"));
+    expect(screen.getByText("home")).toBeVisible();
+    await act(async () =>
+      emit((listeners) =>
+        listeners.onMemberAdded?.({ serverId: server.id, userId: MEMBER }),
+      ),
+    );
+    fireEvent.click(screen.getByText("Destino antiguo"));
+    expect(screen.getByText("members")).toBeVisible();
+  });
+
+  it("revalidates membership after a missed background event and leaves server screens and voice", async () => {
+    const voiceValue = voice({
+      status: "connected",
+      activeChannel: { id: "voice", name: "General", serverId: server.id },
+    });
+    renderApp({ name: "members", server }, { userId: MEMBER, voiceValue });
+    await screen.findByRole("button", { name: "Acciones para Olga" });
+    await waitFor(() => expect(serversApi.list).toHaveBeenCalled());
+    vi.mocked(serversApi.list).mockResolvedValue([]);
+    await act(async () => {
+      setAppState("background");
+      setAppState("active");
+    });
+    expect(await screen.findByText("inicio")).toBeVisible();
+    expect(voiceValue.leave).toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(
+      "Acceso al servidor actualizado",
+      expect.stringContaining(server.name),
+    );
+  });
+
+  it("does not confuse an offline revalidation with a revocation", async () => {
+    renderApp({ name: "members", server }, { userId: MEMBER });
+    await screen.findByRole("button", { name: "Acciones para Olga" });
+    vi.mocked(serversApi.list).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      setAppState("background");
+      setAppState("active");
+    });
+    expect(
+      screen.getByRole("button", { name: "Acciones para Olga" }),
+    ).toBeVisible();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("does not let a list request started before Kick restore membership or old navigation", async () => {
+    renderApp({ name: "members", server }, { userId: MEMBER });
+    await screen.findByRole("button", { name: "Acciones para Olga" });
+    let resolve!: (list: ServerSummary[]) => void;
+    vi.mocked(serversApi.list).mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    act(() => {
+      setAppState("background");
+      setAppState("active");
+    });
+    emit((listeners) =>
+      listeners.onRevoked?.({
+        serverId: server.id,
+        reason: "KICKED",
+        revokedAt: new Date().toISOString(),
+      }),
+    );
+    await act(async () => resolve([server]));
+    expect(screen.getByText("inicio")).toBeVisible();
+  });
+
+  it("renders public Premium badges for the loaded members using one batch", async () => {
+    const badges = vi
+      .spyOn(billingApi, "getPublicBadges")
+      .mockImplementation(async (ids) =>
+        ids.map((userId) => ({ userId, premium: userId === OWNER })),
+      );
+    renderApp({ name: "members", server }, { userId: MEMBER });
+    const row = await screen.findByRole("button", {
+      name: "Acciones para Olga",
+    });
+    expect(
+      await within(row).findByRole("img", { name: "Discordia Premium" }),
+    ).toBeVisible();
+    expect(badges).toHaveBeenCalledOnce();
+    expect(badges.mock.calls[0][0]).toEqual(
+      expect.arrayContaining([OWNER, MEMBER]),
+    );
+  });
+
+  it("reports a suspended server rather than misclassifying its 403 as hierarchy", async () => {
+    vi.spyOn(serversApi, "kickMember").mockRejectedValue(
+      new ApiError("suspended", 403, { detail: "server is suspended" }),
+    );
+    renderApp({ name: "members", server });
+    fireEvent.click(
+      within(await openMemberActions("Mario")).getByRole("button", {
+        name: "Expulsar del servidor",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar expulsión" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("suspendido");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("jerarquía");
+  });
   it("Kick remoto fuerza la salida aun con un guard de borradores y corta acceso a canales", async () => {
     const blockedNavigation = vi.fn();
     function DraftGuard() {

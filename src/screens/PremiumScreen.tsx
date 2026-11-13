@@ -12,7 +12,11 @@ import {
 import { Crown } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNav } from "../navigation";
-import { hasOpenSubscription, usePremium } from "../premium/PremiumProvider";
+import {
+  canCancelRenewal,
+  hasOpenSubscription,
+  usePremium,
+} from "../premium/PremiumProvider";
 import { colors, radius, spacing } from "../theme";
 
 /** Hosted checkout only. Returning to the app never grants paid coverage. */
@@ -41,7 +45,7 @@ export function PremiumScreen() {
   if (!premium) return null;
   const { plans, subscription, benefits, status, busy, isPremium } = premium;
   const selected = plans.find((plan) => plan.id === selectedId) ?? plans[0];
-  const disabled = busy || status !== "ready";
+  const disabled = busy || premium.refreshing || status !== "ready";
   const cancellation = subscription?.cancellation;
   const cancelled =
     subscription?.renewalStatus === "CANCELED" ||
@@ -116,6 +120,17 @@ export function PremiumScreen() {
               )}
               {cancelled && (
                 <Text style={styles.muted}>Renovación cancelada.</Text>
+              )}
+              {subscription?.status === "FAILED" && (
+                <Text style={styles.error}>
+                  La contratación no se completó. Podés elegir un plan y volver
+                  a intentarlo.
+                </Text>
+              )}
+              {cancellation?.status === "FAILED" && (
+                <Text style={styles.error}>
+                  No se pudo cancelar la renovación. Podés volver a intentarlo.
+                </Text>
               )}
               {awaiting && (
                 <Text style={styles.muted}>
@@ -198,7 +213,7 @@ export function PremiumScreen() {
               <Text style={styles.text}>Continuar en Mercado Pago</Text>
             </Pressable>
           )}
-        {subscription && pending && !cancelled && !awaiting && (
+        {canCancelRenewal(subscription) && (
           <View style={styles.card}>
             <Text style={styles.heading}>Renovación de Premium</Text>
             <Text style={styles.muted}>
@@ -211,7 +226,11 @@ export function PremiumScreen() {
               style={styles.button}
             >
               <Text style={styles.error}>
-                {busy ? "Procesando..." : "Cancelar renovación"}
+                {busy
+                  ? "Procesando..."
+                  : cancellation?.status === "REVIEW_REQUIRED"
+                    ? "Reintentar cancelación"
+                    : "Cancelar renovación"}
               </Text>
             </Pressable>
           </View>

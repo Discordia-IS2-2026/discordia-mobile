@@ -21,6 +21,8 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 - **Cancelar renovación** requiere confirmación. Una respuesta pendiente de
   verificación no se presenta como éxito y puede consultarse nuevamente. Los
   períodos pagados mantienen su vigencia y la corona del perfil hasta vencer.
+  Los perfiles públicos y los miembros cargados muestran también la corona
+  consultando Billing por lotes, sin una petición por miembro.
 - Los clientes compartidos `billingApi` usan el Gateway autenticado e
   `Idempotency-Key`; no se guardan credenciales de Mercado Pago ni tarjetas.
   La única ventaja anunciada es la insignia, no adjuntos, emojis ni boosts.

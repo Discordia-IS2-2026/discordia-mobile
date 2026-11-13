@@ -17,7 +17,13 @@ const PERIODS: { value: ServerActivityPeriod; label: string }[] = [
   { value: '90d', label: '90 días' },
 ];
 
-export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId: string; serverName: string }) {
+export function ServerActivityMetricsPanel({
+  serverId,
+  serverName,
+}: {
+  serverId: string;
+  serverName: string;
+}) {
   const [period, setPeriod] = useState<ServerActivityPeriod>('7d');
   const [metrics, setMetrics] = useState<ServerActivityMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,7 +37,8 @@ export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId:
     setMetrics(null);
     setError(null);
     setExportError(null);
-    serversApi.getActivityMetrics(serverId, period, controller.signal)
+    serversApi
+      .getActivityMetrics(serverId, period, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setMetrics(result);
       })
@@ -49,14 +56,26 @@ export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId:
     setExporting(true);
     setExportError(null);
     try {
-      const [{ File, Paths }, Sharing] = await Promise.all([import('expo-file-system'), import('expo-sharing')]);
+      const [{ File, Paths }, Sharing] = await Promise.all([
+        import('expo-file-system'),
+        import('expo-sharing'),
+      ]);
       const result = await serversApi.getActivityMetrics(serverId, selectedPeriod);
       if (result.serverId !== serverId || result.period !== selectedPeriod)
         throw new Error('Las métricas recibidas no coinciden con el período seleccionado.');
+      let csv: string;
+      try {
+        csv = serverActivityCsv(result, serverName);
+      } catch {
+        setExportError(
+          'No está disponible el detalle diario completo, incluidos los miembros activos.',
+        );
+        return;
+      }
       if (!(await Sharing.isAvailableAsync()))
         throw new Error('Este dispositivo no permite compartir archivos.');
       const file = new File(Paths.cache, serverActivityCsvFilename(result, serverName));
-      await file.write(`\uFEFF${serverActivityCsv(result, serverName)}`);
+      await file.write(`\uFEFF${csv}`);
       await Sharing.shareAsync(file.uri, {
         dialogTitle: 'Guardar o compartir métricas',
         mimeType: 'text/csv',
@@ -101,13 +120,24 @@ export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId:
         accessibilityState={{ disabled: loading || !metrics || exporting }}
         disabled={loading || !metrics || exporting}
         onPress={confirmCsvExport}
-        style={[styles.exportButton, (loading || !metrics || exporting) && styles.exportButtonDisabled]}
+        style={[
+          styles.exportButton,
+          (loading || !metrics || exporting) && styles.exportButtonDisabled,
+        ]}
       >
         <Text style={styles.exportButtonText}>{exporting ? 'Generando CSV…' : 'Exportar CSV'}</Text>
       </Pressable>
-      {exportError && <Text accessibilityRole="alert" style={styles.error}>{exportError}</Text>}
+      {exportError && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {exportError}
+        </Text>
+      )}
       {loading && <Text style={styles.hint}>Cargando métricas...</Text>}
-      {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      {error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
       {metrics && !loading && !metrics.hasActivity && (
         <Text style={styles.hint}>No hubo actividad en este período.</Text>
       )}
@@ -119,12 +149,32 @@ export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId:
         </View>
       )}
       <ServerMemberGrowthChart serverId={serverId} period={period} />
-      {metrics && !loading && (metrics.daily ? <>
-        <DailyMetricsChart key={`messages-${serverId}-${period}`} title="Mensajes por día" unit="Mensajes"
-          points={metrics.daily.map(({ date, messagesSent }) => ({ date, members: messagesSent }))} />
-        <DailyMetricsChart key={`joins-${serverId}-${period}`} title="Nuevos miembros por día" unit="Nuevos miembros"
-          points={metrics.daily.map(({ date, newMembers }) => ({ date, members: newMembers }))} />
-      </> : <Text style={styles.hint}>El desglose diario no está disponible.</Text>)}
+      {metrics &&
+        !loading &&
+        (metrics.daily ? (
+          <>
+            <DailyMetricsChart
+              key={`messages-${serverId}-${period}`}
+              title="Mensajes por día"
+              unit="Mensajes"
+              points={metrics.daily.map(({ date, messagesSent }) => ({
+                date,
+                members: messagesSent,
+              }))}
+            />
+            <DailyMetricsChart
+              key={`joins-${serverId}-${period}`}
+              title="Nuevos miembros por día"
+              unit="Nuevos miembros"
+              points={metrics.daily.map(({ date, newMembers }) => ({
+                date,
+                members: newMembers,
+              }))}
+            />
+          </>
+        ) : (
+          <Text style={styles.hint}>El desglose diario no está disponible.</Text>
+        ))}
     </View>
   );
 }
@@ -132,7 +182,12 @@ export function ServerActivityMetricsPanel({ serverId, serverName }: { serverId:
 const styles = StyleSheet.create({
   panel: { marginTop: spacing.lg },
   title: { color: colors.text, fontSize: 18, fontWeight: '700' },
-  periods: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.md },
+  periods: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginVertical: spacing.md,
+  },
   periodButton: {
     borderColor: colors.borderStrong,
     borderRadius: radius.md,

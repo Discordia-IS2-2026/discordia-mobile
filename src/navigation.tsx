@@ -83,12 +83,35 @@ export function routeServerId(route: Route): string | undefined {
   }
 }
 
+/** Includes nested return destinations, not just the currently visible screen. */
+export function routeServerIds(route: Route): string[] {
+  const id = routeServerId(route);
+  return [
+    ...(id ? [id] : []),
+    ...("back" in route && route.back ? routeServerIds(route.back) : []),
+  ];
+}
+
+export function sanitizeRevokedRoute(
+  route: Route,
+  revoked: ReadonlySet<string>,
+): Route {
+  const id = routeServerId(route);
+  if (id && revoked.has(id)) return { name: "home" };
+  if ("back" in route && route.back) {
+    const back = sanitizeRevokedRoute(route.back, revoked);
+    if (back !== route.back) return { ...route, back };
+  }
+  return route;
+}
+
 interface NavigationValue {
   route: Route;
   go: (route: Route) => void;
   registerGuard: (guard: NavigationGuard) => () => void;
   /** Security revocation invalidates server drafts; never keep a revoked route open. */
-  exitRevokedServer: () => void;
+  exitRevokedServer: (serverId?: string) => void;
+  restoreServerAccess: (serverId: string) => void;
 }
 
 const NavigationContext = createContext<NavigationValue | null>(null);
@@ -104,6 +127,9 @@ export function useNav(): NavigationValue {
 export function NavigationProvider({ children }: PropsWithChildren) {
   const [route, setRoute] = useState<Route>({ name: "login" });
   const guard = useRef<NavigationGuard | null>(null);
+  const revoked = useRef(new Set<string>());
+  const routeRef = useRef(route);
+  routeRef.current = route;
 
   const registerGuard = useCallback((nextGuard: NavigationGuard) => {
     guard.current = nextGuard;
@@ -113,18 +139,35 @@ export function NavigationProvider({ children }: PropsWithChildren) {
   }, []);
 
   const go = useCallback((next: Route) => {
-    if (guard.current) guard.current(next, () => setRoute(next));
-    else setRoute(next);
+    const proceed = () => setRoute(sanitizeRevokedRoute(next, revoked.current));
+    if (guard.current)
+      guard.current(sanitizeRevokedRoute(next, revoked.current), proceed);
+    else proceed();
   }, []);
 
-  const exitRevokedServer = useCallback(() => {
-    guard.current = null;
-    setRoute({ name: "home" });
+  const exitRevokedServer = useCallback((serverId?: string) => {
+    if (!serverId) {
+      guard.current = null;
+      setRoute({ name: "home" });
+      return;
+    }
+    revoked.current.add(serverId);
+    if (routeServerId(routeRef.current) === serverId) guard.current = null;
+    setRoute((current) => sanitizeRevokedRoute(current, revoked.current));
+  }, []);
+  const restoreServerAccess = useCallback((serverId: string) => {
+    revoked.current.delete(serverId);
   }, []);
 
   const value = useMemo(
-    () => ({ route, go, registerGuard, exitRevokedServer }),
-    [route, go, registerGuard, exitRevokedServer],
+    () => ({
+      route,
+      go,
+      registerGuard,
+      exitRevokedServer,
+      restoreServerAccess,
+    }),
+    [route, go, registerGuard, exitRevokedServer, restoreServerAccess],
   );
 
   return (
