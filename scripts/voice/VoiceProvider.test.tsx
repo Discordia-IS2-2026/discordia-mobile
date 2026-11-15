@@ -20,6 +20,8 @@ const lk = vi.hoisted(() => {
     cameraFails: null as unknown,
     connectGate: null as Promise<void> | null,
     micGate: null as Promise<void> | null,
+    /** Lo que trae el token al conectar (false = aislado temporalmente). */
+    canPublish: true,
   };
   const videoTrack = (id: string) => ({ id });
   type FakeVideoTrack = ReturnType<typeof videoTrack>;
@@ -71,6 +73,8 @@ const lk = vi.hoisted(() => {
       identity: 'me',
       name: 'Yo',
       metadata: undefined as string | undefined,
+      // Permisos del token (o los que voice cambie en vivo con updateParticipant).
+      permissions: { canPublish: behavior.canPublish } as { canPublish?: boolean } | undefined,
       get isMicrophoneEnabled() {
         return fake.micEnabled;
       },
@@ -133,6 +137,7 @@ vi.mock('livekit-client', () => ({
     ParticipantConnected: 'participantConnected',
     ParticipantDisconnected: 'participantDisconnected',
     Disconnected: 'disconnected',
+    ParticipantPermissionsChanged: 'participantPermissionsChanged',
   },
   DisconnectReason: { CLIENT_INITIATED: 1, PARTICIPANT_REMOVED: 4 },
 }));
@@ -266,6 +271,7 @@ beforeEach(() => {
   lk.behavior.cameraFails = null;
   lk.behavior.connectGate = null;
   lk.behavior.micGate = null;
+  lk.behavior.canPublish = true;
   native.platform.OS = 'android';
   native.request.mockImplementation(async (permission: string) => {
     const granted =
@@ -1284,5 +1290,90 @@ describe('VoiceProvider mobile — silenciar a otro participante localmente', ()
     lk.instances[0].remoteParticipants.set('beto', beto);
     act(() => result.current.toggleLocalMute('beto'));
     expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+  });
+});
+
+describe('VoiceProvider mobile — aislamiento temporal', () => {
+  const UNTIL = '2026-11-14T12:10:00.000Z';
+  /** Voice cambia mis permisos en vivo y LiveKit avisa con ParticipantPermissionsChanged. */
+  const setPublish = (canPublish: boolean) => {
+    const room = lk.instances[0];
+    const previous = room.localParticipant.permissions;
+    room.localParticipant.permissions = { canPublish };
+    act(() => room.emit('participantPermissionsChanged', previous, room.localParticipant));
+  };
+
+  it('si join trae timedOutUntil entra como oyente: no pide el permiso ni prende el micrófono', async () => {
+    voiceApi.join.mockImplementation(async (id: string) => ({ ...access(id), timedOutUntil: UNTIL }));
+    lk.behavior.canPublish = false;
+    const { result } = setup();
+    await act(() => result.current.join(A));
+
+    const local = lk.instances[0].localParticipant;
+    expect(result.current.status).toBe('connected');
+    expect(result.current.canPublish).toBe(false);
+    expect(result.current.isMuted).toBe(true);
+    expect(result.current.micError).toBeNull();
+    expect(native.request).not.toHaveBeenCalled();
+    expect(local.setMicrophoneEnabled).not.toHaveBeenCalled();
+    // La sesión de audio se abre igual: tiene que escuchar.
+    expect(native.audioSession.startAudioSession).toHaveBeenCalled();
+
+    await act(() => result.current.toggleMute());
+    await act(() => result.current.toggleCamera());
+    await act(() => result.current.toggleScreenShare());
+    expect(local.setMicrophoneEnabled).not.toHaveBeenCalled();
+    expect(local.setCameraEnabled).not.toHaveBeenCalled();
+    expect(local.setScreenShareEnabled).not.toHaveBeenCalled();
+  });
+
+  it('CA1 en vivo: al revocarle canPublish queda silenciado y sin cámara ni pantalla', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    await act(() => result.current.toggleCamera());
+    await act(() => result.current.toggleScreenShare());
+    expect(result.current.isMuted).toBe(false);
+    expect(result.current.isCameraOn).toBe(true);
+    expect(result.current.isSharingScreen).toBe(true);
+
+    // LiveKit ya despublicó (y detuvo) las pistas al revocar el permiso.
+    lk.instances[0].micEnabled = false;
+    lk.instances[0].camera = null;
+    lk.instances[0].screen = null;
+    setPublish(false);
+    expect(result.current.canPublish).toBe(false);
+    expect(result.current.isMuted).toBe(true);
+    expect(result.current.liveMuted.me).toBe(true);
+    expect(result.current.isCameraOn).toBe(false);
+    expect(result.current.isSharingScreen).toBe(false);
+    expect(result.current.status).toBe('connected');
+  });
+
+  it('CA2/CA3 en vivo: al devolverle canPublish se rehabilita SIN prender el micrófono solo', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const local = lk.instances[0].localParticipant;
+    lk.instances[0].micEnabled = false;
+    setPublish(false);
+    const calls = local.setMicrophoneEnabled.mock.calls.length;
+
+    setPublish(true);
+    expect(result.current.canPublish).toBe(true);
+    expect(result.current.isMuted).toBe(true);
+    expect(local.setMicrophoneEnabled.mock.calls.length).toBe(calls);
+
+    await act(() => result.current.toggleMute());
+    expect(local.setMicrophoneEnabled).toHaveBeenLastCalledWith(true);
+    expect(result.current.isMuted).toBe(false);
+  });
+
+  it('los cambios de permisos de otro participante no me afectan; al salir se resetea', async () => {
+    lk.behavior.canPublish = false;
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    act(() => lk.instances[0].emit('participantPermissionsChanged', undefined, lk.remote('beto')));
+    expect(result.current.canPublish).toBe(false);
+    await act(() => result.current.leave());
+    expect(result.current.canPublish).toBe(true);
   });
 });

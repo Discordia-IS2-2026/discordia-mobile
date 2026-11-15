@@ -125,6 +125,8 @@ export default {
       "scripts/notifications.test.tsx",
       "scripts/avatarUpload.test.ts",
       "scripts/bans.test.tsx",
+      "scripts/memberTimeout.test.tsx",
+      "scripts/memberTimeoutChannel.test.tsx",
       "scripts/reports.test.tsx",
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
