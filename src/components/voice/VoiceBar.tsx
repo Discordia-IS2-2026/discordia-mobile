@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { memberTimeoutLabel, myTimeoutNotice, useMyMemberTimeout } from '@discordia/core';
+
 import {
   MicIcon,
   MicOffIcon,
@@ -32,6 +34,7 @@ export function VoiceBar() {
     isMuted,
     error,
     micError,
+    canPublish,
     isCameraOn,
     cameraError,
     canShareScreen,
@@ -51,6 +54,21 @@ export function VoiceBar() {
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const connected = status === 'connected';
+  // Aislamiento temporal: el "hasta" sale de servers (el evento de LiveKit no lo trae).
+  const timeout = useMyMemberTimeout(
+    activeChannel && !activeCall ? (activeChannel.serverId ?? undefined) : undefined,
+  );
+  const publishBlocked = connected && !canPublish;
+  const blockedHint = publishBlocked
+    ? timeout.timedOutUntil
+      ? memberTimeoutLabel(timeout.timedOutUntil)
+      : 'Aislado temporalmente'
+    : undefined;
+  const blockedNotice = publishBlocked
+    ? timeout.timedOutUntil
+      ? myTimeoutNotice(timeout.timedOutUntil)
+      : 'Estás aislado temporalmente. No podés hablar por voz.'
+    : null;
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
@@ -119,7 +137,8 @@ export function VoiceBar() {
               <ControlButton
                 active={false}
                 danger={isMuted}
-                disabled={!connected}
+                disabled={!connected || publishBlocked}
+                hint={blockedHint}
                 icon={isMuted ? <MicOffIcon color={colors.textStrong} /> : <MicIcon />}
                 label={isMuted ? 'Activar micrófono' : 'Silenciar micrófono'}
                 onPress={() => void toggleMute()}
@@ -128,7 +147,8 @@ export function VoiceBar() {
               <ControlButton
                 active={isCameraOn}
                 danger={false}
-                disabled={!connected}
+                disabled={!connected || publishBlocked}
+                hint={blockedHint}
                 icon={isCameraOn ? <VideoIcon color={colors.green} /> : <VideoOffIcon />}
                 label={isCameraOn ? 'Apagar cámara' : 'Encender cámara'}
                 onPress={() => void toggleCamera()}
@@ -138,7 +158,8 @@ export function VoiceBar() {
                 <ControlButton
                   active={isSharingScreen}
                   danger={false}
-                  disabled={!connected}
+                  disabled={!connected || publishBlocked}
+                  hint={blockedHint}
                   icon={isSharingScreen ? <MonitorOffIcon color={colors.green} /> : <MonitorUpIcon />}
                   label={isSharingScreen ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
                   onPress={() => void toggleScreenShare()}
@@ -169,6 +190,11 @@ export function VoiceBar() {
             </View>
           </View>
 
+          {blockedNotice && (
+            <Text accessibilityRole="alert" style={styles.warning} testID="voice-timeout-notice">
+              {blockedNotice}
+            </Text>
+          )}
           {micError && (
             <Text accessibilityRole="alert" style={styles.warning}>
               {micError}
@@ -200,11 +226,14 @@ interface ControlButtonProps {
   /** Algo cortado o de salida (microfono silenciado, salir): fondo rojo. */
   danger: boolean;
   selected: boolean;
+  /** Por qué está deshabilitado (p. ej. "Aislado hasta las 18:30"). */
+  hint?: string;
 }
 
-function ControlButton({ icon, label, onPress, disabled, active, danger, selected }: ControlButtonProps) {
+function ControlButton({ icon, label, onPress, disabled, active, danger, selected, hint }: ControlButtonProps) {
   return (
     <Pressable
+      accessibilityHint={hint}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ selected, disabled }}

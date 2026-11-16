@@ -3,6 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { VoiceContextValue } from '../../src/voice/VoiceContext';
+import { configureDiscordia, createMemoryStorage } from '@discordia/core';
+
+// VoiceBar consulta el aislamiento propio (useMyMemberTimeout), que lee la sesión
+// guardada: en la app core siempre está configurado al arrancar.
+configureDiscordia({
+  apiUrl: 'https://example.invalid',
+  messagingUrl: 'https://example.invalid',
+  storage: createMemoryStorage(),
+});
 
 const vibration = vi.hoisted(() => ({ vibrate: vi.fn(), cancel: vi.fn() }));
 vi.mock('react-native', async () => ({
@@ -39,6 +48,7 @@ const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   speaking: {},
   error: null,
   micError: null,
+  canPublish: true,
   canShareScreen: true,
   isSharingScreen: false,
   screenShares: [],

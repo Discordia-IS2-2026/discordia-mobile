@@ -24,13 +24,17 @@ import {
   filterRoleCandidates,
   getUserErrorMessage,
   isEveryoneMentionQuery,
+  memberTimedOutMessage,
   mentionLabel,
   mentionsUser,
+  myTimeoutNotice,
+  reportMemberTimedOut,
   roleMentionLabel,
   splitMessageContent,
   useAuth,
   useChannelRealtime,
   useMentionNotifications,
+  useMyMemberTimeout,
   useServerMembers,
   useServerPermissions,
   useServerRoles,
@@ -119,6 +123,7 @@ function MessageRow({
   canRetry,
   focused,
   onLayout,
+  reactionsLocked = null,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -137,6 +142,8 @@ function MessageRow({
   canRetry: boolean;
   focused?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
+  /** Aislado temporalmente: el cartel; no puede sumar reacciones (sí quitar las suyas). */
+  reactionsLocked?: string | null;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -295,10 +302,14 @@ function MessageRow({
               const mine = Boolean(
                 currentUserId && users.includes(currentUserId),
               );
+              const locked = Boolean(reactionsLocked) && !mine;
               return (
                 <Pressable
+                  accessibilityHint={locked ? (reactionsLocked ?? undefined) : undefined}
                   accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${emoji}, ${users.length}`}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: locked }}
+                  disabled={locked}
                   key={emoji}
                   onPress={() => {
                     if (messageId) void onToggleReaction(messageId, emoji);
@@ -307,6 +318,7 @@ function MessageRow({
                     styles.reactionChip,
                     mine && styles.reactionChipMine,
                     pressed && styles.reactionChipPressed,
+                    locked && styles.reactionChipLocked,
                   ]}
                 >
                   <Text style={styles.reactionEmoji}>{emoji}</Text>
@@ -321,7 +333,7 @@ function MessageRow({
                 </Pressable>
               );
             })}
-            {canReact && (
+            {canReact && !reactionsLocked && (
               <Pressable
                 accessibilityLabel="Agregar reacción"
                 accessibilityRole="button"
@@ -456,8 +468,16 @@ function AuthorizedChannelScreen({
   const hasSendPermission =
     channel.type !== 'TEXT' ||
     channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
+  // Aislamiento temporal propio: lo decide servers; se recarga solo al vencer, con el
+  // evento del socket y con el 403 member_timed_out de messaging.
+  const myTimeout = useMyMemberTimeout(server.id);
+  const timeoutNotice =
+    channel.type === 'TEXT' && myTimeout.isTimedOut && myTimeout.timedOutUntil
+      ? myTimeoutNotice(myTimeout.timedOutUntil)
+      : null;
   const sendingAllowed =
     hasSendPermission &&
+    timeoutNotice === null &&
     !sendDenied &&
     !readDenied &&
     !access.refreshing &&
@@ -484,6 +504,7 @@ function AuthorizedChannelScreen({
     initialMessageId,
     canSend: sendingAllowed,
     permissionsRevision: access.revision,
+    onMemberTimedOut: (until) => reportMemberTimedOut(server.id, until),
     onReadForbidden: () => {
       setReadDenied(true);
       void access.refresh(true);
@@ -575,7 +596,8 @@ function AuthorizedChannelScreen({
     } catch (caught) {
       Alert.alert(
         'No se pudo reaccionar',
-        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+        memberTimedOutMessage(caught) ??
+          getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
       );
       return false;
     }
@@ -945,6 +967,7 @@ function AuthorizedChannelScreen({
                   void retry(pendingItem.clientMsgId);
               }}
               onToggleReaction={handleToggleReaction}
+              reactionsLocked={timeoutNotice}
               reactionDetail={
                 'messageId' in resolved
                   ? reactionDetails[resolved.messageId]
@@ -1015,38 +1038,44 @@ function AuthorizedChannelScreen({
               { paddingBottom: insets.bottom + spacing.lg },
             ]}
           >
-            <Text style={styles.sheetTitle}>Reaccionar</Text>
+            <Text style={styles.sheetTitle}>{timeoutNotice ? 'Mensaje' : 'Reaccionar'}</Text>
             <Text numberOfLines={1} style={styles.sheetSubtitle}>
               a {reactionTarget?.authorName ?? 'este mensaje'}
             </Text>
 
-            <View style={styles.quickReactions}>
-              {quickSuggestions(recentReactions).map((emoji) => (
+            {timeoutNotice ? (
+              <Text style={styles.sheetTimeoutNotice}>{timeoutNotice}</Text>
+            ) : (
+              <>
+                <View style={styles.quickReactions}>
+                  {quickSuggestions(recentReactions).map((emoji) => (
+                    <Pressable
+                      accessibilityLabel={`Reaccionar con ${emoji}`}
+                      accessibilityRole="button"
+                      key={emoji}
+                      onPress={() => void selectReaction(emoji)}
+                      style={({ pressed }) => [
+                        styles.quickReactionButton,
+                        pressed && styles.quickReactionButtonPressed,
+                      ]}
+                    >
+                      <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
                 <Pressable
-                  accessibilityLabel={`Reaccionar con ${emoji}`}
                   accessibilityRole="button"
-                  key={emoji}
-                  onPress={() => void selectReaction(emoji)}
+                  onPress={() => setIsReactionPickerOpen(true)}
                   style={({ pressed }) => [
-                    styles.quickReactionButton,
+                    styles.moreReactionsButton,
                     pressed && styles.quickReactionButtonPressed,
                   ]}
                 >
-                  <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                  <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
                 </Pressable>
-              ))}
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setIsReactionPickerOpen(true)}
-              style={({ pressed }) => [
-                styles.moreReactionsButton,
-                pressed && styles.quickReactionButtonPressed,
-              ]}
-            >
-              <Text style={styles.moreReactionsText}>＋ Más emojis</Text>
-            </Pressable>
+              </>
+            )}
 
             {canReportTarget && (
               <Pressable
@@ -1093,6 +1122,11 @@ function AuthorizedChannelScreen({
       />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+        {timeoutNotice && (
+          <Text accessibilityRole="alert" style={styles.timeoutNotice} testID="timeout-notice">
+            {timeoutNotice}
+          </Text>
+        )}
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityLabel="Adjuntar"
@@ -1101,7 +1135,7 @@ function AuthorizedChannelScreen({
           >
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
-          {channel.type === 'TEXT' && (!hasSendPermission || sendDenied) && (
+          {channel.type === 'TEXT' && !timeoutNotice && (!hasSendPermission || sendDenied) && (
             <Text
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
@@ -1113,7 +1147,9 @@ function AuthorizedChannelScreen({
           <TextInput
             accessibilityLabel={`Mensaje para #${channel.name}`}
             accessibilityHint={
-              !sendingAllowed
+              timeoutNotice
+                ? timeoutNotice
+                : !sendingAllowed
                 ? !hasSendPermission || sendDenied
                   ? 'No tenés permiso para enviar mensajes en este canal'
                   : 'Envío bloqueado hasta comprobar los permisos'
@@ -1126,7 +1162,9 @@ function AuthorizedChannelScreen({
             onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
             onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
             placeholder={
-              channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
+              timeoutNotice
+                ? 'Estás aislado temporalmente'
+                : channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                 ? `No podés enviar mensajes en #${channel.name}`
                 : !sendingAllowed
                   ? 'Comprobando permisos…'
@@ -1618,6 +1656,21 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   banIcon: { color: colors.textMuted, fontSize: 22, paddingLeft: spacing.sm },
+  timeoutNotice: {
+    color: '#f5c46b',
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  sheetTimeoutNotice: {
+    color: '#f5c46b',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginVertical: spacing.md,
+  },
+  reactionChipLocked: { opacity: 0.5 },
   input: {
     flex: 1,
     maxHeight: 120,

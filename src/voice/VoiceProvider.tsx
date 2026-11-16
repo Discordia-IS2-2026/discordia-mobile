@@ -98,6 +98,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const [speaking, setSpeaking] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
+  const [canPublish, setCanPublish] = useState(true);
   const [isSharingScreen, setIsSharingScreen] = useState(false);
   const [screenShares, setScreenShares] = useState<ScreenShare[]>([]);
   const [liveStreaming, setLiveStreaming] = useState<Record<string, boolean>>({});
@@ -242,6 +243,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     setSpeaking({});
     setIsMuted(false);
     setMicError(null);
+    setCanPublish(true);
     // Al desconectar, LiveKit despublica mi pantalla y los demas dejan de verla (CA2).
     setIsSharingScreen(false);
     setScreenShares([]);
@@ -302,6 +304,23 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         setSpeaking(next);
       });
 
+      // Aislamiento temporal: voice cambia en vivo mis permisos de publicar. Con canPublish
+      // false LiveKit ya despublico microfono, camara y pantalla, y al despublicar detiene
+      // la captura (stopLocalTrackOnUnpublish): Android deja de mostrar el microfono en uso
+      // y se cierra el servicio de MediaProjection. La UI queda silenciada. Con true solo
+      // se rehabilitan los botones; el microfono NO se prende solo.
+      room.on(RoomEvent.ParticipantPermissionsChanged, (_previous?: unknown, participant?: unknown) => {
+        if (roomRef.current !== room || participant !== room.localParticipant) return;
+        const allowed = room.localParticipant.permissions?.canPublish !== false;
+        setCanPublish(allowed);
+        if (!allowed) {
+          setIsMuted(true);
+          setIsSharingScreen(false);
+          setIsCameraOn(false);
+        }
+        refresh();
+      });
+
       // Desconexion NO iniciada por mi: otro dispositivo me movio de canal (CA3), me
       // banearon/expulsaron, se borro el canal o se cayo la red.
       room.on(RoomEvent.Disconnected, (reason?: unknown) => {
@@ -325,7 +344,12 @@ export function VoiceProvider({ children }: PropsWithChildren) {
    * Si el usuario niega el microfono igual entra como OYENTE (silenciado).
    */
   const connectAudio = useCallback(
-    async (url: string, token: string, isCurrent: () => boolean = () => true) => {
+    async (
+      url: string,
+      token: string,
+      isCurrent: () => boolean = () => true,
+      { listenOnly = false }: { listenOnly?: boolean } = {},
+    ) => {
       const check = () => {
         if (!isCurrent()) throw new Error('voice-join-cancelled');
       };
@@ -340,6 +364,16 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       wireRoom(room, lk);
       await room.connect(url, token);
       check();
+      // Aislado temporalmente (join con timedOutUntil o token sin canPublish): oyente, sin
+      // pedir el permiso ni prender el microfono (LiveKit lo rechazaria).
+      if (listenOnly || room.localParticipant.permissions?.canPublish === false) {
+        setCanPublish(false);
+        setIsMuted(true);
+        syncMuted(room);
+        syncCameras(room);
+        return;
+      }
+      setCanPublish(true);
       try {
         if (!(await ensureMicPermission())) throw new Error('mic-denied');
         check();
@@ -393,7 +427,9 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         step = 'sfu'; // desde aca el fallo es de la conexion WebRTC con LiveKit
 
         // 2) Sesion de audio del sistema + conexion WebRTC al SFU con ese token + 3) microfono.
-        await connectAudio(access.url, access.token, isCurrent);
+        await connectAudio(access.url, access.token, isCurrent, {
+          listenOnly: Boolean(access.timedOutUntil),
+        });
         if (!isCurrent()) return;
 
         setStatus('connected');
@@ -452,7 +488,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
 
   const toggleMute = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
+    if (!room || room.localParticipant.permissions?.canPublish === false) return;
     const enable = !room.localParticipant.isMicrophoneEnabled; // si esta mudo, lo activo
     try {
       // Si estaba entrando como oyente porque negó el permiso, al activar se vuelve a pedir.
@@ -469,7 +505,13 @@ export function VoiceProvider({ children }: PropsWithChildren) {
 
   const toggleScreenShare = useCallback(async () => {
     const room = roomRef.current;
-    if (!room || !canShareScreen || sharingRef.current) return;
+    if (
+      !room ||
+      !canShareScreen ||
+      sharingRef.current ||
+      room.localParticipant.permissions?.canPublish === false
+    )
+      return;
     sharingRef.current = true;
     const enable = !room.localParticipant.isScreenShareEnabled;
     try {
@@ -491,7 +533,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
 
   const toggleCamera = useCallback(async () => {
     const room = roomRef.current;
-    if (!room || cameraRef.current) return;
+    if (!room || cameraRef.current || room.localParticipant.permissions?.canPublish === false)
+      return;
     cameraRef.current = true;
     const enable = !room.localParticipant.isCameraEnabled;
     try {
@@ -750,6 +793,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       speaking,
       error,
       micError,
+      canPublish,
       canShareScreen,
       isSharingScreen,
       screenShares,
@@ -787,6 +831,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       speaking,
       error,
       micError,
+      canPublish,
       canShareScreen,
       isSharingScreen,
       screenShares,
