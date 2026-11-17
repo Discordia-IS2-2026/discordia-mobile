@@ -870,6 +870,8 @@ describe("Mobile direct messages", () => {
         "Mandar MD",
         "Transferir propiedad",
         "Reportar",
+        // El owner modera: también puede aislar temporalmente (antes de expulsar y vetar).
+        "Aislar temporalmente",
         "Expulsar del servidor",
         "Vetar",
         "Bloquear usuario",

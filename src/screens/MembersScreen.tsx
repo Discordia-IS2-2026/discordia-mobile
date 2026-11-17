@@ -13,6 +13,9 @@ import {
 import {
   formatCustomStatus,
   getUserErrorMessage,
+  memberTimeoutActions,
+  memberTimeoutLabel,
+  timeoutUntilPhrase,
   ownershipTransfersApi,
   refreshServerPermissions,
   serversApi,
@@ -29,12 +32,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "../components/Avatar";
 import { toAvatarStatus } from "../presence/avatarStatus";
 import { ServerRail } from "../components/ServerRail";
-import { ChevronDownIcon } from "../components/icons";
+import { ChevronDownIcon, MicOffIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { KickMemberSheet } from "../components/KickMemberSheet";
+import {
+  LiftMemberTimeoutSheet,
+  TimeoutMemberSheet,
+} from "../components/TimeoutMemberSheet";
 import { PremiumBadge } from "../premium/PremiumBadge";
 import { usePublicPremiumBadges } from "../premium/usePublicPremiumBadges";
 import { ReportSheet } from "../components/ReportSheet";
@@ -86,6 +93,10 @@ export function MembersScreen({ server }: MembersScreenProps) {
   } | null>(null);
   const [banning, setBanning] = useState<ServerMember | null>(null);
   const [kicking, setKicking] = useState<ServerMember | null>(null);
+  const [timingOut, setTimingOut] = useState<ServerMember | null>(null);
+  const [liftingTimeout, setLiftingTimeout] = useState<ServerMember | null>(
+    null,
+  );
   const [reporting, setReporting] = useState<ServerMember | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -140,6 +151,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
     setSelection(null);
     setBanning(null);
     setKicking(null);
+    setTimingOut(null);
+    setLiftingTimeout(null);
     void load();
     return () => controllerRef.current?.abort();
   }, [load, reloadKey]);
@@ -261,6 +274,12 @@ export function MembersScreen({ server }: MembersScreenProps) {
       if (event.serverId !== server.id) return;
       if (event.userId.toLowerCase() === user?.id.toLowerCase()) return;
       void load();
+    },
+    // Aislaron, levantaron o venció el aislamiento de alguien: la marca sale de
+    // GET /members (el evento es solo un aviso). El estado propio y los permisos de
+    // canales ya los recarga UnreadProvider.
+    onMemberTimeoutChanged: (event) => {
+      if (event.serverId === server.id) void load();
     },
   });
 
@@ -385,6 +404,25 @@ export function MembersScreen({ server }: MembersScreenProps) {
   const selectedName = selected
     ? (profiles[selected.userId]?.name ?? selected.userId.slice(0, 8))
     : "";
+  // Rol más alto de cada uno (el de la sección): mismas reglas de aislamiento que web.
+  const topRoleOf = (member: ServerMember | undefined) => {
+    const roleId = member ? roleMap?.[member.membershipId] : undefined;
+    return roleId ? (roles.find((role) => role.id === roleId) ?? null) : null;
+  };
+  const actorMember = members.find(
+    (member) => member.userId.toLowerCase() === user?.id.toLowerCase(),
+  );
+  const timeoutActionsFor = (member: ServerMember) =>
+    memberTimeoutActions({
+      actorId: user?.id,
+      targetUserId: member.userId,
+      ownerId: server.ownerId,
+      canModerate,
+      actorRole: topRoleOf(actorMember),
+      targetRole: topRoleOf(member),
+      timedOutUntil: member.timedOutUntil,
+    });
+  const selectedTimeout = selected ? timeoutActionsFor(selected) : null;
 
   return (
     <View style={styles.shell}>
@@ -505,6 +543,10 @@ export function MembersScreen({ server }: MembersScreenProps) {
               ? "Vos"
               : (profile?.name ?? member.userId.slice(0, 8));
             const customStatus = formatCustomStatus(profile);
+            const timeoutLabel =
+              member.timedOutUntil && timeoutActionsFor(member).isTimedOut
+                ? memberTimeoutLabel(member.timedOutUntil)
+                : null;
 
             return (
               <Pressable
@@ -553,8 +595,20 @@ export function MembersScreen({ server }: MembersScreenProps) {
                     {memberIsOwner ? (
                       <Text style={styles.ownerBadge}>Propietario</Text>
                     ) : null}
+                    {timeoutLabel ? (
+                      <View
+                        accessibilityLabel={timeoutLabel}
+                        testID="member-timeout-badge"
+                      >
+                        <MicOffIcon color="#f5c46b" size={14} />
+                      </View>
+                    ) : null}
                   </View>
-                  {customStatus ? (
+                  {timeoutLabel ? (
+                    <Text numberOfLines={1} style={styles.memberTimeout}>
+                      {timeoutLabel}
+                    </Text>
+                  ) : customStatus ? (
                     <Text numberOfLines={1} style={styles.memberStatus}>
                       {customStatus}
                     </Text>
@@ -626,6 +680,32 @@ export function MembersScreen({ server }: MembersScreenProps) {
                   <Text style={styles.menuText}>Reportar</Text>
                 </Pressable>
                 {/* Estas acciones nunca son sobre uno mismo; al owner no lo veta nadie. */}
+                {selectedTimeout?.canTimeout && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={[styles.menuAction, styles.menuActionDanger]}
+                    onPress={() => {
+                      setSelection(null);
+                      setTimingOut(selected);
+                    }}
+                  >
+                    <Text style={[styles.menuText, styles.menuTextDanger]}>
+                      {selectedTimeout.menuLabel}
+                    </Text>
+                  </Pressable>
+                )}
+                {selectedTimeout?.canLiftTimeout && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.menuAction}
+                    onPress={() => {
+                      setSelection(null);
+                      setLiftingTimeout(selected);
+                    }}
+                  >
+                    <Text style={styles.menuText}>Quitar aislamiento</Text>
+                  </Pressable>
+                )}
                 {canModerate &&
                   selected.userId.toLowerCase() !==
                     server.ownerId.toLowerCase() && (
@@ -705,6 +785,51 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 current.filter(
                   (member) => member.membershipId !== kicking.membershipId,
                 ),
+              );
+              void load();
+            }}
+          />
+        )}
+        {timingOut && canModerate && user && (
+          <TimeoutMemberSheet
+            key={`${server.id}:${user.id}:${timingOut.membershipId}`}
+            member={timingOut}
+            memberName={
+              profiles[timingOut.userId]?.name ?? timingOut.userId.slice(0, 8)
+            }
+            server={server}
+            onClose={() => setTimingOut(null)}
+            onTimedOut={(result) => {
+              const name =
+                profiles[timingOut.userId]?.name ??
+                timingOut.userId.slice(0, 8);
+              setTimingOut(null);
+              Alert.alert(
+                "Miembro aislado",
+                `${name} quedó aislado ${timeoutUntilPhrase(result.until)}.`,
+              );
+              void load();
+            }}
+          />
+        )}
+        {liftingTimeout && canModerate && user && (
+          <LiftMemberTimeoutSheet
+            key={`${server.id}:${user.id}:${liftingTimeout.membershipId}`}
+            member={liftingTimeout}
+            memberName={
+              profiles[liftingTimeout.userId]?.name ??
+              liftingTimeout.userId.slice(0, 8)
+            }
+            server={server}
+            onClose={() => setLiftingTimeout(null)}
+            onLifted={() => {
+              const name =
+                profiles[liftingTimeout.userId]?.name ??
+                liftingTimeout.userId.slice(0, 8);
+              setLiftingTimeout(null);
+              Alert.alert(
+                "Aislamiento quitado",
+                `${name} ya puede volver a escribir y hablar.`,
               );
               void load();
             }}
@@ -857,6 +982,12 @@ const styles = StyleSheet.create({
   },
   memberMeta: {
     color: colors.textTertiary,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+  },
+  memberTimeout: {
+    color: "#f5c46b",
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "500",
