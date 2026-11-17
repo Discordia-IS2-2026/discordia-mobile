@@ -423,6 +423,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
               <Text style={styles.headerActionText}>Vetados</Text>
             </Pressable>
           )}
+          {canModerate && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ver palabras prohibidas del servidor"
+              onPress={() => go({ name: "word-filter", server })}
+              style={styles.headerAction}
+            >
+              <Text style={styles.headerActionText}>Filtro</Text>
+            </Pressable>
+          )}
           <ChevronDownIcon size={16} />
         </View>
 
