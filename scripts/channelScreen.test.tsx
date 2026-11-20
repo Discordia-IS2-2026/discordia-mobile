@@ -25,7 +25,10 @@ import { ChannelScreen } from '../src/screens/ChannelScreen';
 
 const conversation = vi.hoisted(() => ({
   messages: [] as Core.Message[],
+  pending: [] as Core.PendingMessage[],
   send: vi.fn(async () => undefined),
+  retry: vi.fn(async () => undefined),
+  discard: vi.fn(),
 }));
 
 vi.mock('@discordia/core', async (importOriginal) => ({
@@ -34,7 +37,7 @@ vi.mock('@discordia/core', async (importOriginal) => ({
   // el cierre si una integración vuelve a omitir sus exports.
   useChannelRealtime: () => ({
     messages: conversation.messages,
-    pending: [],
+    pending: conversation.pending,
     isLoading: false,
     error: null,
     isLoadingOlder: false,
@@ -43,7 +46,8 @@ vi.mock('@discordia/core', async (importOriginal) => ({
     isConnected: true,
     connectionError: null,
     send: conversation.send,
-    retry: vi.fn(),
+    retry: conversation.retry,
+    discard: conversation.discard,
     reload: vi.fn(),
     loadOlder: vi.fn(),
     reactionDetails: {},
@@ -234,6 +238,9 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   conversation.send.mockClear();
+  conversation.retry.mockClear();
+  conversation.discard.mockClear();
+  conversation.pending = [];
   clearUserProfilesCache();
   clearServerMembersCache();
 });
@@ -348,6 +355,42 @@ describe('ChannelScreen con el core compartido', () => {
       }),
     );
     expect(await screen.findByText(/Enviamos tu reporte/)).toBeVisible();
+  });
+
+  it('informa el motivo de un mensaje bloqueado por palabras prohibidas y deja descartarlo', async () => {
+    conversation.pending = [
+      {
+        clientMsgId: 'blocked-1',
+        content: 'sos un troll',
+        status: 'failed',
+        error: 'El mensaje tiene una palabra prohibida en este servidor: «troll».',
+        blocked: true,
+      },
+    ];
+    openChannel();
+
+    expect(
+      await screen.findByText(
+        'El mensaje tiene una palabra prohibida en este servidor: «troll».',
+      ),
+    ).toBeVisible();
+    // Reintentar el mismo texto volvería a fallar: solo se ofrece descartarlo.
+    expect(screen.queryByText('Reintentar envío')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar mensaje no enviado' }));
+    expect(conversation.discard).toHaveBeenCalledWith('blocked-1');
+    expect(conversation.retry).not.toHaveBeenCalled();
+  });
+
+  it('un envío fallido por otro motivo sigue ofreciendo reintentar', async () => {
+    conversation.pending = [
+      { clientMsgId: 'failed-1', content: 'hola', status: 'failed', error: 'offline' },
+    ];
+    openChannel();
+
+    expect(await screen.findByText('Reintentar envío')).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Descartar mensaje no enviado' }),
+    ).not.toBeInTheDocument();
   });
 
   it('no ofrece reportar un mensaje propio', async () => {

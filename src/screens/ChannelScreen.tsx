@@ -120,6 +120,7 @@ function MessageRow({
   onToggleReaction,
   onOpenReactions,
   onRetry,
+  onDiscard,
   canRetry,
   focused,
   onLayout,
@@ -139,6 +140,7 @@ function MessageRow({
   onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
   onOpenReactions: (target: MessageSheetTarget) => void;
   onRetry: () => void;
+  onDiscard: () => void;
   canRetry: boolean;
   focused?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
@@ -203,6 +205,12 @@ function MessageRow({
     'mentionsEveryone' in message ? message.mentionsEveryone : false;
   const mentionsMe = mentionsUser(content, mentionIds, authorId, currentUserId);
   const failed = 'status' in message && message.status === 'failed';
+  // Rechazado por el filtro de palabras prohibidas del servidor: reintentar el
+  // mismo texto volvería a fallar, así que se informa el motivo y se descarta.
+  const blockedReason =
+    failed && 'blocked' in message && message.blocked
+      ? (message.error ?? 'El mensaje tiene palabras prohibidas en este servidor.')
+      : null;
 
   const openReactions = () => {
     if (!messageId) return;
@@ -357,7 +365,19 @@ function MessageRow({
             </Pressable>
           </View>
         )}
-        {failed && (
+        {blockedReason && (
+          <View style={styles.reactionsErrorRow}>
+            <Text style={styles.reactionsErrorText}>{blockedReason}</Text>
+            <Pressable
+              accessibilityLabel="Descartar mensaje no enviado"
+              accessibilityRole="button"
+              onPress={onDiscard}
+            >
+              <Text style={styles.retry}>Descartar</Text>
+            </Pressable>
+          </View>
+        )}
+        {failed && !blockedReason && (
           <Pressable
             disabled={!canRetry}
             accessibilityState={{ disabled: !canRetry }}
@@ -494,6 +514,7 @@ function AuthorizedChannelScreen({
     connectionError,
     send,
     retry,
+    discard,
     reload,
     loadOlder,
     reactionDetails,
@@ -965,6 +986,9 @@ function AuthorizedChannelScreen({
                   pendingItem.status === 'failed'
                 )
                   void retry(pendingItem.clientMsgId);
+              }}
+              onDiscard={() => {
+                if (pendingItem) discard(pendingItem.clientMsgId);
               }}
               onToggleReaction={handleToggleReaction}
               reactionsLocked={timeoutNotice}

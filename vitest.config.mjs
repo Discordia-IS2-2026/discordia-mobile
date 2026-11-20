@@ -128,6 +128,7 @@ export default {
       "scripts/memberTimeout.test.tsx",
       "scripts/memberTimeoutChannel.test.tsx",
       "scripts/reports.test.tsx",
+      "scripts/wordFilter.test.tsx",
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
