@@ -27,6 +27,7 @@ export const Plus = Icon;
 export const Search = Icon;
 export const Send = Icon;
 export const Shield = Icon;
+export const SlidersHorizontal = Icon;
 export const Smile = Icon;
 export const Users = Icon;
 export const Video = Icon;

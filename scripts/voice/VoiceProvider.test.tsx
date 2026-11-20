@@ -155,6 +155,15 @@ const native = vi.hoisted(() => ({
 }));
 
 vi.mock('@livekit/react-native', () => ({ AudioSession: native.audioSession }));
+// Volumenes guardados (AsyncStorage es nativo): un Map en memoria que cada test puede leer.
+const storage = vi.hoisted(() => ({ items: new Map<string, string>() }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (key: string) => storage.items.get(key) ?? null,
+    setItem: async (key: string, value: string) => void storage.items.set(key, value),
+    removeItem: async (key: string) => void storage.items.delete(key),
+  },
+}));
 vi.mock('react-native', () => ({
   Platform: native.platform,
   PermissionsAndroid: {
@@ -1290,6 +1299,103 @@ describe('VoiceProvider mobile — silenciar a otro participante localmente', ()
     lk.instances[0].remoteParticipants.set('beto', beto);
     act(() => result.current.toggleLocalMute('beto'));
     expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+  });
+});
+
+describe('VoiceProvider mobile — volumen de salida de cada participante', () => {
+  const KEY = 'discordia:voice-volumes:me';
+  beforeEach(() => storage.items.clear());
+
+  it('bajar a alguien (o al bot) cambia SOLO su volumen en mi dispositivo', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const bot = lk.remote('music-bot');
+    const carla = lk.remote('carla');
+    room.remoteParticipants.set('music-bot', bot);
+    room.remoteParticipants.set('carla', carla);
+
+    act(() => result.current.setLocalVolume('music-bot', 0.3));
+
+    expect(bot.setVolume).toHaveBeenLastCalledWith(0.3);
+    expect(carla.setVolume).not.toHaveBeenCalled();
+    expect(result.current.localVolumes).toEqual({ 'music-bot': 0.3 });
+    expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it('el audio nuevo de esa persona (otra canción, reconexión) recibe su volumen', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const bot = lk.remote('music-bot');
+    room.remoteParticipants.set('music-bot', bot);
+    act(() => result.current.setLocalVolume('music-bot', 0.5));
+    bot.setVolume.mockClear();
+
+    await act(async () => room.emit('trackSubscribed', { kind: 'audio' }, {}, bot));
+    expect(bot.setVolume).toHaveBeenCalledWith(0.5);
+  });
+
+  it('a quien está al 100% no se le toca el volumen al suscribirse', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const carla = lk.remote('carla');
+    await act(async () => room.emit('trackSubscribed', { kind: 'audio' }, {}, carla));
+    expect(carla.setVolume).not.toHaveBeenCalled();
+  });
+
+  it('silenciado gana: cambiar el volumen no lo des-silencia y al reactivar vuelve su volumen', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+
+    act(() => result.current.toggleLocalMute('beto'));
+    act(() => result.current.setLocalVolume('beto', 0.4));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+    act(() => result.current.toggleLocalMute('beto'));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0.4);
+  });
+
+  it('se limita a 0–100%, el 100% no se guarda y a uno mismo no se le cambia', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    act(() => result.current.setLocalVolume('beto', 5));
+    expect(result.current.localVolumes).toEqual({});
+    act(() => result.current.setLocalVolume('beto', -1));
+    expect(result.current.localVolumes).toEqual({ beto: 0 });
+    act(() => result.current.setLocalVolume('me', 0.2));
+    expect(result.current.localVolumes).toEqual({ beto: 0 });
+  });
+
+  it('se guarda por cuenta y se recupera en la próxima sesión, aplicándolo a quien ya está', async () => {
+    const first = setup();
+    await act(() => first.result.current.join(A));
+    act(() => first.result.current.setLocalVolume('music-bot', 0.25));
+    await waitFor(() => expect(JSON.parse(storage.items.get(KEY) ?? '{}')).toEqual({ 'music-bot': 0.25 }));
+    await act(() => first.result.current.leave());
+    expect(first.result.current.localVolumes).toEqual({ 'music-bot': 0.25 });
+    first.unmount();
+
+    const again = setup();
+    await waitFor(() => expect(again.result.current.localVolumes).toEqual({ 'music-bot': 0.25 }));
+  });
+
+  it('si el dato guardado está roto, todos arrancan al 100%', async () => {
+    storage.items.set(KEY, '{roto');
+    const { result } = setup();
+    await act(async () => undefined);
+    expect(result.current.localVolumes).toEqual({});
+  });
+
+  it('también funciona dentro de una llamada privada', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+    act(() => result.current.setLocalVolume('beto', 0.6));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0.6);
   });
 });
 
