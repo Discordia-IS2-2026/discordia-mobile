@@ -23,6 +23,7 @@ import {
   Search,
   Send,
   Shield,
+  SlidersHorizontal,
   Smile,
   Sparkles,
   Users,
@@ -141,6 +142,10 @@ export function ShieldIcon({ size = 16, color = defaults.color, strokeWidth = 1.
 
 export function VolumeIcon({ size = 16, color = colors.textTertiary, strokeWidth = 1.2 }: IconProps) {
   return <Volume2 color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function SlidersIcon({ size = 16, color = colors.textTertiary, strokeWidth = 1.4 }: IconProps) {
+  return <SlidersHorizontal color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function CalendarIcon({ size = 16, color = colors.textSecondary, strokeWidth = 1.2 }: IconProps) {

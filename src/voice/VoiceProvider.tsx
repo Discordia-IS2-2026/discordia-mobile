@@ -27,6 +27,9 @@ import { callErrorFromCode, endNotice, missedCallNotice } from './callLogic';
 import { ensureCameraPermission } from './cameraPermission';
 import { ensureMicPermission } from './micPermission';
 import { VoiceContext } from './VoiceContext';
+import { effectiveVolume, volumeOf, withVolume } from './voiceVolume';
+import type { VolumeMap } from './voiceVolume';
+import { loadVolumes, saveVolumes } from './voiceVolumeStorage';
 import type {
   ActiveCall,
   CallParticipant,
@@ -113,6 +116,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [locallyMuted, setLocallyMuted] = useState<Record<string, boolean>>({});
+  // Volumen de cada participante para mi (usuarios y bot de musica). Se recuerda por cuenta.
+  const [localVolumes, setLocalVolumes] = useState<VolumeMap>({});
   // Android captura con MediaProjection + un servicio en primer plano (app.json). iOS
   // necesitaria una Broadcast Upload Extension: por ahora solo mira.
   const canShareScreen = Platform.OS === 'android';
@@ -134,6 +139,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   const activeCallRef = useRef<ActiveCall | null>(null);
   const incomingCallRef = useRef<IncomingCall | null>(null);
   const locallyMutedRef = useRef<Record<string, boolean>>({});
+  const localVolumesRef = useRef<VolumeMap>({});
   // Llamadas que el servidor ya dio por terminadas (para no conectar el audio de una llamada muerta).
   const endedCallsRef = useRef<Set<string>>(new Set());
   const setActiveCallBoth = useCallback((next: ActiveCall | null) => {
@@ -283,9 +289,16 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       room.on(RoomEvent.TrackUnpublished, refresh);
       room.on(RoomEvent.TrackSubscribed, refresh);
       // LiveKit no reaplica un volumen 0 a una pista nueva: si ya lo silencie, su audio nuevo
-      // (reconexion de la pista) nace en 0.
+      // (reconexion de la pista, otra cancion del bot) nace en 0. Lo mismo con el volumen que
+      // le elegi: se reaplica siempre que no sea el 100% de fabrica.
       room.on(RoomEvent.TrackSubscribed, (_track, _publication, participant) => {
-        if (participant && locallyMutedRef.current[participant.identity]) participant.setVolume(0);
+        if (!participant) return;
+        const { identity } = participant;
+        if (locallyMutedRef.current[identity] || localVolumesRef.current[identity] !== undefined) {
+          participant.setVolume(
+            effectiveVolume(localVolumesRef.current, locallyMutedRef.current, identity),
+          );
+        }
       });
       room.on(RoomEvent.TrackUnsubscribed, refresh);
       room.on(RoomEvent.LocalTrackPublished, refresh);
@@ -770,8 +783,51 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     locallyMutedRef.current = next;
     setLocallyMuted(next);
     // Solo bajo MI volumen de esa persona: lo que transmite y lo que oyen los demas no cambia.
-    room.remoteParticipants.get(identity)?.setVolume(muted ? 0 : 1);
+    // Al reactivar vuelve al volumen que le habia elegido (no al 100%).
+    room.remoteParticipants.get(identity)?.setVolume(muted ? 0 : volumeOf(localVolumesRef.current, identity));
   }, []);
+
+  // ---- Volumen de salida de otro participante solo para mi ----
+  // Al entrar con otra cuenta se cargan SUS volumenes (y se descarta una lectura vieja).
+  useEffect(() => {
+    let cancelled = false;
+    localVolumesRef.current = {};
+    setLocalVolumes({});
+    void loadVolumes(user?.id).then((volumes) => {
+      if (cancelled) return;
+      // Si ya cambie algo mientras se leia, lo nuevo gana.
+      const merged = { ...volumes, ...localVolumesRef.current };
+      localVolumesRef.current = merged;
+      setLocalVolumes(merged);
+      const room = roomRef.current;
+      if (!room) return;
+      for (const [identity, participant] of room.remoteParticipants) {
+        if (merged[identity] !== undefined) {
+          participant.setVolume(effectiveVolume(merged, locallyMutedRef.current, identity));
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const setLocalVolume = useCallback(
+    (identity: string, volume: number) => {
+      const room = roomRef.current;
+      // A uno mismo no se lo reproduce: no hay volumen que ajustar.
+      if (identity === (room?.localParticipant.identity ?? user?.id)) return;
+      const next = withVolume(localVolumesRef.current, identity, volume);
+      localVolumesRef.current = next;
+      setLocalVolumes(next);
+      saveVolumes(user?.id, next);
+      // Si esta silenciado sigue en 0: el volumen nuevo se aplica al reactivarlo.
+      room?.remoteParticipants
+        .get(identity)
+        ?.setVolume(effectiveVolume(next, locallyMutedRef.current, identity));
+    },
+    [user?.id],
+  );
 
   // Cerrar sesion (o desmontar la app) corta el audio: no puede quedar una llamada huerfana.
   useEffect(() => {
@@ -822,6 +878,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       dismissCallNotice: () => setCallNotice(null),
       locallyMuted,
       toggleLocalMute,
+      localVolumes,
+      setLocalVolume,
     }),
     [
       status,
@@ -858,6 +916,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
       rejectCall,
       locallyMuted,
       toggleLocalMute,
+      localVolumes,
+      setLocalVolume,
     ],
   );
 

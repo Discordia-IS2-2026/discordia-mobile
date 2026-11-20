@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,6 +77,8 @@ const base = (over: Partial<VoiceContextValue> = {}): VoiceContextValue => ({
   dismissCallNotice: vi.fn(),
   locallyMuted: {},
   toggleLocalMute: vi.fn(),
+  localVolumes: {},
+  setLocalVolume: vi.fn(),
   ...over,
 });
 const connected = (over: Partial<VoiceContextValue> = {}) =>
@@ -419,5 +421,61 @@ describe('Silenciar localmente: tarjeta de la cuadrícula', () => {
     expect(screen.queryByLabelText(/Silenciar a Yo/)).toBeNull();
     await userEvent.click(screen.getByLabelText('Silenciar a Beto (solo para vos)'));
     expect(voice.value.toggleLocalMute).toHaveBeenCalledWith('beto');
+  });
+});
+
+describe('Volumen por participante (usuarios y bot de música)', () => {
+  const people = [
+    { userId: 'me', name: 'Yo', avatarUrl: null, muted: false, joinedAt: '' },
+    { userId: 'bot', name: 'MusicBot', avatarUrl: null, muted: false, joinedAt: '' },
+  ];
+
+  it('la lista ofrece el volumen de los demás (no el propio) y abre la hoja', async () => {
+    const change = vi.fn();
+    render(<VoiceParticipantList localVolumes={{ bot: 0.4 }} onVolumeChange={change} participants={people} selfId="me" />);
+    expect(screen.queryByLabelText(/Volumen de Yo/)).toBeNull();
+    expect(screen.getByText('40%')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Volumen de MusicBot: 40%'));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Subir volumen de MusicBot'));
+    expect(change).toHaveBeenCalledWith('bot', 0.5);
+    await userEvent.click(screen.getByLabelText('Restablecer volumen'));
+    expect(change).toHaveBeenLastCalledWith('bot', 1);
+    await userEvent.click(screen.getByLabelText('Listo'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('en canales donde no estoy conectado no se ofrece', () => {
+    render(<VoiceParticipantList participants={people} />);
+    expect(screen.queryByLabelText(/Volumen de/)).toBeNull();
+  });
+
+  it('la cuadrícula ofrece el volumen en las tarjetas de otros', async () => {
+    const bot = camera('bot');
+    voice.value = connected({
+      cameraShares: [bot],
+      callParticipants: [
+        { identity: 'bot', name: 'MusicBot', avatarUrl: null, isLocal: false, camera: bot },
+        { identity: 'me', name: 'Yo', avatarUrl: null, isLocal: true, camera: null },
+      ],
+      localVolumes: { bot: 0.2 },
+    });
+    render(<CameraGrid />);
+    expect(screen.queryByLabelText(/Volumen de Yo/)).toBeNull();
+    await userEvent.click(screen.getByLabelText('Volumen de MusicBot: 20%'));
+    await userEvent.click(screen.getByLabelText('Bajar volumen de MusicBot'));
+    expect(voice.value.setLocalVolume).toHaveBeenCalledWith('bot', 0.1);
+  });
+
+  it('en una llamada privada, el toque largo en el parlante abre el volumen del otro', async () => {
+    voice.value = connected({
+      activeChannel: { id: 'call-1', name: 'Beto', serverId: null, callId: 'call-1' },
+      activeCall: { id: 'call-1', conversationId: 'conv-1', peer: { id: 'beto', name: 'Beto', avatarUrl: null }, role: 'caller', phase: 'active' },
+    });
+    render(<VoiceBar />);
+    fireEvent.contextMenu(screen.getByLabelText('Silenciar a Beto (solo para vos)'));
+    await userEvent.click(screen.getByLabelText('Bajar volumen de Beto'));
+    expect(voice.value.setLocalVolume).toHaveBeenCalledWith('beto', 0.9);
+    expect(voice.value.toggleLocalMute).not.toHaveBeenCalled();
   });
 });

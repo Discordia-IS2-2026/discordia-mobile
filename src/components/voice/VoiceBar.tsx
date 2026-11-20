@@ -18,6 +18,8 @@ import {
 } from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
+import { volumeOf, volumePercent } from '../../voice/voiceVolume';
+import { VolumeSheet } from './VolumeSheet';
 
 /**
  * Barra "conectado a voz", fija abajo y visible en TODAS las pantallas (la llamada sigue
@@ -44,6 +46,8 @@ export function VoiceBar() {
     callNotice,
     locallyMuted,
     toggleLocalMute,
+    localVolumes,
+    setLocalVolume,
     dismissCallNotice,
     toggleMute,
     toggleCamera,
@@ -53,6 +57,8 @@ export function VoiceBar() {
   } = useVoice();
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  // Llamada cuya hoja de volumen esta abierta: si cuelgan, no se reabre sola en la proxima.
+  const [volumeCallId, setVolumeCallId] = useState<string | null>(null);
   const connected = status === 'connected';
   // Aislamiento temporal: el "hasta" sale de servers (el evento de LiveKit no lo trae).
   const timeout = useMyMemberTimeout(
@@ -97,6 +103,7 @@ export function VoiceBar() {
       : 'Colgar'
     : 'Salir del canal de voz';
   const peerMuted = activeCall ? locallyMuted[activeCall.peer.id] === true : false;
+  const peerVolume = activeCall ? volumeOf(localVolumes, activeCall.peer.id) : 1;
 
   return (
     <View accessibilityLabel="Canal de voz" style={[styles.bar, { paddingBottom: spacing.md + insets.bottom }]}>
@@ -172,8 +179,10 @@ export function VoiceBar() {
                   active={false}
                   danger={peerMuted}
                   disabled={!connected}
+                  hint={`Mantené presionado para ajustar el volumen (${volumePercent(peerVolume)}%)`}
                   icon={peerMuted ? <VolumeXIcon color={colors.textStrong} size={20} /> : <VolumeIcon color={colors.textSecondary} size={20} />}
                   label={peerMuted ? `Dejar de silenciar a ${activeCall.peer.name}` : `Silenciar a ${activeCall.peer.name} (solo para vos)`}
+                  onLongPress={() => setVolumeCallId(activeCall.id)}
                   onPress={() => toggleLocalMute(activeCall.peer.id)}
                   selected={peerMuted}
                 />
@@ -212,6 +221,16 @@ export function VoiceBar() {
           )}
         </>
       )}
+
+      {/* Llamada privada: volumen de la otra persona solo para mi (toque largo en su parlante). */}
+      {activeCall && (
+        <VolumeSheet
+          onChange={(volume) => setLocalVolume(activeCall.peer.id, volume)}
+          onClose={() => setVolumeCallId(null)}
+          target={volumeCallId === activeCall.id ? { identity: activeCall.peer.id, name: activeCall.peer.name } : null}
+          volume={peerVolume}
+        />
+      )}
     </View>
   );
 }
@@ -226,11 +245,12 @@ interface ControlButtonProps {
   /** Algo cortado o de salida (microfono silenciado, salir): fondo rojo. */
   danger: boolean;
   selected: boolean;
-  /** Por qué está deshabilitado (p. ej. "Aislado hasta las 18:30"). */
+  /** Por qué está deshabilitado (p. ej. "Aislado hasta las 18:30"), o qué hace el toque largo. */
   hint?: string;
+  onLongPress?: () => void;
 }
 
-function ControlButton({ icon, label, onPress, disabled, active, danger, selected, hint }: ControlButtonProps) {
+function ControlButton({ icon, label, onPress, onLongPress, disabled, active, danger, selected, hint }: ControlButtonProps) {
   return (
     <Pressable
       accessibilityHint={hint}
@@ -239,6 +259,7 @@ function ControlButton({ icon, label, onPress, disabled, active, danger, selecte
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       hitSlop={6}
+      onLongPress={onLongPress}
       onPress={onPress}
       style={[
         styles.control,

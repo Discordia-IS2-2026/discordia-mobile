@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { VoiceParticipant } from '@discordia/core';
 
-import { VolumeIcon, VolumeXIcon } from '../icons';
+import { SlidersIcon, VolumeIcon, VolumeXIcon } from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { toParticipantViews } from '../../voice/voiceLogic';
+import { volumeOf, volumePercent } from '../../voice/voiceVolume';
+import { VolumeSheet } from './VolumeSheet';
 
 interface VoiceParticipantListProps {
   participants: readonly VoiceParticipant[];
@@ -19,7 +22,11 @@ interface VoiceParticipantListProps {
   locallyMuted?: Readonly<Record<string, boolean>>;
   /** Silencia o reactiva localmente a alguien. Si no viene, no se ofrece (canales donde no estoy). */
   onToggleLocalMute?: (userId: string) => void;
-  /** Mi userId: a uno mismo no se lo puede silenciar. */
+  /** Volumen elegido para cada uno (0 a 1; quien no esta, 100%). Solo en el canal conectado. */
+  localVolumes?: Readonly<Record<string, number>>;
+  /** Cambia cuanto oigo a alguien (bot incluido). Si no viene, no se ofrece. */
+  onVolumeChange?: (userId: string, volume: number) => void;
+  /** Mi userId: a uno mismo no se lo puede silenciar ni cambiar el volumen. */
   selfId?: string;
 }
 
@@ -36,8 +43,11 @@ export function VoiceParticipantList({
   onWatchScreen,
   locallyMuted,
   onToggleLocalMute,
+  localVolumes,
+  onVolumeChange,
   selfId,
 }: VoiceParticipantListProps) {
+  const [volumeTarget, setVolumeTarget] = useState<{ identity: string; name: string } | null>(null);
   const views = toParticipantViews(participants, liveMuted, speaking, liveStreaming, locallyMuted);
   if (views.length === 0) return null;
 
@@ -78,6 +88,25 @@ export function VoiceParticipantList({
                 <Text style={styles.liveText}>EN VIVO</Text>
               </View>
             ))}
+          {onVolumeChange && participant.userId !== selfId && (
+            <Pressable
+              accessibilityLabel={`Volumen de ${participant.name}: ${volumePercent(volumeOf(localVolumes ?? {}, participant.userId))}%`}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setVolumeTarget({ identity: participant.userId, name: participant.name })}
+              style={styles.volume}
+            >
+              {volumeOf(localVolumes ?? {}, participant.userId) < 1 && !participant.locallyMuted && (
+                <Text style={styles.volumeText}>
+                  {volumePercent(volumeOf(localVolumes ?? {}, participant.userId))}%
+                </Text>
+              )}
+              <SlidersIcon
+                color={volumeOf(localVolumes ?? {}, participant.userId) < 1 ? colors.accentHover : colors.textMuted}
+                size={16}
+              />
+            </Pressable>
+          )}
           {onToggleLocalMute && participant.userId !== selfId && (
             <Pressable
               accessibilityLabel={
@@ -105,6 +134,16 @@ export function VoiceParticipantList({
           )}
         </View>
       ))}
+      {onVolumeChange && (
+        <VolumeSheet
+          onChange={(volume) => {
+            if (volumeTarget) onVolumeChange(volumeTarget.identity, volume);
+          }}
+          onClose={() => setVolumeTarget(null)}
+          target={volumeTarget}
+          volume={volumeTarget ? volumeOf(localVolumes ?? {}, volumeTarget.identity) : 1}
+        />
+      )}
     </View>
   );
 }
@@ -129,5 +168,7 @@ const styles = StyleSheet.create({
   live: { borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, backgroundColor: colors.danger },
   liveText: { color: colors.textStrong, fontSize: 10, fontWeight: '800', letterSpacing: 0.4 },
   localMute: { padding: 2 },
+  volume: { flexDirection: 'row', alignItems: 'center', gap: 3, padding: 2 },
+  volumeText: { color: colors.accentHover, fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   mutedIcon: { fontSize: 14, color: colors.textMuted, borderRadius: radius.sm },
 });
