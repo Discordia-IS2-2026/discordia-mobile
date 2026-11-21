@@ -36,6 +36,7 @@ import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
+import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
@@ -268,8 +269,14 @@ function DirectChat({
       .reverse()
       .map((message): ChatRow => ({ kind: "message", message })),
   ];
+  // Se puede escribir y enviar mientras cargan el historial y el estado de bloqueo:
+  // el servidor rechaza un MD bloqueado y el texto vuelve al campo (sendBlocked).
   const inputEnabled =
-    !chat.isLoading && !chat.error && block.canSend === true && !block.busy;
+    !chat.error &&
+    block.canSend !== false &&
+    block.blocked !== true &&
+    !(block.error !== null && block.canSend !== true);
+  const showReconnecting = useDelayedFlag(!realtime.isConnected, CONNECTION_NOTICE_DELAY_MS);
   const sendingUnavailable = block.blocked === true || block.canSend === false;
   const canSend =
     inputEnabled &&
@@ -384,9 +391,9 @@ function DirectChat({
             {name}
           </Text>
           <Text
-            style={[styles.muted, !realtime.isConnected && styles.offline]}
+            style={[styles.muted, showReconnecting && styles.offline]}
           >
-            {realtime.isConnected ? "En línea" : "Reconectando…"}
+            {showReconnecting ? "Reconectando…" : "En línea"}
           </Text>
         </View>
         <Pressable
