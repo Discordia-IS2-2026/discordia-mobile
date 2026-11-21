@@ -257,6 +257,11 @@ beforeEach(() => {
         on: vi.fn((name: string, listener: (...args: unknown[]) => void) =>
           handlers.set(name, listener),
         ),
+        // keepSocketTokenFresh (socketToken.ts) desuscribe sus handlers con off().
+        off: vi.fn((name: string, listener: (...args: unknown[]) => void) => {
+          if (handlers.get(name) === listener) handlers.delete(name);
+        }),
+        emit: vi.fn(),
         removeAllListeners: vi.fn(() => handlers.clear()),
         io: { opts: { query: options.query }, on: vi.fn(), off: vi.fn() },
       };
@@ -509,6 +514,36 @@ describe("Mobile direct messages", () => {
       screen.getByRole("button", { name: "Llamada en curso" }),
     ).toHaveAttribute("aria-disabled", "true");
     voiceMock.value.activeCall = null;
+  });
+
+  it("muestra cuando el otro está escribiendo y avisa al escribir (sin spam)", async () => {
+    open();
+    await screen.findByText(initial.content);
+    event("connect");
+    const socket = mocks.sockets.at(-1)! as unknown as { emit: ReturnType<typeof vi.fn> };
+
+    // Un aviso de otra conversación no se muestra; el de esta, sí.
+    event("dm.typing", { conversationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", userId: B });
+    expect(screen.queryByText("Juan está escribiendo…")).not.toBeInTheDocument();
+    event("dm.typing", { conversationId: CHAT, userId: B });
+    expect(screen.getByText("Juan está escribiendo…")).toBeVisible();
+
+    // Su mensaje borra el aviso enseguida.
+    event("dm.created", {
+      eventId: "typing-msg",
+      type: "dm.created",
+      conversation,
+      message: { ...initial, messageId: "ffffffff-0000-1000-8000-000000000001", authorId: B, content: "listo" },
+    });
+    expect(screen.queryByText("Juan está escribiendo…")).not.toBeInTheDocument();
+
+    // Escribir avisa una sola vez por intervalo.
+    const input = screen.getByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "h" } });
+    fireEvent.change(input, { target: { value: "ho" } });
+    fireEvent.change(input, { target: { value: "hol" } });
+    expect(socket.emit.mock.calls).toEqual([["dm.typing.start", { conversationId: CHAT }]]);
   });
 
   function unreadValue(): UnreadContextValue {
