@@ -93,6 +93,7 @@ import {
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 import { TypingIndicator } from '../components/TypingIndicator';
+import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
 
 /** Mensaje sobre el que se abrió la hoja de reacciones (mantener presionado). */
@@ -658,15 +659,16 @@ function AuthorizedChannelScreen({
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
-  const canSend =
-    wireContent.length > 0 && sendingAllowed && !isLoading && !error;
+  // Mientras carga el historial también se puede enviar: el core lo encola y lo
+  // manda al terminar (useChannelConversation).
+  const canSend = wireContent.length > 0 && sendingAllowed && !error;
   const canSendNow = () =>
     sendingAllowed &&
     access.isReady() &&
     (deniedRevisionRef.current === null ||
       access.revision > deniedRevisionRef.current) &&
-    !isLoading &&
     !error;
+  const showReconnecting = useDelayedFlag(!isConnected, CONNECTION_NOTICE_DELAY_MS);
 
   // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
   useEffect(() => {
@@ -950,9 +952,9 @@ function AuthorizedChannelScreen({
             </Text>
             <Text
               numberOfLines={1}
-              style={[styles.subtitle, (!isConnected || connectionError) && styles.subtitleOffline]}
+              style={[styles.subtitle, (showReconnecting || connectionError) && styles.subtitleOffline]}
             >
-              {connectionError ?? (isConnected ? server.name : 'Reconectando…')}
+              {connectionError ?? (showReconnecting ? 'Reconectando…' : server.name)}
             </Text>
           </Pressable>
           <ChevronDownIcon size={14} />
