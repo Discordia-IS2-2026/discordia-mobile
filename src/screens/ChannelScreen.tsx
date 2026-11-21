@@ -18,16 +18,22 @@ import type { LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
+  BOT_COMMAND_PREFIX,
   extractMentionedRoleIds,
   extractMentionedUserIds,
+  filterBotCommands,
   filterMentionCandidates,
   filterRoleCandidates,
+  findBotMember,
   getUserErrorMessage,
   isEveryoneMentionQuery,
   memberTimedOutMessage,
   mentionLabel,
   mentionsUser,
+  MUSIC_BOT_COMMANDS,
   myTimeoutNotice,
+  readCommandQuery,
+  replyExcerpt,
   reportMemberTimedOut,
   roleMentionLabel,
   splitMessageContent,
@@ -42,9 +48,11 @@ import {
   useUnread,
 } from '@discordia/core';
 import type {
+  BotCommand,
   Channel,
   MentionCandidate,
   Message,
+  MessageReply,
   PendingMessage,
   PublicUser,
   RoleMentionCandidate,
@@ -106,6 +114,21 @@ type MentionSuggestion =
   | { kind: 'role'; candidate: RoleMentionCandidate }
   | { kind: 'everyone' };
 
+/** La cita de una fila: el mensaje confirmado o el envío pendiente que responde. */
+const replyOf = (row: Message | PendingMessage): MessageReply | null =>
+  'replyTo' in row && row.replyTo
+    ? 'reply' in row.replyTo
+      ? row.replyTo.reply
+      : row.replyTo
+    : null;
+
+/** Lo que muestra la cita de una respuesta. */
+interface ReplyPreviewData {
+  authorName: string;
+  text: string;
+  deleted: boolean;
+}
+
 function MessageRow({
   message,
   currentUserId,
@@ -125,6 +148,8 @@ function MessageRow({
   focused,
   onLayout,
   reactionsLocked = null,
+  replyPreview = null,
+  onPressReply,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -146,6 +171,10 @@ function MessageRow({
   onLayout?: (event: LayoutChangeEvent) => void;
   /** Aislado temporalmente: el cartel; no puede sumar reacciones (sí quitar las suyas). */
   reactionsLocked?: string | null;
+  /** Cita del mensaje al que responde (arriba del nombre). */
+  replyPreview?: ReplyPreviewData | null;
+  /** Ir al mensaje citado. */
+  onPressReply?: () => void;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -239,6 +268,31 @@ function MessageRow({
     >
       <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
+        {replyPreview && (
+          <Pressable
+            accessibilityLabel={
+              replyPreview.deleted
+                ? 'Responde a un mensaje eliminado'
+                : `Responde a ${replyPreview.authorName}: ${replyPreview.text}`
+            }
+            accessibilityRole="button"
+            disabled={!onPressReply || replyPreview.deleted}
+            onPress={onPressReply}
+            style={styles.replyPreview}
+          >
+            <Text style={styles.replyGlyph}>↱</Text>
+            <Text numberOfLines={1} style={styles.replyText}>
+              {replyPreview.deleted ? (
+                <Text style={styles.replyDeleted}>Mensaje original eliminado</Text>
+              ) : (
+                <>
+                  <Text style={styles.replyAuthor}>@{replyPreview.authorName} </Text>
+                  {replyPreview.text}
+                </>
+              )}
+            </Text>
+          </Pressable>
+        )}
         <View style={styles.messageHeader}>
           {'authorId' in message && (
             <Text
@@ -583,6 +637,18 @@ function AuthorizedChannelScreen({
   const inputRef = useRef<TextInput>(null);
   const [reactionTarget, setReactionTarget] = useState<MessageSheetTarget | null>(null);
   const [reportingMessage, setReportingMessage] = useState<MessageSheetTarget | null>(null);
+  // Responder (como Discord): el mensaje elegido y si se menciona a su autor.
+  const [replying, setReplying] = useState<{
+    messageId: string;
+    mentionReplied: boolean;
+  } | null>(null);
+  // Resaltado breve del original al que se saltó desde una cita.
+  const [flashId, setFlashId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flashId) return;
+    const timer = setTimeout(() => setFlashId(null), 1600);
+    return () => clearTimeout(timer);
+  }, [flashId]);
   const canReportTarget = Boolean(
     reactionTarget?.authorId && user && reactionTarget.authorId !== user.id,
   );
@@ -697,6 +763,12 @@ function AuthorizedChannelScreen({
   const profiles = useUserProfiles([
     ...authorIds,
     ...members.map((member) => member.userId),
+    // Autor y menciones de los mensajes citados por respuestas.
+    ...messages.flatMap((message) =>
+      message.replyTo
+        ? [message.replyTo.authorId ?? '', ...message.replyTo.mentions].filter(Boolean)
+        : [],
+    ),
   ]);
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
@@ -711,6 +783,18 @@ function AuthorizedChannelScreen({
   const roleNames: Record<string, string> = Object.fromEntries(
     roles.map((role) => [role.id, role.name]),
   );
+  // Bot de música en el servidor: al escribir `!` al principio se sugieren sus
+  // comandos (mismo catálogo que la web, en el core compartido).
+  const commandBot = findBotMember(
+    members.map((member) => member.userId),
+    profiles,
+  );
+  const commandQuery =
+    commandBot && sendingAllowed ? readCommandQuery(draft.text) : null;
+  const commandMatches =
+    commandQuery === null
+      ? []
+      : filterBotCommands(MUSIC_BOT_COMMANDS, commandQuery);
   const mention = activeMentionQuery(draft.text, cursor);
   // Miembros y roles comparten el `@`: se muestran juntos (usuarios primero).
   const mentionMatches: MentionSuggestion[] = mention
@@ -733,6 +817,48 @@ function AuthorizedChannelScreen({
       latestMention.authorId.slice(0, 8))
     : '';
 
+  // Si el original se borra (o deja de estar cargado), la respuesta se descarta.
+  const replyTarget = replying
+    ? messages.find((message) => message.messageId === replying.messageId && !message.deleted)
+    : undefined;
+  const replyCanMention = Boolean(replyTarget && replyTarget.authorId !== user?.id);
+  const replyAuthorName = replyTarget
+    ? fullAuthorName(replyTarget.authorId, user?.id ?? null, profiles[replyTarget.authorId]?.name)
+    : '';
+
+  const startReply = (messageId: string) => {
+    setReplying({ messageId, mentionReplied: true });
+    closeReactions();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  /** Cita: scroll al original si está cargado; si no, se abre el canal alrededor de él. */
+  const jumpToMessage = (messageId: string) => {
+    const index = oldestFirst.findIndex((row) => row.messageId === messageId);
+    if (index < 0) {
+      go({ name: 'channel', channel, server, messageId });
+      return;
+    }
+    stickToBottom.current = false;
+    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    setFlashId(messageId);
+  };
+
+  const replyPreviewFor = (reply: MessageReply | null | undefined): ReplyPreviewData | null => {
+    if (!reply) return null;
+    // El original cargado tiene prioridad: refleja ediciones y borrados en vivo.
+    const original = messages.find((message) => message.messageId === reply.messageId);
+    const deleted = original ? original.deleted : reply.deleted;
+    const authorId = original?.authorId ?? reply.authorId;
+    return {
+      deleted,
+      authorName: authorId
+        ? fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
+        : '',
+      text: replyExcerpt(original?.content ?? reply.content, profiles, roleNames),
+    };
+  };
+
   function insertMention(suggestion: MentionSuggestion) {
     if (!mention || !canSendNow()) return;
     const inserted = insertMentionIntoDraft(
@@ -752,6 +878,19 @@ function AuthorizedChannelScreen({
     });
   }
 
+  /** Reemplaza el `!pl` escrito por `!play ` y deja el caret para los argumentos. */
+  function insertCommand(command: BotCommand) {
+    if (!canSendNow()) return;
+    const text = `${BOT_COMMAND_PREFIX}${command.name} `;
+    setDraft({ text, mentions: [] });
+    setCursor(text.length);
+    requestAnimationFrame(() => {
+      inputRef.current?.setNativeProps({
+        selection: { start: text.length, end: text.length },
+      });
+    });
+  }
+
   async function handleSend() {
     if (!canSendNow()) return;
     const content = serializeMentionDraft(draft).trim();
@@ -759,8 +898,21 @@ function AuthorizedChannelScreen({
     sentDrafts.current.set(content, draft);
     setDraft(emptyMentionDraft());
     setCursor(0);
+    const reply = replyTarget
+      ? {
+          replyTo: {
+            messageId: replyTarget.messageId,
+            authorId: replyTarget.authorId,
+            content: replyTarget.content,
+            mentions: replyTarget.mentions,
+            deleted: false,
+          },
+          mentionReplied: replyCanMention && Boolean(replying?.mentionReplied),
+        }
+      : undefined;
+    setReplying(null);
     try {
-      await send(content);
+      await (reply ? send(content, reply) : send(content));
     } catch {
       // El error queda en el recuadro del mensaje pendiente con su boton de retry.
     }
@@ -958,7 +1110,15 @@ function AuthorizedChannelScreen({
 
           return (
             <MessageRow
-              focused={Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId)}
+              focused={
+                Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId) ||
+                ('messageId' in resolved && resolved.messageId === flashId) ||
+                ('messageId' in resolved && resolved.messageId === replyTarget?.messageId)
+              }
+              onPressReply={
+                replyOf(resolved) ? () => jumpToMessage(replyOf(resolved)!.messageId) : undefined
+              }
+              replyPreview={replyPreviewFor(replyOf(resolved))}
               onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
                 if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
                 focusRetryRef.current = setTimeout(() => {
@@ -1003,7 +1163,46 @@ function AuthorizedChannelScreen({
         }}
       />
 
-      {sendingAllowed && mention && mentionMatches.length > 0 && (
+      {commandBot && commandMatches.length > 0 && (
+        <ScrollView
+          accessibilityLabel={`Comandos de ${commandBot.name}`}
+          contentContainerStyle={styles.mentionList}
+          keyboardShouldPersistTaps="handled"
+          style={styles.mentionScroller}
+        >
+          {commandMatches.map((command) => (
+            <Pressable
+              accessibilityLabel={`${BOT_COMMAND_PREFIX}${command.name}`}
+              accessibilityRole="button"
+              key={command.name}
+              onPress={() => insertCommand(command)}
+              style={styles.mentionChip}
+            >
+              <Avatar
+                name={commandBot.name}
+                shape="circle"
+                size={32}
+                uri={commandBot.avatar_url}
+              />
+              <View style={styles.commandText}>
+                <Text numberOfLines={1} style={styles.mentionChipText}>
+                  {BOT_COMMAND_PREFIX}
+                  {command.name}
+                  {command.usage ? (
+                    <Text style={styles.commandUsage}> {command.usage}</Text>
+                  ) : null}
+                </Text>
+                <Text numberOfLines={1} style={styles.commandDescription}>
+                  {command.description}
+                </Text>
+              </View>
+              <Text style={styles.mentionChipKind}>{commandBot.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      {sendingAllowed && mention && mentionMatches.length > 0 && commandMatches.length === 0 && (
         <ScrollView
           contentContainerStyle={styles.mentionList}
           keyboardShouldPersistTaps="handled"
@@ -1101,6 +1300,16 @@ function AuthorizedChannelScreen({
               </>
             )}
 
+            {reactionTarget && sendingAllowed && !timeoutNotice && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => startReply(reactionTarget.messageId)}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.replyActionText}>Responder</Text>
+              </Pressable>
+            )}
+
             {canReportTarget && (
               <Pressable
                 accessibilityRole="button"
@@ -1146,6 +1355,47 @@ function AuthorizedChannelScreen({
       />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+        {replyTarget && (
+          <View style={styles.replyBanner}>
+            <Text numberOfLines={1} style={styles.replyBannerText}>
+              Respondiendo a <Text style={styles.replyBannerName}>{replyAuthorName}</Text>
+            </Text>
+            {replyCanMention && (
+              <Pressable
+                accessibilityLabel={
+                  replying?.mentionReplied
+                    ? `Mención a ${replyAuthorName} activada`
+                    : `Mención a ${replyAuthorName} desactivada`
+                }
+                accessibilityRole="button"
+                accessibilityState={{ selected: Boolean(replying?.mentionReplied) }}
+                onPress={() =>
+                  setReplying((current) =>
+                    current ? { ...current, mentionReplied: !current.mentionReplied } : current,
+                  )
+                }
+                style={styles.replyBannerButton}
+              >
+                <Text
+                  style={[
+                    styles.replyBannerMention,
+                    !replying?.mentionReplied && styles.replyBannerMentionOff,
+                  ]}
+                >
+                  @ {replying?.mentionReplied ? 'SÍ' : 'NO'}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityLabel="Cancelar respuesta"
+              accessibilityRole="button"
+              onPress={() => setReplying(null)}
+              style={styles.replyBannerButton}
+            >
+              <Text style={styles.replyBannerClose}>✕</Text>
+            </Pressable>
+          </View>
+        )}
         {timeoutNotice && (
           <Text accessibilityRole="alert" style={styles.timeoutNotice} testID="timeout-notice">
             {timeoutNotice}
@@ -1544,6 +1794,68 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     alignItems: 'center',
   },
+  replyActionText: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  replyPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 2,
+  },
+  replyGlyph: {
+    color: colors.textTertiary,
+    fontSize: 12,
+  },
+  replyText: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  replyAuthor: {
+    color: colors.text,
+    fontWeight: '600',
+  },
+  replyDeleted: {
+    fontStyle: 'italic',
+  },
+  replyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  replyBannerText: {
+    flex: 1,
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  replyBannerName: {
+    color: colors.text,
+    fontWeight: '700',
+  },
+  replyBannerButton: {
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 2,
+  },
+  replyBannerMention: {
+    color: colors.accentSoft,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  replyBannerMentionOff: {
+    color: colors.textTertiary,
+  },
+  replyBannerClose: {
+    color: colors.textMuted,
+    fontSize: 14,
+  },
   reportMessageText: {
     color: '#f08d91',
     fontSize: 15,
@@ -1623,6 +1935,18 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: '600',
+  },
+  commandText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  commandUsage: {
+    color: colors.textMuted,
+    fontWeight: '400',
+  },
+  commandDescription: {
+    color: colors.textMuted,
+    fontSize: 11,
   },
   mentionChipKind: {
     color: colors.textMuted,
