@@ -20,6 +20,7 @@ import {
   useDirectBlock,
   useUnread,
   useUserProfiles,
+  useDirectTyping,
 } from "@discordia/core";
 import type { Message, PendingMessage } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,6 +35,7 @@ import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
+import { TypingIndicator } from "../components/TypingIndicator";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
@@ -147,6 +149,7 @@ function DirectChat({
     realtime,
     sendBlocked,
   );
+  const typing = useDirectTyping(realtime, conversationId);
   const { markDirectRead, setActiveConversation } = useUnread();
   const [lastVisibleMessageId, setLastVisibleMessageId] = useState<string>();
   const viewabilityConfig = useRef({
@@ -216,6 +219,8 @@ function DirectChat({
   ]);
   const peer = profiles[recipientId];
   const name = peer?.name ?? "Usuario";
+  // En un MD solo puede escribir el otro.
+  const typingNames = typing.typingUserIds.includes(recipientId) ? [name] : [];
   // Llamada de voz privada (1 a 1): el boton va en el encabezado de la conversacion.
   const voice = useVoice();
   // Sin conversacion todavia (chat nuevo, se crea al mandar el primer mensaje) el boton se ve
@@ -278,6 +283,7 @@ function DirectChat({
     sendingRef.current = true;
     setSending(true);
     setDraft("");
+    typing.resetTyping();
     try {
       await chat.send(content);
     } finally {
@@ -574,13 +580,17 @@ function DirectChat({
       <View
         style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
       >
+        <TypingIndicator names={typingNames} />
         <View style={styles.inputPill}>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
             maxLength={2000}
             multiline
-            onChangeText={setDraft}
+            onChangeText={(text) => {
+              setDraft(text);
+              if (inputEnabled && text.trim().length > 0) typing.notifyTyping();
+            }}
             placeholder={
               sendingUnavailable
                 ? "No podés enviar mensajes"

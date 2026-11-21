@@ -91,6 +91,8 @@ vi.mock('@discordia/core', async (importOriginal) => {
       hasMore: false,
       isConnected: true,
       connectionError: null,
+      typingUserIds: [],
+      notifyTyping: () => {},
       send: vi.fn(),
       retry: vi.fn(),
       reload: vi.fn(),
