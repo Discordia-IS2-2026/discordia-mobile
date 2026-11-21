@@ -300,6 +300,47 @@ describe('ChannelScreen con el core compartido', () => {
     await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`));
   });
 
+  it('con el bot de música en el servidor, ! sugiere sus comandos y los completa', async () => {
+    const BOT = 'b0b0b0b0-0000-4000-8000-000000000001';
+    vi.mocked(serversApi.listMembers).mockResolvedValue({
+      data: [
+        { userId: OTHER, membershipId: 'member', joinedAt: '' },
+        { userId: BOT, membershipId: 'bot', joinedAt: '' },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(usersApi.getByIds).mockResolvedValue([
+      { id: OTHER, name: 'Bruno', avatar_url: null },
+      { id: BOT, name: 'MusicBot', avatar_url: null, is_bot: true },
+    ]);
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+
+    fireEvent.change(input, { target: { value: '!' } });
+    expect(await screen.findByRole('button', { name: '!play' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '!skip' })).toBeVisible();
+
+    fireEvent.change(input, { target: { value: '!sk' } });
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '!play' })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '!skip' }));
+    expect(input).toHaveValue('!skip ');
+    expect(screen.queryByRole('button', { name: '!skip' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith('!skip'));
+  });
+
+  it('sin el bot en el servidor, ! no sugiere comandos', async () => {
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+    fireEvent.change(input, { target: { value: '!' } });
+    expect(screen.queryByRole('button', { name: '!play' })).not.toBeInTheDocument();
+  });
+
   it('muestra el nombre en las menciones de los mensajes recibidos', async () => {
     conversation.messages = [
       {

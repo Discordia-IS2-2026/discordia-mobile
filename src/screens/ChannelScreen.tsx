@@ -18,16 +18,21 @@ import type { LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
+  BOT_COMMAND_PREFIX,
   extractMentionedRoleIds,
   extractMentionedUserIds,
+  filterBotCommands,
   filterMentionCandidates,
   filterRoleCandidates,
+  findBotMember,
   getUserErrorMessage,
   isEveryoneMentionQuery,
   memberTimedOutMessage,
   mentionLabel,
   mentionsUser,
+  MUSIC_BOT_COMMANDS,
   myTimeoutNotice,
+  readCommandQuery,
   reportMemberTimedOut,
   roleMentionLabel,
   splitMessageContent,
@@ -42,6 +47,7 @@ import {
   useUnread,
 } from '@discordia/core';
 import type {
+  BotCommand,
   Channel,
   MentionCandidate,
   Message,
@@ -711,6 +717,18 @@ function AuthorizedChannelScreen({
   const roleNames: Record<string, string> = Object.fromEntries(
     roles.map((role) => [role.id, role.name]),
   );
+  // Bot de música en el servidor: al escribir `!` al principio se sugieren sus
+  // comandos (mismo catálogo que la web, en el core compartido).
+  const commandBot = findBotMember(
+    members.map((member) => member.userId),
+    profiles,
+  );
+  const commandQuery =
+    commandBot && sendingAllowed ? readCommandQuery(draft.text) : null;
+  const commandMatches =
+    commandQuery === null
+      ? []
+      : filterBotCommands(MUSIC_BOT_COMMANDS, commandQuery);
   const mention = activeMentionQuery(draft.text, cursor);
   // Miembros y roles comparten el `@`: se muestran juntos (usuarios primero).
   const mentionMatches: MentionSuggestion[] = mention
@@ -748,6 +766,19 @@ function AuthorizedChannelScreen({
     requestAnimationFrame(() => {
       inputRef.current?.setNativeProps({
         selection: { start: inserted.caret, end: inserted.caret },
+      });
+    });
+  }
+
+  /** Reemplaza el `!pl` escrito por `!play ` y deja el caret para los argumentos. */
+  function insertCommand(command: BotCommand) {
+    if (!canSendNow()) return;
+    const text = `${BOT_COMMAND_PREFIX}${command.name} `;
+    setDraft({ text, mentions: [] });
+    setCursor(text.length);
+    requestAnimationFrame(() => {
+      inputRef.current?.setNativeProps({
+        selection: { start: text.length, end: text.length },
       });
     });
   }
@@ -1003,7 +1034,46 @@ function AuthorizedChannelScreen({
         }}
       />
 
-      {sendingAllowed && mention && mentionMatches.length > 0 && (
+      {commandBot && commandMatches.length > 0 && (
+        <ScrollView
+          accessibilityLabel={`Comandos de ${commandBot.name}`}
+          contentContainerStyle={styles.mentionList}
+          keyboardShouldPersistTaps="handled"
+          style={styles.mentionScroller}
+        >
+          {commandMatches.map((command) => (
+            <Pressable
+              accessibilityLabel={`${BOT_COMMAND_PREFIX}${command.name}`}
+              accessibilityRole="button"
+              key={command.name}
+              onPress={() => insertCommand(command)}
+              style={styles.mentionChip}
+            >
+              <Avatar
+                name={commandBot.name}
+                shape="circle"
+                size={32}
+                uri={commandBot.avatar_url}
+              />
+              <View style={styles.commandText}>
+                <Text numberOfLines={1} style={styles.mentionChipText}>
+                  {BOT_COMMAND_PREFIX}
+                  {command.name}
+                  {command.usage ? (
+                    <Text style={styles.commandUsage}> {command.usage}</Text>
+                  ) : null}
+                </Text>
+                <Text numberOfLines={1} style={styles.commandDescription}>
+                  {command.description}
+                </Text>
+              </View>
+              <Text style={styles.mentionChipKind}>{commandBot.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      {sendingAllowed && mention && mentionMatches.length > 0 && commandMatches.length === 0 && (
         <ScrollView
           contentContainerStyle={styles.mentionList}
           keyboardShouldPersistTaps="handled"
@@ -1623,6 +1693,18 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 13,
     fontWeight: '600',
+  },
+  commandText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  commandUsage: {
+    color: colors.textMuted,
+    fontWeight: '400',
+  },
+  commandDescription: {
+    color: colors.textMuted,
+    fontSize: 11,
   },
   mentionChipKind: {
     color: colors.textMuted,
