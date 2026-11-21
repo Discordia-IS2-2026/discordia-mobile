@@ -360,6 +360,126 @@ describe('ChannelScreen con el core compartido', () => {
     expect(screen.queryByText(`<@${OTHER}>`)).not.toBeInTheDocument();
   });
 
+  describe('responder mensajes', () => {
+    const fromBruno: Core.Message = {
+      messageId: 'original',
+      channelId: channel.id,
+      authorId: OTHER,
+      content: '¿quién juega hoy?',
+      mentions: [],
+      edited: false,
+      deleted: false,
+      createdAt: '2026-10-20T00:00:00Z',
+      reactionsCount: 0,
+    };
+    const openSheet = async () => {
+      fireEvent.contextMenu(
+        (await screen.findAllByText('¿quién juega hoy?'))[0]!.closest('button')!,
+      );
+    };
+
+    it('desde la hoja: Responder abre la barra y el envío lleva la cita con mención', async () => {
+      conversation.messages = [fromBruno];
+      openChannel();
+      await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+      await openSheet();
+      fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+
+      expect(screen.getByText(/Respondiendo a/)).toHaveTextContent('Respondiendo a Bruno');
+      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      fireEvent.change(input, { target: { value: 'yo!' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+      await waitFor(() =>
+        expect(conversation.send).toHaveBeenCalledWith('yo!', {
+          replyTo: {
+            messageId: 'original',
+            authorId: OTHER,
+            content: '¿quién juega hoy?',
+            mentions: [],
+            deleted: false,
+          },
+          mentionReplied: true,
+        }),
+      );
+      expect(screen.queryByText(/Respondiendo a/)).not.toBeInTheDocument();
+    });
+
+    it('se puede apagar la mención y cancelar la respuesta', async () => {
+      conversation.messages = [fromBruno];
+      openChannel();
+      await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
+      await openSheet();
+      fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Mención a Bruno activada' }));
+      expect(screen.getByRole('button', { name: 'Mención a Bruno desactivada' })).toBeVisible();
+
+      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      fireEvent.change(input, { target: { value: 'sin avisar' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+      await waitFor(() =>
+        expect(conversation.send).toHaveBeenCalledWith(
+          'sin avisar',
+          expect.objectContaining({ mentionReplied: false }),
+        ),
+      );
+
+      await openSheet();
+      fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar respuesta' }));
+      expect(screen.queryByText(/Respondiendo a/)).not.toBeInTheDocument();
+      fireEvent.change(input, { target: { value: 'normal' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+      await waitFor(() => expect(conversation.send).toHaveBeenLastCalledWith('normal'));
+    });
+
+    it('muestra la cita de una respuesta, prefiriendo el original cargado', async () => {
+      conversation.messages = [
+        fromBruno,
+        {
+          ...fromBruno,
+          messageId: 'respuesta',
+          authorId: ME,
+          content: 'yo juego',
+          replyTo: {
+            messageId: 'original',
+            authorId: OTHER,
+            content: 'texto viejo',
+            mentions: [],
+            deleted: false,
+          },
+        },
+      ];
+      openChannel();
+      expect(
+        await screen.findByRole('button', { name: 'Responde a Bruno: ¿quién juega hoy?' }),
+      ).toBeVisible();
+    });
+
+    it('si el original se borró, la cita lo dice y no es tocable', async () => {
+      conversation.messages = [
+        {
+          ...fromBruno,
+          messageId: 'respuesta',
+          authorId: ME,
+          content: 'yo juego',
+          replyTo: {
+            messageId: 'original',
+            authorId: OTHER,
+            content: '',
+            mentions: [],
+            deleted: true,
+          },
+        },
+      ];
+      openChannel();
+      expect(await screen.findByText('Mensaje original eliminado')).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: 'Responde a un mensaje eliminado' }),
+      ).toBeDisabled();
+    });
+  });
+
   it('reporta el mensaje de otro miembro desde la hoja de mantener presionado', async () => {
     const createReport = vi
       .spyOn(serversApi, 'createReport')
