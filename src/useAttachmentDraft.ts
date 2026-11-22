@@ -36,8 +36,8 @@ export function useAttachmentDraft() {
   );
 
   const pick = useCallback(() => {
-    Alert.alert('Adjuntar', 'JPG, PNG, WebP o PDF de hasta 10 MB.', [
-      { text: 'Foto o imagen', onPress: () => void run(pickImageAttachments) },
+    Alert.alert('Adjuntar', 'Imágenes, videos (MP4, WebM o MOV) o PDF de hasta 10 MB.', [
+      { text: 'Foto o video', onPress: () => void run(pickImageAttachments) },
       { text: 'Archivo', onPress: () => void run(pickDocumentAttachments) },
       { text: 'Cancelar', style: 'cancel' },
     ]);

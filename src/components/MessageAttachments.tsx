@@ -1,10 +1,10 @@
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { formatFileSize, isImageAttachment } from '@discordia/core';
+import { formatFileSize, isImageAttachment, isVideoAttachment } from '@discordia/core';
 import type { AttachmentFile, MessageAttachment } from '@discordia/core';
 
 import { colors, radius, spacing } from '../theme';
-import { FileTextIcon, XIcon } from './icons';
+import { FileTextIcon, VideoIcon, XIcon } from './icons';
 
 /** Lo mínimo para mostrar un adjunto: uno enviado (url) o uno subiéndose (vista previa). */
 interface DisplayAttachment {
@@ -61,7 +61,7 @@ export function MessageAttachments({
           </Pressable>
         ) : (
           <Pressable
-            accessibilityLabel={`Abrir ${item.name}, ${formatFileSize(item.sizeBytes)}`}
+            accessibilityLabel={`${isVideoAttachment(item.contentType) ? 'Reproducir' : 'Abrir'} ${item.name}, ${formatFileSize(item.sizeBytes)}`}
             accessibilityRole="button"
             disabled={pending || !item.url}
             key={item.key}
@@ -69,7 +69,12 @@ export function MessageAttachments({
             style={({ pressed }) => [styles.card, pressed && styles.pressed, pending && styles.pending]}
           >
             <View style={styles.fileIcon}>
-              <FileTextIcon color={colors.textSecondary} size={20} />
+              {/* Videos: abren el reproductor del sistema (sin expo-video por ahora). */}
+              {isVideoAttachment(item.contentType) ? (
+                <VideoIcon color={colors.textSecondary} size={20} />
+              ) : (
+                <FileTextIcon color={colors.textSecondary} size={20} />
+              )}
             </View>
             <View style={styles.fileText}>
               <Text numberOfLines={1} style={styles.fileName}>
@@ -101,7 +106,11 @@ export function AttachmentTray({
             <Image source={{ uri: item.previewUrl }} style={styles.trayThumb} />
           ) : (
             <View style={[styles.trayThumb, styles.fileIcon]}>
-              <FileTextIcon color={colors.textSecondary} size={18} />
+              {isVideoAttachment(item.contentType) ? (
+                <VideoIcon color={colors.textSecondary} size={18} />
+              ) : (
+                <FileTextIcon color={colors.textSecondary} size={18} />
+              )}
             </View>
           )}
           <View style={styles.fileText}>

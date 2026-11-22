@@ -31,6 +31,9 @@ const EXTENSION_TYPES: Record<string, string> = {
   png: 'image/png',
   webp: 'image/webp',
   pdf: 'application/pdf',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
 };
 
 const typeFor = (asset: PickedAsset): string => {
@@ -88,12 +91,12 @@ async function prepare(assets: PickedAsset[], alreadyPicked: number): Promise<Pi
 const nameFromUri = (uri: string, fallback: string) =>
   decodeURIComponent(uri.split('/').pop() ?? '') || fallback;
 
-/** Fotos o imágenes de la galería (varias a la vez). */
+/** Fotos, imágenes o videos de la galería (varios a la vez). */
 export async function pickImageAttachments(alreadyPicked: number): Promise<PickAttachmentsResult> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) return { files: [], problem: null, denied: true };
   const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
+    mediaTypes: ['images', 'videos'],
     allowsMultipleSelection: true,
     selectionLimit: Math.max(1, ATTACHMENT_RULES.maxCount - alreadyPicked),
     quality: 1,
@@ -102,14 +105,14 @@ export async function pickImageAttachments(alreadyPicked: number): Promise<PickA
   return prepare(
     result.assets.map((asset) => ({
       uri: asset.uri,
-      name: asset.fileName ?? nameFromUri(asset.uri, 'imagen.jpg'),
+      name: asset.fileName ?? nameFromUri(asset.uri, asset.type === 'video' ? 'video.mp4' : 'imagen.jpg'),
       mimeType: asset.mimeType,
     })),
     alreadyPicked,
   );
 }
 
-/** Archivos (PDF o imágenes) desde el selector de documentos del sistema. */
+/** Archivos (PDF, imágenes o videos) desde el selector de documentos del sistema. */
 export async function pickDocumentAttachments(alreadyPicked: number): Promise<PickAttachmentsResult> {
   const result = await DocumentPicker.getDocumentAsync({
     type: [...ATTACHMENT_RULES.types],
