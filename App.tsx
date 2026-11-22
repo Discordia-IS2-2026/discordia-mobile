@@ -215,6 +215,16 @@ function AuthenticatedContent() {
           server={route.server}
         />
       );
+    case "thread":
+      return (
+        <ChannelScreen
+          key={`${route.server.id}:${route.thread.id}:${route.messageId ?? ""}`}
+          channel={route.thread}
+          initialMessageId={route.messageId}
+          parentChannel={route.parent}
+          server={route.server}
+        />
+      );
     case "channel-permissions":
       return (
         <ChannelPermissionsScreen
