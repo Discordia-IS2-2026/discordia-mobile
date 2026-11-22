@@ -44,7 +44,8 @@ describe('uploadAvatar', () => {
   it('pide la URL firmada, sube el archivo y devuelve la URL publica', async () => {
     const url = await uploadAvatar({ uri: 'file:///foto.png', mimeType: 'image/png', fileSize: 2048 });
 
-    expect(media.presignAvatar).toHaveBeenCalledWith({ contentType: 'image/png', sizeBytes: 2048 });
+    // Se declara el tamaño del blob que se sube (media lo firma), no el fileSize del picker.
+    expect(media.presignAvatar).toHaveBeenCalledWith({ contentType: 'image/png', sizeBytes: 5 });
     expect(media.uploadToPresignedUrl).toHaveBeenCalledWith(
       { upload_url: 'https://bucket/put', public_url: 'https://cdn/avatar.png' },
       expect.any(Blob),
