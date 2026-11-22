@@ -31,6 +31,7 @@ import {
   mentionLabel,
   mentionsUser,
   MUSIC_BOT_COMMANDS,
+  pinErrorMessage,
   myTimeoutNotice,
   readCommandQuery,
   replyExcerpt,
@@ -83,6 +84,7 @@ import { RenameThreadSheet } from '../components/RenameThreadSheet';
 import { MessageThreadCard, ThreadNotice, placeThreadNotices } from '../components/ThreadNotices';
 import type { ThreadNoticeEvent } from '../components/ThreadNotices';
 import { ThreadsSheet } from '../components/ThreadsSheet';
+import { PinnedMessagesSheet } from '../components/PinnedMessagesSheet';
 import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
@@ -92,6 +94,7 @@ import {
   GiftIcon,
   HashIcon,
   MessageSquareIcon,
+  PinIcon,
   PlusIcon,
   PollIcon,
   SearchIcon,
@@ -124,6 +127,8 @@ interface MessageSheetTarget {
   authorName: string;
   authorId?: string;
   content: string;
+  /** Está fijado: la hoja ofrece "Desfijar mensaje". */
+  pinned?: boolean;
 }
 
 interface ChannelScreenProps {
@@ -281,7 +286,13 @@ function MessageRow({
 
   const openReactions = () => {
     if (!messageId) return;
-    onOpenReactions({ messageId, authorName, authorId, content });
+    onOpenReactions({
+      messageId,
+      authorName,
+      authorId,
+      content,
+      pinned: 'pinned' in message && message.pinned === true,
+    });
   };
 
   const loadAgain = () => {
@@ -350,6 +361,12 @@ function MessageRow({
                 minute: '2-digit',
               })}
             </Text>
+          )}
+          {'pinned' in message && message.pinned && (
+            <View accessibilityLabel="Mensaje fijado" style={styles.pinnedMark}>
+              <PinIcon color={colors.textTertiary} size={11} strokeWidth={1.6} />
+              <Text style={styles.timestamp}>Fijado</Text>
+            </View>
           )}
         </View>
         {'poll' in message && message.poll && messageId ? (
@@ -775,6 +792,10 @@ function AuthorizedChannelScreen({
     lastMessageId,
     typingUserIds,
     notifyTyping,
+    pins,
+    loadPins,
+    pin,
+    unpin,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
     initialMessageId,
     canSend: sendingAllowed,
@@ -908,6 +929,51 @@ function AuthorizedChannelScreen({
     if (!reactionTarget) return;
     const ok = await handleToggleReaction(reactionTarget.messageId, emoji);
     if (ok) closeReactions();
+  };
+
+  // Fijados (como en Discord): los ve cualquiera que lee el canal; fijar y desfijar
+  // requiere PIN_MESSAGES (servers lo calcula por canal; un aislado no lo tiene).
+  const supportsPins = channel.type === 'TEXT' || channel.type === 'THREAD';
+  const canPin =
+    supportsPins &&
+    !timeoutNotice &&
+    (threadDetail?.effectivePermissions ?? channel.effectivePermissions)?.includes(
+      'PIN_MESSAGES',
+    ) === true;
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const [pinsLoading, setPinsLoading] = useState(false);
+  const [pinsError, setPinsError] = useState<string | null>(null);
+  const openPins = async () => {
+    setPinsOpen(true);
+    setPinsLoading(true);
+    setPinsError(null);
+    try {
+      await loadPins();
+    } catch (caught) {
+      setPinsError(pinErrorMessage(caught, 'No se pudieron cargar los mensajes fijados.'));
+    } finally {
+      setPinsLoading(false);
+    }
+  };
+  const togglePin = async (target: MessageSheetTarget) => {
+    closeReactions();
+    try {
+      if (target.pinned) await unpin(target.messageId);
+      else await pin(target.messageId);
+    } catch (caught) {
+      Alert.alert(
+        target.pinned ? 'No se pudo desfijar el mensaje' : 'No se pudo fijar el mensaje',
+        pinErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+    }
+  };
+  const unpinFromSheet = async (messageId: string) => {
+    setPinsError(null);
+    try {
+      await unpin(messageId);
+    } catch (caught) {
+      setPinsError(pinErrorMessage(caught, 'No se pudo desfijar el mensaje.'));
+    }
   };
 
   /** Crea un hilo a partir del mensaje elegido y lo abre. */
@@ -1054,6 +1120,12 @@ function AuthorizedChannelScreen({
         ? [message.replyTo.authorId ?? '', ...message.replyTo.mentions].filter(Boolean)
         : [],
     ),
+    // Autor, menciones y quién fijó cada mensaje fijado.
+    ...(pins ?? []).flatMap((item) => [
+      item.message.authorId,
+      item.pinnedBy,
+      ...item.message.mentions,
+    ]),
   ]);
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
@@ -1272,6 +1344,16 @@ function AuthorizedChannelScreen({
               style={styles.headerIconButton}
             >
               <EllipsisVerticalIcon size={18} />
+            </Pressable>
+          )}
+          {supportsPins && (
+            <Pressable
+              accessibilityLabel="Mensajes fijados"
+              accessibilityRole="button"
+              onPress={() => void openPins()}
+              style={styles.headerIconButton}
+            >
+              <PinIcon size={19} />
             </Pressable>
           )}
           {channel.type === 'TEXT' && (
@@ -1707,6 +1789,18 @@ function AuthorizedChannelScreen({
                 </Pressable>
               )}
 
+            {reactionTarget && canPin && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void togglePin(reactionTarget)}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.replyActionText}>
+                  {reactionTarget.pinned ? 'Desfijar mensaje' : 'Fijar mensaje'}
+                </Text>
+              </Pressable>
+            )}
+
             {canReportTarget && (
               <Pressable
                 accessibilityRole="button"
@@ -1743,6 +1837,23 @@ function AuthorizedChannelScreen({
           onClose={() => setReportingMessage(null)}
         />
       )}
+
+      <PinnedMessagesSheet
+        currentUserId={user?.id ?? null}
+        error={pinsError}
+        loading={pinsLoading}
+        onClose={() => setPinsOpen(false)}
+        onJump={(messageId) => {
+          setPinsOpen(false);
+          jumpToMessage(messageId);
+        }}
+        onRetry={() => void openPins()}
+        onUnpin={canPin ? (messageId) => void unpinFromSheet(messageId) : undefined}
+        pins={pins}
+        profiles={profiles}
+        renderContent={(message) => replyExcerpt(message.content, profiles, roleNames)}
+        visible={pinsOpen}
+      />
 
       <RenameThreadSheet
         currentName={threadName}
@@ -2139,6 +2250,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 8,
+  },
+  pinnedMark: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 2,
   },
   author: {
     flexShrink: 1,

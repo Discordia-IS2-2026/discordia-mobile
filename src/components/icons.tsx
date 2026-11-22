@@ -21,6 +21,7 @@ import {
   MonitorUp,
   Phone,
   PhoneOff,
+  Pin,
   Plus,
   Search,
   Send,
@@ -140,6 +141,10 @@ export function PollIcon({ size = 18, color = defaults.color, strokeWidth = defa
 
 export function PencilIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Pencil color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PinIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Pin color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function MessageSquareIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
