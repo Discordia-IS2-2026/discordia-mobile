@@ -50,6 +50,8 @@ vi.mock("@discordia/core", async (original) => {
       ...core.useChannelConversation(id, options),
       isConnected: true,
       connectionError: null,
+      typingUserIds: [],
+      notifyTyping: () => {},
     }),
     useUnread: () => ({
       markChannelRead: vi.fn(),
