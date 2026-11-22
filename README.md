@@ -348,6 +348,30 @@ Las pruebas de UI usan adaptadores de componentes nativos en jsdom, con la
 navegación y los hooks reales. Los gestos, teclado y diseño se verifican en un
 dispositivo o emulador.
 
+## Amigos
+
+Misma funcionalidad que la web (US Amigos), con el `FriendsProvider` de
+`@discordia/core`, montado en `App.tsx` adentro de `MobileUnreadProvider`.
+
+- **Pantalla** `src/screens/FriendsScreen.tsx` (ruta `{ name: "friends", tab? }`), desde
+  la fila *Amigos* de Mensajes directos:
+  - *Amigos*: primero los conectados; tocar abre el MD y mantener presionado ofrece
+    eliminarlo.
+  - *Pendientes*: aceptar o rechazar las recibidas y cancelar las enviadas.
+  - *Agregar*: por nombre de usuario exacto.
+- **Acciones por usuario** (`src/friends/FriendActions.tsx`): en el perfil público y en
+  las acciones de un miembro (`MembersScreen`). Los errores van en un `Alert` con el
+  texto de `friendErrorMessage`.
+- **Aviso en vivo** (`src/friends/FriendRequestWatcher.tsx`): un `Alert` "X te envió una
+  solicitud de amistad" con *Ver*, igual que el de reportes. No se muestra si ya estás en
+  la pantalla de Amigos. Con la app cerrada no hay push (pendiente).
+- **Contadores:** las solicitudes recibidas suman en *Mensajes directos* del inicio y en
+  la fila *Amigos*.
+- **Bloquear corta la amistad:** `DirectBlockControl` borra la amistad (o la solicitud)
+  después de bloquear.
+
+Tests: `scripts/friends.test.tsx` (`npm run test:editor`).
+
 ## Reordenar canales y categorías
 
 El propietario puede activar **Editar orden** en la pantalla del servidor.

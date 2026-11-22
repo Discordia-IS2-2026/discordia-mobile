@@ -903,6 +903,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Transferir propiedad",
         "Reportar",
         // El owner modera: también puede aislar temporalmente (antes de expulsar y vetar).
@@ -921,6 +923,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Reportar",
         "Bloquear usuario",
         "Cancelar",
@@ -934,6 +938,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Reportar",
         "Bloquear usuario",
         "Cancelar",

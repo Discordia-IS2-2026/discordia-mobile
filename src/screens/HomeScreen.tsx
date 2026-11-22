@@ -19,6 +19,7 @@ import {
   useAuth,
   useMembershipEvents,
   useNotificationSettings,
+  useFriends,
   useUnread,
   useUserProfiles,
 } from '@discordia/core';
@@ -34,7 +35,7 @@ import { ServerRail } from '../components/ServerRail';
 import { MessageSquareIcon, PlusIcon } from '../components/icons';
 import { NotificationBell } from '../components/NotificationBell';
 import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
-import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
+import { friendRequestsLabel, mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
@@ -178,10 +179,15 @@ export function HomeScreen() {
   const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
-  const directsLabel =
-    totalDirectUnreadCount > 0
-      ? `Mensajes directos, ${unreadMessagesLabel(totalDirectUnreadCount)}`
-      : 'Mensajes directos';
+  // Amigos: las solicitudes recibidas también suman en Mensajes directos (como Discord).
+  const { pendingCount } = useFriends();
+  const directsLabel = [
+    'Mensajes directos',
+    totalDirectUnreadCount > 0 && unreadMessagesLabel(totalDirectUnreadCount),
+    pendingCount > 0 && friendRequestsLabel(pendingCount),
+  ]
+    .filter(Boolean)
+    .join(', ');
   const [isMarkingAll, setIsMarkingAll] = useState(false);
 
   const load = useCallback(() => {
@@ -269,7 +275,10 @@ export function HomeScreen() {
             <Text style={styles.serverName}>Mensajes directos</Text>
             <Text style={styles.serverMeta}>Conversaciones privadas</Text>
           </View>
-          <MentionBadge count={totalDirectUnreadCount} label={unreadMessagesLabel} />
+          <MentionBadge
+            count={totalDirectUnreadCount + pendingCount}
+            label={pendingCount > 0 ? (count) => `${count} avisos sin ver` : unreadMessagesLabel}
+          />
         </Pressable>
 
         {hasUnread && (

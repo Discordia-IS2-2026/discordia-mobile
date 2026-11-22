@@ -9,14 +9,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useAuth, useUnread, useUserProfiles } from "@discordia/core";
+import { useAuth, useFriends, useUnread, useUserProfiles } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "../components/Avatar";
 import { ServerRail } from "../components/ServerRail";
 import { MentionBadge } from "../components/MentionBadge";
 import { MessageSquareIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "../components/icons";
 import { useDirectMessages } from "../directMessages";
-import { unreadMessagesLabel } from "../mentionCount";
+import { friendRequestsLabel, unreadMessagesLabel } from "../mentionCount";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 
@@ -34,6 +34,7 @@ export function DirectMessagesScreen() {
     realtime,
   } = useDirectMessages();
   const { directUnreadCount } = useUnread();
+  const { pendingCount } = useFriends();
   const [query, setQuery] = useState("");
   const profiles = useUserProfiles(
     conversations.flatMap((item) =>
@@ -99,6 +100,19 @@ export function DirectMessagesScreen() {
           </Pressable>
         </View>
       )}
+      {/* Amigos (US Amigos): lista, solicitudes y agregar por nombre de usuario. */}
+      <Pressable
+        accessibilityLabel={
+          pendingCount > 0 ? `Amigos, ${friendRequestsLabel(pendingCount)}` : "Amigos"
+        }
+        accessibilityRole="button"
+        onPress={() => go({ name: "friends" })}
+        style={({ pressed }) => [styles.friendsRow, pressed && styles.pressed]}
+      >
+        <UsersIcon color={colors.textSecondary} size={18} />
+        <Text style={styles.friendsText}>Amigos</Text>
+        <MentionBadge count={pendingCount} label={friendRequestsLabel} />
+      </Pressable>
       <View style={styles.searchRow}>
         <View style={styles.searchField}>
           <SearchIcon color={colors.textTertiary} size={16} />
@@ -225,6 +239,18 @@ const styles = StyleSheet.create({
   title: { color: colors.textStrong, fontSize: 15, lineHeight: 22, fontWeight: "600" },
   subtitle: { color: colors.textTertiary, fontSize: 10, lineHeight: 12 },
   searchRow: { paddingHorizontal: 12, paddingTop: 12 },
+  friendsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginHorizontal: 12,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: colors.panelElevated,
+  },
+  friendsText: { flex: 1, color: colors.text, fontSize: 14, fontWeight: "600" },
   searchField: {
     height: 39,
     flexDirection: "row",

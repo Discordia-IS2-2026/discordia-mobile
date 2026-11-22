@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useDirectBlock } from "@discordia/core";
+import { useDirectBlock, useFriends } from "@discordia/core";
 import { colors, radius, spacing } from "../theme";
 
 interface Props {
@@ -44,6 +44,7 @@ export function DirectBlockActions({
   block: ReturnType<typeof useDirectBlock>;
 }) {
   const scope = `${actorId?.toLowerCase()}:${userId.toLowerCase()}`;
+  const friends = useFriends();
   const latest = useRef({ scope, block });
   latest.current = { scope, block };
   const confirming = useRef(false);
@@ -70,7 +71,7 @@ export function DirectBlockActions({
       `¿Querés ${blocked ? "desbloquear" : "bloquear"} a ${userName}? ${
         blocked
           ? "Se quitará tu bloqueo. Podrán intercambiar mensajes si no hay otro bloqueo activo."
-          : "No podrán intercambiar mensajes directos. Podés desbloquearlo después."
+          : "No podrán intercambiar mensajes directos y, si son amigos, dejarán de serlo. Podés desbloquearlo después."
       }`,
       [
         {
@@ -92,7 +93,13 @@ export function DirectBlockActions({
               current.block.blocked !== blocked
             )
               return;
-            await current.block.toggle();
+            const changed = await current.block.toggle();
+            // Amigos: bloquear también corta la amistad o la solicitud pendiente
+            // (users no se entera del bloqueo solo). Si falla, ya no se pueden
+            // escribir ni mandar solicitudes igual.
+            if (changed && !blocked && friends.relationshipOf(userId) !== "none") {
+              void friends.remove(userId).catch(() => undefined);
+            }
           },
         },
       ],
