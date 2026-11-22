@@ -630,15 +630,9 @@ function AuthorizedChannelScreen({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameSaving, setRenameSaving] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
-  // Igual que el backend: el autor del hilo o quien administra el servidor.
-  const canManageThread =
-    isThread &&
-    Boolean(
-      (user && channel.ownerId === user.id) ||
-        (threadDetail?.effectivePermissions ?? channel.effectivePermissions)?.includes(
-          'ADMINISTRATOR',
-        ),
-    );
+  // Igual que el backend: renombrar y archivar es solo de quien inició el hilo
+  // (ni el owner del servidor ni un administrador pueden hacerlo por él).
+  const canManageThread = isThread && Boolean(user && channel.ownerId === user.id);
   const toggleThreadArchived = async () => {
     if (!isThread || !canManageThread) return;
     try {
@@ -1320,8 +1314,7 @@ function AuthorizedChannelScreen({
       {isThread && threadArchived && (
         <View style={styles.archivedBar}>
           <Text style={styles.archivedText}>
-            Este hilo está archivado. Solo el autor o un administrador pueden
-            desarchivarlo.
+            Este hilo está archivado. Solo quien lo inició puede desarchivarlo.
           </Text>
         </View>
       )}
