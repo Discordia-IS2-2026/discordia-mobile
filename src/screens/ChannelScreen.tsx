@@ -85,6 +85,7 @@ import { MessageThreadCard, ThreadNotice, placeThreadNotices } from '../componen
 import type { ThreadNoticeEvent } from '../components/ThreadNotices';
 import { ThreadsSheet } from '../components/ThreadsSheet';
 import { PinnedMessagesSheet } from '../components/PinnedMessagesSheet';
+import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
@@ -796,6 +797,7 @@ function AuthorizedChannelScreen({
     loadPins,
     pin,
     unpin,
+    remove,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
     initialMessageId,
     canSend: sendingAllowed,
@@ -964,6 +966,16 @@ function AuthorizedChannelScreen({
       Alert.alert(
         target.pinned ? 'No se pudo desfijar el mensaje' : 'No se pudo fijar el mensaje',
         pinErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+    }
+  };
+  const removeNotice = async (messageId: string) => {
+    try {
+      await remove(messageId);
+    } catch (caught) {
+      Alert.alert(
+        'No se pudo eliminar el aviso',
+        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
       );
     }
   };
@@ -1552,6 +1564,26 @@ function AuthorizedChannelScreen({
               ? placedNotices.trailing
               : undefined;
           const sourceThread = rowMessageId ? threadsBySource.get(rowMessageId) : undefined;
+
+          // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
+          if (!pendingItem && 'system' in resolved && resolved.system) {
+            return (
+              <>
+                {notices?.map(renderNotice)}
+                {!resolved.deleted && (
+                  <PinNotice
+                    actorName={profile?.name ?? 'Alguien'}
+                    isOwn={resolved.authorId === user?.id}
+                    message={resolved}
+                    onJump={jumpToMessage}
+                    onOpenPins={() => void openPins()}
+                    onRemove={(id) => void removeNotice(id)}
+                    scope="este canal"
+                  />
+                )}
+              </>
+            );
+          }
 
           return (
             <>

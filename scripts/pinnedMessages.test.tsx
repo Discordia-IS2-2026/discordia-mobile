@@ -6,6 +6,9 @@ import type { PinnedMessage } from '@discordia/core';
 
 import { permissionLabels } from '../src/roles/permissionLabels';
 import { PinnedMessagesSheet } from '../src/components/PinnedMessagesSheet';
+import { PinNotice } from '../src/components/PinNotice';
+
+const alert = vi.hoisted(() => vi.fn());
 
 vi.mock('react-native', async () => {
   const { createElement: h } = await import('react');
@@ -14,17 +17,35 @@ vi.mock('react-native', async () => {
     View: container,
     ScrollView: container,
     ActivityIndicator: () => h('span', null, 'cargando'),
-    Text: ({ children }: { children?: React.ReactNode }) => h('span', null, children),
+    Alert: { alert },
+    Text: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) =>
+      onPress ? h('button', { type: 'button', onClick: onPress }, children) : h('span', null, children),
     Image: () => h('img', { alt: '' }),
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       accessibilityLabel,
     }: {
       children?: React.ReactNode;
       onPress?: () => void;
+      onLongPress?: () => void;
       accessibilityLabel?: string;
-    }) => h('button', { type: 'button', onClick: onPress, 'aria-label': accessibilityLabel }, children),
+    }) =>
+      h(
+        onPress ? 'button' : 'div',
+        {
+          type: onPress ? 'button' : undefined,
+          onClick: onPress,
+          onContextMenu: (event: React.MouseEvent) => {
+            event.preventDefault();
+            onLongPress?.();
+          },
+          'aria-label': accessibilityLabel,
+          'data-testid': onPress ? undefined : 'pressable',
+        },
+        children,
+      ),
     Modal: ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
       visible ? h('div', { role: 'dialog' }, children) : null,
     StyleSheet: { create: (styles: unknown) => styles, absoluteFill: {} },
@@ -122,5 +143,51 @@ describe('PinnedMessagesSheet (mobile)', () => {
 
   it('el editor de roles conoce el permiso de fijar mensajes', () => {
     expect(permissionLabels.PIN_MESSAGES.title).toBe('Fijar mensajes');
+  });
+});
+
+describe('PinNotice (mobile)', () => {
+  const notice = {
+    ...pin.message,
+    messageId: 'notice-1',
+    authorId: 'mod',
+    content: '',
+    pinned: undefined,
+    system: { type: 'pin' as const, pinnedMessageId: 'msg-1' },
+  };
+
+  it('dice quién fijó y lleva al mensaje o a la lista', () => {
+    const onJump = vi.fn();
+    const onOpenPins = vi.fn();
+    render(
+      <PinNotice
+        actorName="Moderadora"
+        isOwn={false}
+        message={notice}
+        onJump={onJump}
+        onOpenPins={onOpenPins}
+        scope="este chat"
+      />,
+    );
+    expect(screen.getByText('Moderadora')).toBeInTheDocument();
+    expect(screen.getByText(/en este chat\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('un mensaje'));
+    expect(onJump).toHaveBeenCalledWith('msg-1');
+    fireEvent.click(screen.getByText('Ver todos los fijados'));
+    expect(onOpenPins).toHaveBeenCalled();
+  });
+
+  it('quien fijó lo puede borrar manteniendo presionado', () => {
+    const onRemove = vi.fn();
+    alert.mockImplementation(
+      (_title: string, _body: string, buttons: { text: string; onPress?: () => void }[]) =>
+        buttons.find((button) => button.text === 'Eliminar')?.onPress?.(),
+    );
+    render(
+      <PinNotice actorName="Yo" isOwn message={notice} onRemove={onRemove} scope="este canal" />,
+    );
+    expect(screen.getByText('Tú')).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByTestId('pressable'));
+    expect(onRemove).toHaveBeenCalledWith('notice-1');
   });
 });
