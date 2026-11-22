@@ -20,6 +20,7 @@ import {
   useDirectBlock,
   useUnread,
   useUserProfiles,
+  useDirectTyping,
 } from "@discordia/core";
 import type { Message, PendingMessage } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,6 +35,8 @@ import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
+import { TypingIndicator } from "../components/TypingIndicator";
+import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
@@ -147,6 +150,7 @@ function DirectChat({
     realtime,
     sendBlocked,
   );
+  const typing = useDirectTyping(realtime, conversationId);
   const { markDirectRead, setActiveConversation } = useUnread();
   const [lastVisibleMessageId, setLastVisibleMessageId] = useState<string>();
   const viewabilityConfig = useRef({
@@ -216,6 +220,8 @@ function DirectChat({
   ]);
   const peer = profiles[recipientId];
   const name = peer?.name ?? "Usuario";
+  // En un MD solo puede escribir el otro.
+  const typingNames = typing.typingUserIds.includes(recipientId) ? [name] : [];
   // Llamada de voz privada (1 a 1): el boton va en el encabezado de la conversacion.
   const voice = useVoice();
   // Sin conversacion todavia (chat nuevo, se crea al mandar el primer mensaje) el boton se ve
@@ -263,8 +269,14 @@ function DirectChat({
       .reverse()
       .map((message): ChatRow => ({ kind: "message", message })),
   ];
+  // Se puede escribir y enviar mientras cargan el historial y el estado de bloqueo:
+  // el servidor rechaza un MD bloqueado y el texto vuelve al campo (sendBlocked).
   const inputEnabled =
-    !chat.isLoading && !chat.error && block.canSend === true && !block.busy;
+    !chat.error &&
+    block.canSend !== false &&
+    block.blocked !== true &&
+    !(block.error !== null && block.canSend !== true);
+  const showReconnecting = useDelayedFlag(!realtime.isConnected, CONNECTION_NOTICE_DELAY_MS);
   const sendingUnavailable = block.blocked === true || block.canSend === false;
   const canSend =
     inputEnabled &&
@@ -278,6 +290,7 @@ function DirectChat({
     sendingRef.current = true;
     setSending(true);
     setDraft("");
+    typing.resetTyping();
     try {
       await chat.send(content);
     } finally {
@@ -378,9 +391,9 @@ function DirectChat({
             {name}
           </Text>
           <Text
-            style={[styles.muted, !realtime.isConnected && styles.offline]}
+            style={[styles.muted, showReconnecting && styles.offline]}
           >
-            {realtime.isConnected ? "En línea" : "Reconectando…"}
+            {showReconnecting ? "Reconectando…" : "En línea"}
           </Text>
         </View>
         <Pressable
@@ -574,13 +587,17 @@ function DirectChat({
       <View
         style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
       >
+        <TypingIndicator names={typingNames} />
         <View style={styles.inputPill}>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
             maxLength={2000}
             multiline
-            onChangeText={setDraft}
+            onChangeText={(text) => {
+              setDraft(text);
+              if (inputEnabled && text.trim().length > 0) typing.notifyTyping();
+            }}
             placeholder={
               sendingUnavailable
                 ? "No podés enviar mensajes"

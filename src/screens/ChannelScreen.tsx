@@ -102,6 +102,8 @@ import {
   useRecentReactions,
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
+import { TypingIndicator } from '../components/TypingIndicator';
+import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
 
 /** Mensaje sobre el que se abrió la hoja de reacciones (mantener presionado). */
@@ -737,6 +739,8 @@ function AuthorizedChannelScreen({
     toggleReaction,
     loadReactions,
     lastMessageId,
+    typingUserIds,
+    notifyTyping,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
     initialMessageId,
     canSend: sendingAllowed,
@@ -817,15 +821,16 @@ function AuthorizedChannelScreen({
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
-  const canSend =
-    wireContent.length > 0 && sendingAllowed && !isLoading && !error;
+  // Mientras carga el historial también se puede enviar: el core lo encola y lo
+  // manda al terminar (useChannelConversation).
+  const canSend = wireContent.length > 0 && sendingAllowed && !error;
   const canSendNow = () =>
     sendingAllowed &&
     access.isReady() &&
     (deniedRevisionRef.current === null ||
       access.revision > deniedRevisionRef.current) &&
-    !isLoading &&
     !error;
+  const showReconnecting = useDelayedFlag(!isConnected, CONNECTION_NOTICE_DELAY_MS);
 
   // Al cambiar de canal no queremos arrastrar la hoja de reacciones abierta.
   useEffect(() => {
@@ -1013,6 +1018,8 @@ function AuthorizedChannelScreen({
     name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
     avatarUrl: profiles[member.userId]?.avatar_url ?? null,
   }));
+  // "Está escribiendo…": los miembros ya están en `profiles`.
+  const typingNames = typingUserIds.map((id) => profiles[id]?.name ?? 'Alguien');
   const roleCandidates: RoleMentionCandidate[] = roles.map((role) => ({
     roleId: role.id,
     name: role.name,
@@ -1201,7 +1208,7 @@ function AuthorizedChannelScreen({
             </Text>
             <Text
               numberOfLines={1}
-              style={[styles.subtitle, (!isConnected || connectionError) && styles.subtitleOffline]}
+              style={[styles.subtitle, (showReconnecting || connectionError) && styles.subtitleOffline]}
             >
               {connectionError ??
                 (isConnected
@@ -1721,6 +1728,7 @@ function AuthorizedChannelScreen({
       />
 
       <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+        <TypingIndicator names={typingNames} />
         {replyTarget && (
           <View style={styles.replyBanner}>
             <Text numberOfLines={1} style={styles.replyBannerText}>
@@ -1799,7 +1807,10 @@ function AuthorizedChannelScreen({
             editable={sendingAllowed}
             maxLength={2000}
             multiline
-            onChangeText={(text) => setDraft((current) => updateMentionDraft(current, text))}
+            onChangeText={(text) => {
+              setDraft((current) => updateMentionDraft(current, text));
+              if (sendingAllowed && text.trim().length > 0) notifyTyping();
+            }}
             onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
             placeholder={
               timeoutNotice
