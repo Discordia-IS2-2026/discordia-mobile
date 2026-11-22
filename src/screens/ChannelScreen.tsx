@@ -67,7 +67,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { Avatar, avatarColor } from '../components/Avatar';
+import { ActionSheet } from '../components/ActionSheet';
+import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { PollCard } from '../components/PollCard';
+import { PollVotersSheet } from '../components/PollVotersSheet';
 import {
   AttachmentTray,
   MessageAttachments,
@@ -89,6 +93,7 @@ import {
   HashIcon,
   MessageSquareIcon,
   PlusIcon,
+  PollIcon,
   SearchIcon,
   SendIcon,
   SmileIcon,
@@ -171,6 +176,9 @@ function MessageRow({
   reactionsLocked = null,
   replyPreview = null,
   onPressReply,
+  onVotePoll,
+  onEndPoll,
+  onShowPollVoters,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -196,6 +204,10 @@ function MessageRow({
   replyPreview?: ReplyPreviewData | null;
   /** Ir al mensaje citado. */
   onPressReply?: () => void;
+  /** Encuestas: votar (answerIds [] quita el voto), terminar y ver votantes. */
+  onVotePoll?: (messageId: string, answerIds: number[]) => Promise<void>;
+  onEndPoll?: (messageId: string) => Promise<void>;
+  onShowPollVoters?: (messageId: string) => void;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -340,7 +352,17 @@ function MessageRow({
             </Text>
           )}
         </View>
-        {(content.length > 0 || rowAttachments.length === 0) && (
+        {'poll' in message && message.poll && messageId ? (
+          <PollCard
+            currentUserId={currentUserId}
+            disabledReason={reactionsLocked}
+            isAuthor={isOwn}
+            onEnd={onEndPoll ? () => onEndPoll(messageId) : undefined}
+            onShowVoters={onShowPollVoters ? () => onShowPollVoters(messageId) : undefined}
+            onVote={onVotePoll ? (answerIds) => onVotePoll(messageId, answerIds) : undefined}
+            poll={message.poll}
+          />
+        ) : (content.length > 0 || rowAttachments.length === 0) && (
         <Text
           style={[
             styles.content,
@@ -753,6 +775,9 @@ function AuthorizedChannelScreen({
     reactionDetails,
     toggleReaction,
     loadReactions,
+    createPoll,
+    votePoll,
+    endPoll,
     lastMessageId,
     typingUserIds,
     notifyTyping,
@@ -923,6 +948,13 @@ function AuthorizedChannelScreen({
   const alignedMessageRef = useRef<string | null>(null);
   const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [creatingPoll, setCreatingPoll] = useState(false);
+  const [votersMessageId, setVotersMessageId] = useState<string | null>(null);
+  // La encuesta se lee de los mensajes: la lista de votantes sigue los votos en vivo.
+  const votersPoll = votersMessageId
+    ? (messages.find((item) => item.messageId === votersMessageId)?.poll ?? null)
+    : null;
 
   useEffect(() => () => {
     if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
@@ -1491,6 +1523,9 @@ function AuthorizedChannelScreen({
                   if (pendingItem) discard(pendingItem.clientMsgId);
                 }}
                 onToggleReaction={handleToggleReaction}
+                onVotePoll={votePoll}
+                onEndPoll={endPoll}
+                onShowPollVoters={setVotersMessageId}
                 reactionsLocked={timeoutNotice}
                 reactionDetail={
                   'messageId' in resolved
@@ -1799,11 +1834,11 @@ function AuthorizedChannelScreen({
         />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
-            accessibilityLabel="Adjuntar"
+            accessibilityLabel="Más opciones"
             accessibilityRole="button"
-            accessibilityState={{ disabled: !sendingAllowed }}
-            disabled={!sendingAllowed}
-            onPress={attachmentDraft.pick}
+            accessibilityState={{ disabled: !sendingAllowed || Boolean(timeoutNotice) }}
+            disabled={!sendingAllowed || Boolean(timeoutNotice)}
+            onPress={() => setPlusMenuOpen(true)}
             style={styles.plus}
           >
             <PlusIcon size={16} strokeWidth={1.2} />
@@ -1889,6 +1924,48 @@ function AuthorizedChannelScreen({
         recentEmojis={recentReactions}
         visible={composerEmojiOpen}
       />
+      {/* Se montan solo abiertas: no cargan nada mientras el composer está en uso. */}
+      {plusMenuOpen && (
+      <ActionSheet
+        onClose={() => setPlusMenuOpen(false)}
+        title="Agregar al mensaje"
+        visible
+      >
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setPlusMenuOpen(false);
+            void attachmentDraft.pick();
+          }}
+          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
+        >
+          <PlusIcon size={18} />
+          <Text style={styles.plusMenuText}>Subir un archivo</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setPlusMenuOpen(false);
+            setCreatingPoll(true);
+          }}
+          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
+        >
+          <PollIcon size={18} />
+          <Text style={styles.plusMenuText}>Crear encuesta</Text>
+        </Pressable>
+      </ActionSheet>
+      )}
+      {creatingPoll && (
+        <CreatePollSheet
+          onClose={() => setCreatingPoll(false)}
+          onCreate={createPoll}
+          recentEmojis={recentReactions}
+          visible
+        />
+      )}
+      {votersPoll && (
+        <PollVotersSheet onClose={() => setVotersMessageId(null)} poll={votersPoll} />
+      )}
       </KeyboardAvoidingView>
     </View>
   );
@@ -2411,6 +2488,16 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: colors.panelElevated,
   },
+  plusMenuAction: {
+    alignItems: 'center',
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  plusMenuActionPressed: { backgroundColor: colors.panelElevated },
+  plusMenuText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   plus: {
     width: 30,
     height: 30,
