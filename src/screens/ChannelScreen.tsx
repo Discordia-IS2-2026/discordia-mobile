@@ -874,11 +874,9 @@ function AuthorizedChannelScreen({
     if (channel.type !== 'TEXT' || creatingThread) return;
     setCreatingThread(true);
     try {
-      const name =
-        target.content.trim().split('\n')[0]?.trim().slice(0, 100) ||
-        'Nuevo hilo';
+      // Arranca con un nombre genérico que después se puede renombrar.
       const created = await serversApi.createThread(server.id, channel.id, {
-        name,
+        name: 'Nuevo hilo',
         sourceMessageId: target.messageId,
       });
       closeReactions();
