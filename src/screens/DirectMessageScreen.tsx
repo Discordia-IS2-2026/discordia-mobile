@@ -28,8 +28,14 @@ import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
+import {
+  AttachmentTray,
+  MessageAttachments,
+  pendingAttachments,
+  sentAttachments,
+} from "../components/MessageAttachments";
 import { ServerRail } from "../components/ServerRail";
-import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, SendIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PlusIcon, SendIcon } from "../components/icons";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
@@ -37,6 +43,7 @@ import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
+import { useAttachmentDraft } from "../useAttachmentDraft";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "😮", "😢"];
 const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
@@ -278,10 +285,12 @@ function DirectChat({
     !(block.error !== null && block.canSend !== true);
   const showReconnecting = useDelayedFlag(!realtime.isConnected, CONNECTION_NOTICE_DELAY_MS);
   const sendingUnavailable = block.blocked === true || block.canSend === false;
+  const attachmentDraft = useAttachmentDraft();
+  // Con adjuntos el texto puede ir vacío.
   const canSend =
     inputEnabled &&
     !sending &&
-    Boolean(draft.trim()) &&
+    (Boolean(draft.trim()) || attachmentDraft.attachments.length > 0) &&
     draft.trim().length <= 2000;
 
   async function send() {
@@ -290,9 +299,10 @@ function DirectChat({
     sendingRef.current = true;
     setSending(true);
     setDraft("");
+    const attachments = attachmentDraft.take();
     typing.resetTyping();
     try {
-      await chat.send(content);
+      await chat.send(content, { attachments });
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -517,9 +527,15 @@ function DirectChat({
               <View style={[styles.messageRow, styles.messageRowOwn]}>
                 <View style={[styles.body, styles.bodyOwn]}>
                   <View style={[styles.bubble, styles.bubbleOwn]}>
-                    <Text style={[styles.content, styles.contentOwn]}>
-                      {item.pending.content}
-                    </Text>
+                    {item.pending.content.length > 0 && (
+                      <Text style={[styles.content, styles.contentOwn]}>
+                        {item.pending.content}
+                      </Text>
+                    )}
+                    <MessageAttachments
+                      attachments={pendingAttachments(item.pending.attachments)}
+                      pending
+                    />
                     <Text style={[styles.time, styles.timeOwn]}>
                       {item.pending.status === "failed"
                         ? "No enviado"
@@ -529,13 +545,23 @@ function DirectChat({
                   {item.pending.status === "failed" && (
                     <>
                       <Text style={styles.error}>{item.pending.error}</Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={!inputEnabled || sending}
-                        onPress={() => void chat.retry(item.pending.clientMsgId)}
-                      >
-                        <Text style={styles.link}>Reintentar envío</Text>
-                      </Pressable>
+                      {item.pending.blocked && chat.discard ? (
+                        // Un adjunto rechazado (formato o tamaño) no se reintenta igual.
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => chat.discard?.(item.pending.clientMsgId)}
+                        >
+                          <Text style={styles.link}>Descartar</Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={!inputEnabled || sending}
+                          onPress={() => void chat.retry(item.pending.clientMsgId)}
+                        >
+                          <Text style={styles.link}>Reintentar envío</Text>
+                        </Pressable>
+                      )}
                     </>
                   )}
                 </View>
@@ -588,7 +614,22 @@ function DirectChat({
         style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
       >
         <TypingIndicator names={typingNames} />
+        <AttachmentTray
+          attachments={attachmentDraft.attachments}
+          onRemove={attachmentDraft.remove}
+        />
         <View style={styles.inputPill}>
+          <Pressable
+            accessibilityLabel="Adjuntar"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !inputEnabled }}
+            disabled={!inputEnabled}
+            hitSlop={6}
+            onPress={attachmentDraft.pick}
+            style={styles.attach}
+          >
+            <PlusIcon size={16} strokeWidth={1.2} />
+          </Pressable>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
@@ -794,9 +835,12 @@ function DirectMessageRow({
       <View style={[styles.body, own && styles.bodyOwn]}>
         {!own ? <Text style={styles.author}>{name}</Text> : null}
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
-          <Text selectable style={[styles.content, own && styles.contentOwn]}>
-            {message.content}
-          </Text>
+          {(message.content.length > 0 || !message.attachments?.length) && (
+            <Text selectable style={[styles.content, own && styles.contentOwn]}>
+              {message.content}
+            </Text>
+          )}
+          <MessageAttachments attachments={sentAttachments(message.attachments)} />
           <Text style={[styles.time, own && styles.timeOwn]}>
             {new Date(message.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
@@ -962,6 +1006,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     backgroundColor: colors.panel,
+  },
+  attach: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.input,
   },
   inputPill: {
     flexDirection: "row",
