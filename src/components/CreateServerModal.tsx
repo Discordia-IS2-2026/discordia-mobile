@@ -29,7 +29,7 @@ export function CreateServerModal({ onClose }: { onClose: () => void }) {
       const server = await serversApi.create({ name: name.trim() });
       await reload();
       onClose();
-      go({ name: 'server', server, key: Date.now() });
+      go({ name: 'server', server, key: Date.now(), openDefaultChannel: true });
     } catch (caught) {
       setError(getUserErrorMessage(caught, 'No pudimos crear el servidor.'));
     } finally {

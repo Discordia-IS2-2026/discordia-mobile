@@ -84,7 +84,10 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
               accessibilityLabel={label}
               accessibilityRole="tab"
               key={server.id}
-              onPress={() => go({ name: 'server', server, key: Date.now() })}
+              // En el servidor abierto vuelve a la lista de canales; en otro, entra a su canal predeterminado.
+              onPress={() =>
+                go({ name: 'server', server, key: Date.now(), openDefaultChannel: !active })
+              }
               style={styles.item}
             >
               {active ? <View style={styles.indicator} /> : null}

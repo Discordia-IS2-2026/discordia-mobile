@@ -17,6 +17,7 @@ import {
 
 import {
   clearServerPermissionsCache,
+  defaultServerChannel,
   getUserErrorMessage,
   invitesApi,
   serversApi,
@@ -73,6 +74,8 @@ import { decorateVoiceRows } from "../voice/voiceLogic";
 
 interface ServerScreenProps {
   server: ServerSummary;
+  /** Recién entrado al servidor: abrir su canal predeterminado. */
+  openDefaultChannel?: boolean;
 }
 
 function SettingsModal({
@@ -722,7 +725,7 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server: routeServer }: ServerScreenProps) {
+export function ServerScreen({ server: routeServer, openDefaultChannel = false }: ServerScreenProps) {
   // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
   // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
   // la ruta solo sirve hasta que la lista la tenga.
@@ -835,6 +838,30 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
       categoryRequest.current++;
     };
   }, [reloadCategories]);
+
+  // Al entrar al servidor se abre #general o, si no existe, el primer canal de
+  // texto del listado (mismo criterio que la web). Una sola vez por entrada: al
+  // volver desde el canal se queda en la lista.
+  const openedDefault = useRef(false);
+  useEffect(() => {
+    if (!openDefaultChannel || openedDefault.current) return;
+    if (!access.verified || access.refreshing || isLoading) return;
+    openedDefault.current = true;
+    if (access.error || error) return;
+    const landing = defaultServerChannel(channels, categories);
+    if (landing) go({ name: "channel", channel: landing, server });
+  }, [
+    openDefaultChannel,
+    access.verified,
+    access.refreshing,
+    access.error,
+    isLoading,
+    error,
+    channels,
+    categories,
+    go,
+    server,
+  ]);
 
   const orderRefresh = useRef<() => void>(() => {});
   useServerOrderRealtime(
