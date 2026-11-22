@@ -37,6 +37,10 @@ export const permissionLabels: Record<ServerPermission, { title: string; descrip
     title: 'Mencionar a todo el servidor',
     description: 'Permite usar @everyone para notificar a todos los miembros del servidor.',
   },
+  PIN_MESSAGES: {
+    title: 'Fijar mensajes',
+    description: 'Permite fijar y desfijar mensajes de cualquier miembro en los canales de texto.',
+  },
 };
 
 export function isKnownServerPermission(permission: string): permission is ServerPermission {

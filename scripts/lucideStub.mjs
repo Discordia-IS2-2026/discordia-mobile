@@ -24,6 +24,7 @@ export const PhoneOff = Icon;
 export const VideoOff = Icon;
 export const MessageSquare = Icon;
 export const Phone = Icon;
+export const Pin = Icon;
 export const Plus = Icon;
 export const Search = Icon;
 export const Send = Icon;

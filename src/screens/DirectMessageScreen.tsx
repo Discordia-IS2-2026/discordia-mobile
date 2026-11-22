@@ -15,6 +15,8 @@ import {
 import type { ViewToken } from "react-native";
 import {
   getUserErrorMessage,
+  pinErrorMessage,
+  replyExcerpt,
   useAuth,
   useDirectConversation,
   useDirectBlock,
@@ -35,7 +37,9 @@ import {
   sentAttachments,
 } from "../components/MessageAttachments";
 import { ServerRail } from "../components/ServerRail";
-import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PlusIcon, SendIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon } from "../components/icons";
+import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
+import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
@@ -354,6 +358,62 @@ function DirectChat({
     );
   }
 
+  // Fijados (como en Discord): cualquiera de los dos fija y desfija. Fijar deja un
+  // aviso en el chat, así que con un bloqueo no se ofrece; desfijar, sí.
+  const canPin = Boolean(conversationId) && !sendingUnavailable;
+  const [pinsOpen, setPinsOpen] = useState(false);
+  const [pinsLoading, setPinsLoading] = useState(false);
+  const [pinsError, setPinsError] = useState<string | null>(null);
+  const listRef = useRef<FlatList<ChatRow>>(null);
+  async function openPins() {
+    if (!chat.loadPins) return;
+    setPinsOpen(true);
+    setPinsLoading(true);
+    setPinsError(null);
+    try {
+      await chat.loadPins();
+    } catch (caught) {
+      setPinsError(pinErrorMessage(caught, "No se pudieron cargar los mensajes fijados."));
+    } finally {
+      setPinsLoading(false);
+    }
+  }
+  async function togglePin(message: Message) {
+    setSelectedId(null);
+    try {
+      if (message.pinned) await chat.unpin?.(message.messageId);
+      else await chat.pin?.(message.messageId);
+    } catch (caught) {
+      Alert.alert(
+        message.pinned ? "No se pudo desfijar el mensaje" : "No se pudo fijar el mensaje",
+        pinErrorMessage(caught, "Volvé a intentarlo."),
+      );
+    }
+  }
+  async function unpinFromSheet(messageId: string) {
+    setPinsError(null);
+    try {
+      await chat.unpin?.(messageId);
+    } catch (caught) {
+      setPinsError(pinErrorMessage(caught, "No se pudo desfijar el mensaje."));
+    }
+  }
+  function jumpToMessage(messageId: string) {
+    setPinsOpen(false);
+    const index = rows.findIndex(
+      (row) => row.kind === "message" && row.message.messageId === messageId,
+    );
+    // Solo el historial cargado: un mensaje más viejo se ve en la lista de fijados.
+    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }
+  async function removeNotice(messageId: string) {
+    try {
+      await chat.remove(messageId);
+    } catch (caught) {
+      Alert.alert("No se pudo eliminar el aviso", getUserErrorMessage(caught, "Volvé a intentarlo."));
+    }
+  }
+
   async function saveEdit() {
     const content = editDraft.trim();
     if (
@@ -424,6 +484,17 @@ function DirectChat({
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Mensajes fijados"
+          accessibilityState={{ disabled: noConversation }}
+          disabled={noConversation}
+          hitSlop={8}
+          onPress={() => void openPins()}
+          style={noConversation ? styles.callDisabled : undefined}
+        >
+          <PinIcon size={18} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Acciones de conversación"
           onPress={() => setPeerActions(true)}
         >
@@ -461,6 +532,8 @@ function DirectChat({
         </View>
       )}
       <FlatList
+        ref={listRef}
+        onScrollToIndexFailed={() => {}}
         data={rows}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
@@ -569,6 +642,21 @@ function DirectChat({
             );
           const message = item.message;
           const profile = profiles[message.authorId];
+          // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
+          if (message.system) {
+            if (message.deleted) return null;
+            return (
+              <PinNotice
+                actorName={profile?.name ?? name}
+                isOwn={message.authorId === user?.id}
+                message={message}
+                onJump={jumpToMessage}
+                onOpenPins={() => void openPins()}
+                onRemove={(id) => void removeNotice(id)}
+                scope="este chat"
+              />
+            );
+          }
           return (
             <DirectMessageRow
               message={message}
@@ -699,6 +787,18 @@ function DirectChat({
         >
           <Text style={styles.actionText}>Reaccionar</Text>
         </Pressable>
+        {selected && (selected.pinned ? Boolean(conversationId) : canPin) && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            style={styles.action}
+            onPress={() => void togglePin(selected)}
+          >
+            <Text style={styles.actionText}>
+              {selected.pinned ? "Desfijar mensaje" : "Fijar mensaje"}
+            </Text>
+          </Pressable>
+        )}
         {selected?.authorId === user?.id && (
           <>
             <Pressable
@@ -778,6 +878,19 @@ function DirectChat({
           </Text>
         </Pressable>
       </Sheet>
+      <PinnedMessagesSheet
+        currentUserId={user?.id ?? null}
+        error={pinsError}
+        loading={pinsLoading}
+        onClose={() => setPinsOpen(false)}
+        onJump={jumpToMessage}
+        onRetry={() => void openPins()}
+        onUnpin={conversationId ? (messageId) => void unpinFromSheet(messageId) : undefined}
+        pins={chat.pins ?? null}
+        profiles={profiles}
+        renderContent={(message) => replyExcerpt(message.content, profiles)}
+        visible={pinsOpen}
+      />
       </KeyboardAvoidingView>
     </View>
   );
@@ -847,6 +960,7 @@ function DirectMessageRow({
               minute: "2-digit",
             })}
             {message.edited ? " · editado" : ""}
+            {message.pinned ? " · fijado" : ""}
           </Text>
           <View style={styles.reactions}>
           {Object.entries(details ?? {})
