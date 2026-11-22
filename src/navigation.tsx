@@ -28,7 +28,13 @@ export type Route =
   /** Primer login con Google: elegir el nombre de usuario antes de crear la cuenta (CA1). */
   | { name: "choose-username"; signup: GoogleUsernameRequired }
   | { name: "home" }
-  | { name: "server"; server: ServerSummary; key?: number }
+  | {
+      name: "server";
+      server: ServerSummary;
+      key?: number;
+      /** Entrar al servidor: abre #general (o el primer canal de texto) en vez de la lista. */
+      openDefaultChannel?: boolean;
+    }
   | {
       name: "channel";
       channel: Channel;

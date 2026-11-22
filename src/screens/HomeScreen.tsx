@@ -84,6 +84,7 @@ function JoinServerModal({ onClose }: { onClose: () => void }) {
         name: 'server',
         server: { id: result.serverId, name: preview?.serverName ?? 'Servidor', iconUrl: preview?.serverIconUrl ?? null, ownerId: '' },
         key: Date.now(),
+        openDefaultChannel: true,
       });
     } catch (caught) {
       setError(getJoinErrorMessage(caught));
@@ -329,7 +330,9 @@ export function HomeScreen() {
             return (
               <Pressable
                 accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
-                onPress={() => go({ name: 'server', server: item, key: Date.now() })}
+                onPress={() =>
+                  go({ name: 'server', server: item, key: Date.now(), openDefaultChannel: true })
+                }
                 style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
               >
                 <View style={styles.avatarWrap}>

@@ -250,6 +250,7 @@ function AuthenticatedContent() {
       return (
         <ServerScreen
           key={`${route.server.id}:${route.key ?? 0}`}
+          openDefaultChannel={route.openDefaultChannel}
           server={route.server}
         />
       );
