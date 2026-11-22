@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -36,12 +36,14 @@ import {
   replyExcerpt,
   reportMemberTimedOut,
   roleMentionLabel,
+  serversApi,
   splitMessageContent,
   useAuth,
   useChannelRealtime,
   useMentionNotifications,
   useMyMemberTimeout,
   useServerMembers,
+  useServerOrderRealtime,
   useServerPermissions,
   useServerRoles,
   useUserProfiles,
@@ -57,6 +59,7 @@ import type {
   PublicUser,
   RoleMentionCandidate,
   ServerSummary,
+  ThreadChannel,
   VisibleChannel,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -66,12 +69,19 @@ import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { Avatar, avatarColor } from '../components/Avatar';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { ReportSheet } from '../components/ReportSheet';
+import { RenameThreadSheet } from '../components/RenameThreadSheet';
+import { MessageThreadCard, ThreadNotice, placeThreadNotices } from '../components/ThreadNotices';
+import type { ThreadNoticeEvent } from '../components/ThreadNotices';
+import { ThreadsSheet } from '../components/ThreadsSheet';
 import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
+  ArrowLeftIcon,
   ChevronDownIcon,
+  EllipsisVerticalIcon,
   GiftIcon,
   HashIcon,
+  MessageSquareIcon,
   PlusIcon,
   SearchIcon,
   SendIcon,
@@ -108,6 +118,8 @@ interface ChannelScreenProps {
   channel: Channel;
   server: ServerSummary;
   initialMessageId?: string;
+  /** Canal padre cuando `channel` es un hilo. */
+  parentChannel?: Channel;
 }
 
 /** Opción del autocompletado: un miembro, un rol (CA2) o `@everyone` (CA3). */
@@ -464,25 +476,32 @@ function initialsFor(name: string | undefined, fallback: string): string {
   return trimmed.slice(0, 1).toUpperCase();
 }
 
-export function ChannelScreen({ channel, server, initialMessageId }: ChannelScreenProps) {
+export function ChannelScreen({ channel, server, initialMessageId, parentChannel }: ChannelScreenProps) {
   const access = useVisibleChannels(server.id);
   const { user } = useAuth();
   const { go } = useNav();
-  const visibleChannel = access.channels.find((item) => item.id === channel.id);
+  const isThread = channel.type === 'THREAD';
+  const visibleChannel =
+    access.channels.find((item) => item.id === channel.id) ??
+    (isThread && access.verified && !access.error ? (channel as VisibleChannel) : undefined);
   useEffect(() => {
-    if (access.verified && !visibleChannel) go({ name: 'server', server });
-  }, [access.verified, visibleChannel, go, server]);
+    if (access.verified && !visibleChannel) {
+      if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+      else go({ name: 'server', server });
+    }
+  }, [access.verified, visibleChannel, go, server, parentChannel]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
-        go({ name: 'server', server });
+        if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+        else go({ name: 'server', server });
         return true;
       },
     );
     return () => subscription.remove();
-  }, [go, server]);
+  }, [go, server, parentChannel]);
 
   // Never mount history for a route object alone (including notification links).
   // During a transient refresh, keep the mounted editor and its draft intact.
@@ -502,9 +521,14 @@ export function ChannelScreen({ channel, server, initialMessageId }: ChannelScre
         )}
         <Pressable
           accessibilityRole="button"
-          onPress={() => go({ name: 'server', server })}
+          onPress={() => {
+            if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+            else go({ name: 'server', server });
+          }}
         >
-          <Text style={styles.retry}>Volver al servidor</Text>
+          <Text style={styles.retry}>
+            {parentChannel ? 'Volver al canal' : 'Volver al servidor'}
+          </Text>
         </Pressable>
       </View>
     );
@@ -516,6 +540,7 @@ export function ChannelScreen({ channel, server, initialMessageId }: ChannelScre
       server={server}
       access={access}
       initialMessageId={initialMessageId}
+      parentChannel={parentChannel}
     />
   );
 }
@@ -525,11 +550,13 @@ function AuthorizedChannelScreen({
   server,
   access,
   initialMessageId,
+  parentChannel,
 }: {
   channel: VisibleChannel;
   server: ServerSummary;
   access: ReturnType<typeof useVisibleChannels>;
   initialMessageId?: string;
+  parentChannel?: Channel;
 }) {
   const { user } = useAuth();
   const { go } = useNav();
@@ -542,15 +569,150 @@ function AuthorizedChannelScreen({
   const sendDenied =
     deniedRevision !== null && access.revision <= deniedRevision;
   const hasSendPermission =
-    channel.type !== 'TEXT' ||
-    channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
+    channel.type === 'VOICE'
+      ? false
+      : channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
   // Aislamiento temporal propio: lo decide servers; se recarga solo al vencer, con el
   // evento del socket y con el 403 member_timed_out de messaging.
   const myTimeout = useMyMemberTimeout(server.id);
   const timeoutNotice =
-    channel.type === 'TEXT' && myTimeout.isTimedOut && myTimeout.timedOutUntil
+    channel.type !== 'VOICE' && myTimeout.isTimedOut && myTimeout.timedOutUntil
       ? myTimeoutNotice(myTimeout.timedOutUntil)
       : null;
+  const isThread = Boolean(parentChannel);
+  const [threads, setThreads] = useState<ThreadChannel[]>([]);
+  const [threadsOpen, setThreadsOpen] = useState(false);
+  const [threadsLoading, setThreadsLoading] = useState(false);
+  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const [creatingThread, setCreatingThread] = useState(false);
+  const activeThreadCount = threads.filter((thread) => !thread.archived).length;
+  const [threadArchived, setThreadArchived] = useState(Boolean(channel.archived));
+  // Datos vivos del hilo abierto: nombre, permisos y renombres (para los avisos).
+  const [threadDetail, setThreadDetail] = useState<ThreadChannel | null>(null);
+  const threadName = threadDetail?.name ?? channel.name;
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameSaving, setRenameSaving] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  // Igual que el backend: el autor del hilo o quien administra el servidor.
+  const canManageThread =
+    isThread &&
+    Boolean(
+      (user && channel.ownerId === user.id) ||
+        (threadDetail?.effectivePermissions ?? channel.effectivePermissions)?.includes(
+          'ADMINISTRATOR',
+        ),
+    );
+  const toggleThreadArchived = async () => {
+    if (!isThread || !canManageThread) return;
+    try {
+      const updated = await serversApi.updateThread(server.id, channel.id, {
+        archived: !threadArchived,
+      });
+      setThreadDetail(updated);
+      setThreadArchived(updated.archived);
+      void access.refresh(true);
+      if (updated.archived && parentChannel)
+        go({ name: 'channel', channel: parentChannel, server });
+    } catch (caught) {
+      Alert.alert(
+        'No se pudo archivar el hilo',
+        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+    }
+  };
+  const renameThread = async (name: string) => {
+    if (!isThread || !canManageThread || renameSaving) return;
+    setRenameSaving(true);
+    setRenameError(null);
+    try {
+      setThreadDetail(await serversApi.updateThread(server.id, channel.id, { name }));
+      setRenameOpen(false);
+    } catch (caught) {
+      setRenameError(getUserErrorMessage(caught, 'No se pudo renombrar el hilo.'));
+    } finally {
+      setRenameSaving(false);
+    }
+  };
+  const openThreadMenu = () =>
+    Alert.alert(threadName, undefined, [
+      {
+        text: 'Renombrar hilo',
+        onPress: () => {
+          setRenameError(null);
+          setRenameOpen(true);
+        },
+      },
+      {
+        text: threadArchived ? 'Desarchivar hilo' : 'Archivar hilo',
+        onPress: () =>
+          Alert.alert(
+            threadArchived ? 'Desarchivar hilo' : 'Archivar hilo',
+            threadArchived
+              ? 'El hilo vuelve a aceptar mensajes de todos los miembros.'
+              : 'El hilo quedará de solo lectura para los demás miembros.',
+            [
+              { text: 'Cancelar', style: 'cancel' },
+              {
+                text: threadArchived ? 'Desarchivar' : 'Archivar',
+                onPress: () => void toggleThreadArchived(),
+              },
+            ],
+          ),
+      },
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
+  // servers publica server.order.updated al crear, renombrar, archivar o borrar
+  // un hilo: se recargan los hilos del canal (o el hilo abierto) en silencio.
+  const [threadsRevision, setThreadsRevision] = useState(0);
+  useServerOrderRealtime(
+    server.id,
+    () => setThreadsRevision((current) => current + 1),
+    channel.type !== 'VOICE',
+  );
+  const loadThreads = useCallback(
+    async (silent = false) => {
+      if (channel.type !== 'TEXT') return;
+      if (!silent) {
+        setThreadsLoading(true);
+        setThreadsError(null);
+      }
+      try {
+        setThreads(await serversApi.listThreads(server.id, channel.id, true));
+        setThreadsError(null);
+      } catch (caught) {
+        if (!silent)
+          setThreadsError(
+            getUserErrorMessage(caught, 'No pudimos cargar los hilos del canal.'),
+          );
+      } finally {
+        if (!silent) setThreadsLoading(false);
+      }
+    },
+    [channel.id, channel.type, server.id],
+  );
+  const threadsLoaded = useRef(false);
+  useEffect(() => {
+    if (channel.type !== 'TEXT') return;
+    void loadThreads(threadsLoaded.current);
+    threadsLoaded.current = true;
+  }, [channel.type, loadThreads, threadsRevision]);
+  useEffect(() => {
+    if (!isThread) return;
+    let cancelled = false;
+    serversApi
+      .getThread(server.id, channel.id)
+      .then((loaded) => {
+        if (cancelled) return;
+        setThreadDetail(loaded);
+        setThreadArchived(loaded.archived);
+      })
+      .catch(() => {
+        /* Sin detalle se sigue mostrando el hilo de la ruta; el acceso lo decide useVisibleChannels. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [channel.id, isThread, server.id, threadsRevision]);
   const sendingAllowed =
     hasSendPermission &&
     timeoutNotice === null &&
@@ -712,6 +874,32 @@ function AuthorizedChannelScreen({
     if (ok) closeReactions();
   };
 
+  /** Crea un hilo a partir del mensaje elegido y lo abre. */
+  const createThreadFromMessage = async (target: MessageSheetTarget) => {
+    if (channel.type !== 'TEXT' || creatingThread) return;
+    setCreatingThread(true);
+    try {
+      // Arranca con un nombre genérico que después se puede renombrar.
+      const created = await serversApi.createThread(server.id, channel.id, {
+        name: 'Nuevo hilo',
+        sourceMessageId: target.messageId,
+      });
+      closeReactions();
+      setThreads((current) => [
+        created,
+        ...current.filter((thread) => thread.id !== created.id),
+      ]);
+      go({ name: 'thread', thread: created, parent: channel, server });
+    } catch (caught) {
+      Alert.alert(
+        'No se pudo crear el hilo',
+        getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+      );
+    } finally {
+      setCreatingThread(false);
+    }
+  };
+
   const listRef = useRef<FlatList<Message>>(null);
   const stickToBottom = useRef(true);
   const focusedMessageRef = useRef<string | null>(null);
@@ -753,9 +941,58 @@ function AuthorizedChannelScreen({
     ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
     : -1;
 
-  const authorIds = rows
-    .map((row) => ('authorId' in row ? row.authorId : null))
-    .filter((id): id is string => Boolean(id));
+  // Avisos del sistema: "X inició un hilo" en el canal y los renombres en el hilo.
+  const threadNotices = useMemo<ThreadNoticeEvent[]>(() => {
+    if (isThread)
+      return (threadDetail?.renames ?? []).map((rename) => ({
+        id: `thread-rename:${rename.id}`,
+        kind: 'thread-renamed',
+        createdAt: rename.createdAt,
+        actorId: rename.actorId,
+        threadName: rename.name,
+      }));
+    if (channel.type !== 'TEXT') return [];
+    return threads.map((thread) => ({
+      id: `thread-created:${thread.id}`,
+      kind: 'thread-created',
+      createdAt: thread.createdAt,
+      actorId: thread.ownerId,
+      threadName: thread.name,
+      onOpenThread: () => go({ name: 'thread', thread, parent: channel, server }),
+      onOpenThreads: () => {
+        setThreadsOpen(true);
+        void loadThreads();
+      },
+    }));
+  }, [channel, go, isThread, loadThreads, server, threadDetail, threads]);
+  const placedNotices = useMemo(
+    () => placeThreadNotices(messages, threadNotices, hasMore),
+    [hasMore, messages, threadNotices],
+  );
+  const threadsBySource = useMemo(
+    () =>
+      new Map(
+        threads
+          .filter((thread) => thread.sourceMessageId)
+          .map((thread) => [thread.sourceMessageId as string, thread] as const),
+      ),
+    [threads],
+  );
+
+  const renderNotice = (notice: ThreadNoticeEvent) => (
+    <ThreadNotice
+      actorName={profiles[notice.actorId]?.name ?? 'Alguien'}
+      event={notice}
+      key={notice.id}
+    />
+  );
+
+  const authorIds = [
+    ...rows
+      .map((row) => ('authorId' in row ? row.authorId : null))
+      .filter((id): id is string => Boolean(id)),
+    ...threadNotices.map((notice) => notice.actorId),
+  ];
 
   const { mentions, dismissAll } = useMentionNotifications();
   const { members } = useServerMembers(server.id);
@@ -936,29 +1173,83 @@ function AuthorizedChannelScreen({
         style={styles.container}
       >
         <View style={[styles.topbar, { paddingTop: insets.top + 12 }]}>
+          {isThread ? (
+            <Pressable
+              accessibilityLabel="Volver al canal"
+              onPress={() => {
+                if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+                else go({ name: 'server', server, key: Date.now() });
+              }}
+              style={styles.hashButton}
+            >
+              <ArrowLeftIcon size={20} strokeWidth={1.5} />
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityLabel="Canales del servidor"
+              onPress={() => go({ name: 'server', server, key: Date.now() })}
+              style={styles.hashButton}
+            >
+              <HashIcon size={20} strokeWidth={1.5} />
+            </Pressable>
+          )}
           <Pressable
-            accessibilityLabel="Canales del servidor"
-            onPress={() => go({ name: 'server', server, key: Date.now() })}
-            style={styles.hashButton}
-          >
-            <HashIcon size={20} strokeWidth={1.5} />
-          </Pressable>
-          <Pressable
-            onPress={() => go({ name: 'server', server, key: Date.now() })}
+            onPress={() => {
+              if (isThread) {
+                if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+              } else {
+                go({ name: 'server', server, key: Date.now() });
+              }
+            }}
             style={styles.titleBlock}
           >
             <Text numberOfLines={1} style={styles.title}>
-              {channel.name}
+              {threadName}
             </Text>
             <Text
               numberOfLines={1}
               style={[styles.subtitle, (showReconnecting || connectionError) && styles.subtitleOffline]}
             >
-              {connectionError ?? (showReconnecting ? 'Reconectando…' : server.name)}
+              {connectionError ??
+                (isConnected
+                  ? isThread
+                    ? `Hilo en #${parentChannel?.name ?? 'canal'}${threadArchived ? ' · Archivado' : ''}`
+                    : server.name
+                  : 'Reconectando…')}
             </Text>
           </Pressable>
-          <ChevronDownIcon size={14} />
+          {!isThread && <ChevronDownIcon size={14} />}
           <View style={styles.spacer} />
+          {canManageThread && (
+            <Pressable
+              accessibilityLabel="Opciones del hilo"
+              accessibilityRole="button"
+              onPress={openThreadMenu}
+              style={styles.headerIconButton}
+            >
+              <EllipsisVerticalIcon size={18} />
+            </Pressable>
+          )}
+          {channel.type === 'TEXT' && (
+            <Pressable
+              accessibilityLabel="Hilos del canal"
+              accessibilityRole="button"
+              onPress={() => {
+                setThreadsOpen(true);
+                void loadThreads();
+              }}
+              style={styles.headerIconButton}
+            >
+              <MessageSquareIcon size={20} />
+              {activeThreadCount > 0 && (
+                <View style={styles.threadCountBadge}>
+                  <Text style={styles.threadCountText}>
+                    {activeThreadCount > 99 ? '99+' : activeThreadCount}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+          )}
           <Pressable
             accessibilityLabel="Buscar mensajes"
             accessibilityRole="button"
@@ -975,6 +1266,15 @@ function AuthorizedChannelScreen({
             <UsersIcon size={18} />
           </Pressable>
         </View>
+
+      {isThread && threadArchived && (
+        <View style={styles.archivedBar}>
+          <Text style={styles.archivedText}>
+            Este hilo está archivado. Solo el autor o un administrador pueden
+            desarchivarlo.
+          </Text>
+        </View>
+      )}
 
       {access.error && (
         <View style={styles.errorBar}>
@@ -1082,9 +1382,13 @@ function AuthorizedChannelScreen({
             >
               <Text style={styles.heroHash}>#</Text>
             </LinearGradient>
-            <Text style={styles.welcomeTitle}>Bienvenido a #{channel.name}</Text>
+            <Text style={styles.welcomeTitle}>
+              {isThread ? `Hilo: ${threadName}` : `Bienvenido a #${channel.name}`}
+            </Text>
             <Text style={styles.welcomeText}>
-              Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.
+              {isThread
+                ? 'Este es el comienzo del hilo. Respondé para continuar la conversación.'
+                : 'Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.'}
             </Text>
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
@@ -1114,60 +1418,86 @@ function AuthorizedChannelScreen({
               ? resolved.authorId
               : null;
           const profile = authorId ? profiles[authorId] : undefined;
+          const rowMessageId =
+            !pendingItem && 'messageId' in resolved ? resolved.messageId : null;
+          // Los avisos más nuevos que todo el historial van antes del primer pendiente.
+          const notices = rowMessageId
+            ? placedNotices.before.get(rowMessageId)
+            : pendingItem && pending[0]?.clientMsgId === pendingItem.clientMsgId
+              ? placedNotices.trailing
+              : undefined;
+          const sourceThread = rowMessageId ? threadsBySource.get(rowMessageId) : undefined;
 
           return (
-            <MessageRow
-              focused={
-                Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId) ||
-                ('messageId' in resolved && resolved.messageId === flashId) ||
-                ('messageId' in resolved && resolved.messageId === replyTarget?.messageId)
-              }
-              onPressReply={
-                replyOf(resolved) ? () => jumpToMessage(replyOf(resolved)!.messageId) : undefined
-              }
-              replyPreview={replyPreviewFor(replyOf(resolved))}
-              onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
-                if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
-                focusRetryRef.current = setTimeout(() => {
-                  if (alignedMessageRef.current !== initialMessageId) centerFocusedMessage(index);
-                }, 100);
-              } : undefined}
-              authorName={fullAuthorName(
-                authorId ?? '?',
-                user?.id ?? null,
-                profile?.name,
+            <>
+              {notices?.map(renderNotice)}
+              <MessageRow
+                focused={
+                  Boolean(initialMessageId && 'messageId' in resolved && resolved.messageId === initialMessageId) ||
+                  ('messageId' in resolved && resolved.messageId === flashId) ||
+                  ('messageId' in resolved && resolved.messageId === replyTarget?.messageId)
+                }
+                onPressReply={
+                  replyOf(resolved) ? () => jumpToMessage(replyOf(resolved)!.messageId) : undefined
+                }
+                replyPreview={replyPreviewFor(replyOf(resolved))}
+                onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
+                  if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
+                  focusRetryRef.current = setTimeout(() => {
+                    if (alignedMessageRef.current !== initialMessageId) centerFocusedMessage(index);
+                  }, 100);
+                } : undefined}
+                authorName={fullAuthorName(
+                  authorId ?? '?',
+                  user?.id ?? null,
+                  profile?.name,
+                )}
+                avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
+                avatarUrl={profile?.avatar_url ?? null}
+                currentUserId={user?.id ?? null}
+                isPending={Boolean(pendingItem)}
+                canRetry={sendingAllowed && !isLoading && !error}
+                mentionedUsers={profiles}
+                message={resolved}
+                onLoadReactions={loadReactions}
+                onOpenReactions={openReactions}
+                onRetry={() => {
+                  if (
+                    canSendNow() &&
+                    pendingItem &&
+                    pendingItem.status === 'failed'
+                  )
+                    void retry(pendingItem.clientMsgId);
+                }}
+                onDiscard={() => {
+                  if (pendingItem) discard(pendingItem.clientMsgId);
+                }}
+                onToggleReaction={handleToggleReaction}
+                reactionsLocked={timeoutNotice}
+                reactionDetail={
+                  'messageId' in resolved
+                    ? reactionDetails[resolved.messageId]
+                    : undefined
+                }
+                roleNames={roleNames}
+              />
+              {sourceThread && (
+                <MessageThreadCard
+                  archived={sourceThread.archived}
+                  name={sourceThread.name}
+                  onOpen={() =>
+                    go({ name: 'thread', thread: sourceThread, parent: channel, server })
+                  }
+                />
               )}
-              avatarLetter={initialsFor(profile?.name, authorId ?? '?')}
-              avatarUrl={profile?.avatar_url ?? null}
-              currentUserId={user?.id ?? null}
-              isPending={Boolean(pendingItem)}
-              canRetry={sendingAllowed && !isLoading && !error}
-              mentionedUsers={profiles}
-              message={resolved}
-              onLoadReactions={loadReactions}
-              onOpenReactions={openReactions}
-              onRetry={() => {
-                if (
-                  canSendNow() &&
-                  pendingItem &&
-                  pendingItem.status === 'failed'
-                )
-                  void retry(pendingItem.clientMsgId);
-              }}
-              onDiscard={() => {
-                if (pendingItem) discard(pendingItem.clientMsgId);
-              }}
-              onToggleReaction={handleToggleReaction}
-              reactionsLocked={timeoutNotice}
-              reactionDetail={
-                'messageId' in resolved
-                  ? reactionDetails[resolved.messageId]
-                  : undefined
-              }
-              roleNames={roleNames}
-            />
+            </>
           );
         }}
+        ListFooterComponent={
+          pending.length === 0 && placedNotices.trailing.length > 0 ? (
+            <View>{placedNotices.trailing.map(renderNotice)}</View>
+          ) : null
+        }
       />
 
       {commandBot && commandMatches.length > 0 && (
@@ -1317,6 +1647,20 @@ function AuthorizedChannelScreen({
               </Pressable>
             )}
 
+            {reactionTarget &&
+              channel.type === 'TEXT' &&
+              sendingAllowed &&
+              !timeoutNotice &&
+              !creatingThread && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void createThreadFromMessage(reactionTarget)}
+                  style={styles.sheetCancel}
+                >
+                  <Text style={styles.replyActionText}>Crear hilo</Text>
+                </Pressable>
+              )}
+
             {canReportTarget && (
               <Pressable
                 accessibilityRole="button"
@@ -1353,6 +1697,28 @@ function AuthorizedChannelScreen({
           onClose={() => setReportingMessage(null)}
         />
       )}
+
+      <RenameThreadSheet
+        currentName={threadName}
+        error={renameError}
+        onClose={() => setRenameOpen(false)}
+        onSave={(name) => void renameThread(name)}
+        saving={renameSaving}
+        visible={renameOpen}
+      />
+
+      <ThreadsSheet
+        error={threadsError}
+        loading={threadsLoading}
+        onClose={() => setThreadsOpen(false)}
+        onRetry={() => void loadThreads()}
+        onSelect={(thread) => {
+          setThreadsOpen(false);
+          go({ name: 'thread', thread, parent: channel, server });
+        }}
+        threads={threads}
+        visible={threadsOpen}
+      />
 
       <EmojiPicker
         onClose={closeReactions}
@@ -1552,6 +1918,34 @@ const styles = StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  threadCountBadge: {
+    position: 'absolute',
+    top: 1,
+    right: 0,
+    minWidth: 15,
+    height: 15,
+    paddingHorizontal: 3,
+    borderRadius: 8,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  threadCountText: {
+    color: colors.textStrong,
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  archivedBar: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#4a3a1a',
+    backgroundColor: '#241f14',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  archivedText: {
+    color: colors.statusAway,
+    fontSize: 12,
   },
   welcome: {
     gap: 18,

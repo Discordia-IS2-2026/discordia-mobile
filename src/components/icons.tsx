@@ -13,6 +13,7 @@ import {
   Heart,
   LogOut,
   Mic,
+  Pencil,
   MicOff,
   MessageSquare,
   MonitorOff,
@@ -130,6 +131,10 @@ export function GiftIcon({ size = 18, color = defaults.color, strokeWidth = defa
 
 export function LogOutIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <LogOut color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PencilIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Pencil color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function MessageSquareIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {

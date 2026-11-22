@@ -35,6 +35,13 @@ export type Route =
       server: ServerSummary;
       messageId?: string;
     }
+  | {
+      name: "thread";
+      thread: Channel;
+      parent: Channel;
+      server: ServerSummary;
+      messageId?: string;
+    }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
   /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
   | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
@@ -74,6 +81,7 @@ export function routeServerId(route: Route): string | undefined {
   switch (route.name) {
     case "server":
     case "channel":
+    case "thread":
     case "message-search":
     case "members":
     case "bans":
