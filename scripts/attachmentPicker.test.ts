@@ -61,8 +61,37 @@ describe('pickImageAttachments', () => {
 
     expect(result.files).toEqual([]);
     expect(result.problem).toBe(
-      'No se puede adjuntar "b.heic": solo se permiten imágenes JPG, PNG o WebP y archivos PDF.',
+      'No se puede adjuntar "b.heic": solo se permiten imágenes JPG, PNG o WebP, videos MP4, WebM o MOV y archivos PDF.',
     );
+  });
+
+  it('acepta videos de la galería, sin vista previa', async () => {
+    sizes['file:///clip.mov'] = 3 * MB;
+    pickers.launchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///clip.mov', fileName: 'clip.mov', mimeType: 'video/quicktime', type: 'video' }],
+    });
+
+    const result = await pickImageAttachments(0);
+
+    expect(pickers.launchImageLibraryAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaTypes: ['images', 'videos'] }),
+    );
+    expect(result.files[0]).toMatchObject({ contentType: 'video/quicktime', sizeBytes: 3 * MB });
+    expect(result.files[0]!.previewUrl).toBeUndefined();
+  });
+
+  it('CA3: un video de más de 10 MB se rechaza', async () => {
+    sizes['file:///largo.mp4'] = 12 * MB;
+    pickers.launchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///largo.mp4', fileName: 'largo.mp4', mimeType: 'video/mp4', type: 'video' }],
+    });
+
+    const result = await pickImageAttachments(0);
+
+    expect(result.files).toEqual([]);
+    expect(result.problem).toBe('"largo.mp4" pesa 12 MB: el máximo es 10 MB por archivo.');
   });
 
   it('sin permiso no abre la galería', async () => {
