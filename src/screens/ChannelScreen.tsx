@@ -72,6 +72,12 @@ import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { PollCard } from '../components/PollCard';
 import { PollVotersSheet } from '../components/PollVotersSheet';
+import {
+  AttachmentTray,
+  MessageAttachments,
+  pendingAttachments,
+  sentAttachments,
+} from '../components/MessageAttachments';
 import { ReportSheet } from '../components/ReportSheet';
 import { RenameThreadSheet } from '../components/RenameThreadSheet';
 import { MessageThreadCard, ThreadNotice, placeThreadNotices } from '../components/ThreadNotices';
@@ -110,6 +116,7 @@ import { colors, radius, spacing } from '../theme';
 import { TypingIndicator } from '../components/TypingIndicator';
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
+import { useAttachmentDraft } from '../useAttachmentDraft';
 
 /** Mensaje sobre el que se abrió la hoja de reacciones (mantener presionado). */
 interface MessageSheetTarget {
@@ -246,6 +253,11 @@ function MessageRow({
 
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
   const content = message.content ?? '';
+  // Enviado: los del servidor; pendiente: lo elegido, con su vista previa local.
+  const rowAttachments =
+    'messageId' in message
+      ? sentAttachments(message.attachments)
+      : pendingAttachments((message as PendingMessage).attachments);
   const authorId = 'authorId' in message ? message.authorId : undefined;
   // Los mensajes pendientes todavía no traen la metadata validada por el backend:
   // extraemos los tokens del contenido para renderizar los nombres ya en el envío
@@ -350,7 +362,7 @@ function MessageRow({
             onVote={onVotePoll ? (answerIds) => onVotePoll(messageId, answerIds) : undefined}
             poll={message.poll}
           />
-        ) : (
+        ) : (content.length > 0 || rowAttachments.length === 0) && (
         <Text
           style={[
             styles.content,
@@ -396,6 +408,7 @@ function MessageRow({
           })}
         </Text>
         )}
+        <MessageAttachments attachments={rowAttachments} pending={isPending} />
         {detailEntries.length > 0 && (
           <View style={styles.reactionsRow}>
             {detailEntries.map(([emoji, users]) => {
@@ -848,9 +861,11 @@ function AuthorizedChannelScreen({
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
   const recentReactions = useRecentReactions();
   const wireContent = serializeMentionDraft(draft).trim();
+  const attachmentDraft = useAttachmentDraft();
+  const hasAttachments = attachmentDraft.attachments.length > 0;
   // Mientras carga el historial también se puede enviar: el core lo encola y lo
-  // manda al terminar (useChannelConversation).
-  const canSend = wireContent.length > 0 && sendingAllowed && !error;
+  // manda al terminar (useChannelConversation). Con adjuntos el texto puede ir vacío.
+  const canSend = (wireContent.length > 0 || hasAttachments) && sendingAllowed && !error;
   const canSendNow = () =>
     sendingAllowed &&
     access.isReady() &&
@@ -1172,7 +1187,8 @@ function AuthorizedChannelScreen({
   async function handleSend() {
     if (!canSendNow()) return;
     const content = serializeMentionDraft(draft).trim();
-    if (!content) return;
+    if (!content && !hasAttachments) return;
+    const attachments = attachmentDraft.take();
     sentDrafts.current.set(content, draft);
     setDraft(emptyMentionDraft());
     setCursor(0);
@@ -1190,7 +1206,7 @@ function AuthorizedChannelScreen({
       : undefined;
     setReplying(null);
     try {
-      await (reply ? send(content, reply) : send(content));
+      await send(content, { ...reply, attachments });
     } catch {
       // El error queda en el recuadro del mensaje pendiente con su boton de retry.
     }
@@ -1812,10 +1828,15 @@ function AuthorizedChannelScreen({
             {timeoutNotice}
           </Text>
         )}
+        <AttachmentTray
+          attachments={attachmentDraft.attachments}
+          onRemove={attachmentDraft.remove}
+        />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityLabel="Más opciones"
             accessibilityRole="button"
+            accessibilityState={{ disabled: !sendingAllowed || Boolean(timeoutNotice) }}
             disabled={!sendingAllowed || Boolean(timeoutNotice)}
             onPress={() => setPlusMenuOpen(true)}
             style={styles.plus}
@@ -1914,7 +1935,7 @@ function AuthorizedChannelScreen({
           accessibilityRole="button"
           onPress={() => {
             setPlusMenuOpen(false);
-            Alert.alert('Próximamente', 'Los adjuntos llegan en una próxima versión.');
+            void attachmentDraft.pick();
           }}
           style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
         >

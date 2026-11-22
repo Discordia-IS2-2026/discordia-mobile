@@ -76,6 +76,12 @@ export default {
       },
       // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
       {
+        find: /^expo-document-picker$/,
+        replacement: fileURLToPath(
+          new URL("scripts/documentPickerStub.mjs", import.meta.url),
+        ),
+      },
+      {
         find: /^expo-image-picker$/,
         replacement: fileURLToPath(
           new URL("scripts/imagePickerStub.mjs", import.meta.url),
@@ -116,6 +122,7 @@ export default {
       "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
       "scripts/avatarUpload.test.ts",
+      "scripts/attachmentPicker.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
       "scripts/channelAccess.test.tsx",
