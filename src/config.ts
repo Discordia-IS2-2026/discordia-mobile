@@ -16,6 +16,13 @@ const settings = {
   notificationsUrl: process.env.EXPO_PUBLIC_NOTIFICATIONS_URL ?? apiUrl,
 };
 
+/**
+ * Origen de la web, para armar links que se abren en el navegador (el link de
+ * invitación de amistad: {webUrl}/friend-invite/{code}). En el deploy, la URL
+ * pública de discordia-web.
+ */
+export const webUrl = process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:5173';
+
 export function buildConfig(): Omit<DiscordiaConfig, 'storage'> {
   return {
     apiUrl: settings.apiUrl,

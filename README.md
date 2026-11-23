@@ -372,6 +372,25 @@ Misma funcionalidad que la web (US Amigos), con el `FriendsProvider` de
 
 Tests: `scripts/friends.test.tsx` (`npm run test:editor`).
 
+### Link de invitación
+
+En *Amigos → Agregar*, debajo del formulario por nombre
+(`src/friends/FriendInviteSection.tsx`):
+
+- **Compartir mi link:** pide el link (`friendInvitesApi.mine()`, el mismo mientras
+  siga vigente) y abre el menú de compartir del sistema con
+  `{EXPO_PUBLIC_WEB_URL}/friend-invite/{código}`.
+  - Es un link de la **web**: quien lo recibe lo abre en el navegador, con o sin la app.
+  - `EXPO_PUBLIC_WEB_URL` (en `src/config.ts`) tiene que ser la URL pública de
+    discordia-web en el build de producción. El default, `http://localhost:5173`,
+    solo sirve en desarrollo.
+- **Revocar:** invalida el link para todos, con confirmación.
+- **Tengo un link:** se pega el link entero o solo el código; `friendInviteCodeFrom`
+  saca el código. Muestra quién invita y *Agregar*: quedan amigos al instante.
+
+La app todavía no abre estos links sola (no hay deep links). Por eso el link se pega.
+Tests: `scripts/friendInvites.test.tsx`.
+
 ## Reordenar canales y categorías
 
 El propietario puede activar **Editar orden** en la pantalla del servidor.

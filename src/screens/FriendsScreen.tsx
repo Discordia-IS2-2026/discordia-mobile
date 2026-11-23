@@ -6,6 +6,7 @@ import {
   BackHandler,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +23,7 @@ import {
 import type { FriendEntry } from "@discordia/core";
 
 import { Avatar } from "../components/Avatar";
+import { FriendInviteSection } from "../friends/FriendInviteSection";
 import { MentionBadge } from "../components/MentionBadge";
 import { ArrowLeftIcon, MessageSquareIcon, XIcon } from "../components/icons";
 import { friendRequestsLabel } from "../mentionCount";
@@ -131,7 +133,13 @@ export function FriendsScreen({ initialTab }: { initialTab?: FriendsTab }) {
       )}
 
       {tab === "add" ? (
-        <AddFriend />
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <AddFriend />
+          <FriendInviteSection />
+        </ScrollView>
       ) : friends.loading ? (
         <ActivityIndicator color={colors.accent} style={styles.loading} />
       ) : tab === "friends" ? (
