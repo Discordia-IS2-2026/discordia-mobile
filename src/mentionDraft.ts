@@ -9,10 +9,14 @@ import type { MentionCandidate, RoleMentionCandidate } from '@discordia/core';
  * de alambre (`<@userId>` / `<@&roleId>`), que es lo que valida el backend.
  */
 
-/** Tramo `@Nombre` del texto visible asociado a un usuario o rol. */
+/**
+ * Tramo del texto visible asociado a un usuario o rol (`@Nombre`) o a un emoji
+ * personalizado (`:nombre:`, que se envía como `<:nombre:id>`).
+ */
 export type DraftMention =
   | { kind: 'user'; start: number; end: number; userId: string }
-  | { kind: 'role'; start: number; end: number; roleId: string };
+  | { kind: 'role'; start: number; end: number; roleId: string }
+  | { kind: 'emoji'; start: number; end: number; token: string };
 
 export interface MentionDraft {
   text: string;
@@ -118,6 +122,22 @@ export const insertMentionIntoDraft = (
   return { draft: { text, mentions: sortMentions(mentions) }, caret };
 };
 
+/**
+ * Agrega un emoji personalizado al final: se ve `:nombre:` y se envía el token
+ * `<:nombre:id>` (o `<a:...>`), que valida messaging.
+ */
+export const appendEmojiToDraft = (draft: MentionDraft, token: string, name: string): MentionDraft => {
+  const label = `:${name}:`;
+  const start = draft.text.length;
+  return {
+    text: `${draft.text}${label}`,
+    mentions: sortMentions([
+      ...draft.mentions,
+      { kind: 'emoji', start, end: start + label.length, token },
+    ]),
+  };
+};
+
 /** Convierte el borrador visible a la representación de alambre que espera el backend. */
 export const serializeMentionDraft = (draft: MentionDraft): string => {
   let output = '';
@@ -125,7 +145,12 @@ export const serializeMentionDraft = (draft: MentionDraft): string => {
   for (const mention of sortMentions(draft.mentions)) {
     if (mention.start < lastIndex || mention.end > draft.text.length) continue;
     output += draft.text.slice(lastIndex, mention.start);
-    output += mention.kind === 'user' ? `<@${mention.userId}>` : `<@&${mention.roleId}>`;
+    output +=
+      mention.kind === 'user'
+        ? `<@${mention.userId}>`
+        : mention.kind === 'role'
+          ? `<@&${mention.roleId}>`
+          : mention.token;
     lastIndex = mention.end;
   }
   output += draft.text.slice(lastIndex);

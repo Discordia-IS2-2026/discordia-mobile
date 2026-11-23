@@ -27,12 +27,15 @@ import {
   findBotMember,
   getUserErrorMessage,
   isEveryoneMentionQuery,
+  customEmojisAsText,
+  emojiErrorMessage,
   memberTimedOutMessage,
   myTimeoutBlockedAttemptNotice,
   memberTimeoutLabel,
   mentionLabel,
   mentionsUser,
   MUSIC_BOT_COMMANDS,
+  parseCustomEmojiToken,
   pinErrorMessage,
   myTimeoutNotice,
   readCommandQuery,
@@ -47,6 +50,7 @@ import {
   useMentionNotifications,
   useMyMemberTimeout,
   useServerMembers,
+  useServerEmojiLists,
   useServerOrderRealtime,
   useServerPermissions,
   useServerRoles,
@@ -108,9 +112,14 @@ import {
   SmileIcon,
   UsersIcon,
 } from '../components/icons';
+import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
+import { ServerEmojiSheet } from '../components/ServerEmojiSheet';
+import { usePremium } from '../premium/PremiumProvider';
+import { useServers } from '../servers';
 import {
   emptyMentionDraft,
   insertMentionIntoDraft,
+  appendEmojiToDraft,
   serializeMentionDraft,
   updateMentionDraft,
 } from '../mentionDraft';
@@ -439,7 +448,7 @@ function MessageRow({
                 </Text>
               );
             }
-            return <Text key={`text-${index}`}>{segment.value}</Text>;
+            return <CustomEmojiText key={`text-${index}`} value={segment.value} />;
           })}
         </Text>
         )}
@@ -454,7 +463,7 @@ function MessageRow({
               return (
                 <Pressable
                   accessibilityHint={locked ? (reactionsLocked ?? undefined) : undefined}
-                  accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${emoji}, ${users.length}`}
+                  accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${customEmojisAsText(emoji)}, ${users.length}`}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: locked }}
                   disabled={locked}
@@ -469,7 +478,7 @@ function MessageRow({
                     locked && styles.reactionChipLocked,
                   ]}
                 >
-                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                  <ReactionEmoji emoji={emoji} textStyle={styles.reactionEmoji} />
                   <Text
                     style={[
                       styles.reactionCount,
@@ -634,6 +643,10 @@ function AuthorizedChannelScreen({
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
+  // Emojis personalizados del servidor para los selectores (mobile no tiene Premium
+  // de emojis: solo los del servidor actual).
+  const [serverEmojiList] = useServerEmojiLists([server.id]);
+  const serverEmojis = serverEmojiList?.emojis ?? [];
   const sentDrafts = useRef(new Map<string, MentionDraft>());
   const [deniedRevision, setDeniedRevision] = useState<number | null>(null);
   const deniedRevisionRef = useRef<number | null>(null);
@@ -942,7 +955,10 @@ function AuthorizedChannelScreen({
       Alert.alert(
         'No se pudo reaccionar',
         memberTimedOutMessage(caught) ??
-          getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+          // 422 unknown_emoji: el emoji personalizado se eliminó (CA3).
+          (parseCustomEmojiToken(emoji)
+            ? emojiErrorMessage(caught)
+            : getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.')),
       );
       return false;
     }
@@ -1053,6 +1069,10 @@ function AuthorizedChannelScreen({
   const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  // Emojis del servidor (cargar/eliminar con permiso), desde el "+" como el GIF.
+  const [serverEmojiOpen, setServerEmojiOpen] = useState(false);
+  const premium = usePremium();
+  const { servers: userServers } = useServers();
   const [creatingPoll, setCreatingPoll] = useState(false);
   const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [votersMessageId, setVotersMessageId] = useState<string | null>(null);
@@ -1971,6 +1991,7 @@ function AuthorizedChannelScreen({
       />
 
       <EmojiPicker
+        customEmojis={serverEmojis}
         onClose={closeReactions}
         onSelect={(emoji) => void selectReaction(emoji)}
         recentEmojis={recentReactions}
@@ -2140,10 +2161,17 @@ function AuthorizedChannelScreen({
       </View>
 
       <EmojiPicker
+        customEmojis={serverEmojis}
         onClose={() => setComposerEmojiOpen(false)}
-        onSelect={(emoji) =>
-          setDraft((current) => updateMentionDraft(current, `${current.text}${emoji}`))
-        }
+        onSelect={(emoji) => {
+          // Personalizado: se ve `:nombre:` y se envía `<:nombre:id>`.
+          const custom = parseCustomEmojiToken(emoji);
+          setDraft((current) =>
+            custom
+              ? appendEmojiToDraft(current, emoji, custom.name)
+              : updateMentionDraft(current, `${current.text}${emoji}`),
+          );
+        }}
         recentEmojis={recentReactions}
         visible={composerEmojiOpen}
       />
@@ -2187,7 +2215,33 @@ function AuthorizedChannelScreen({
           <Text style={styles.gifGlyph}>GIF</Text>
           <Text style={styles.plusMenuText}>Enviar un GIF</Text>
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setPlusMenuOpen(false);
+            setServerEmojiOpen(true);
+          }}
+          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
+        >
+          <Text style={styles.gifGlyph}>⭐</Text>
+          <Text style={styles.plusMenuText}>Emojis del servidor</Text>
+        </Pressable>
       </ActionSheet>
+      )}
+      {serverEmojiOpen && (
+        <ServerEmojiSheet
+          isPremium={premium?.isPremium === true}
+          onClose={() => setServerEmojiOpen(false)}
+          onLocked={() => go({ name: 'premium', back: { name: 'channel', channel, server } })}
+          onSelect={(token) => {
+            setServerEmojiOpen(false);
+            const custom = parseCustomEmojiToken(token);
+            if (custom) setDraft((current) => appendEmojiToDraft(current, token, custom.name));
+          }}
+          server={server}
+          servers={userServers}
+          visible
+        />
       )}
       {gifPickerOpen && (
         <GifPickerSheet
