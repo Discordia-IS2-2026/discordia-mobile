@@ -11,6 +11,8 @@ import {
   clearUserProfilesCache,
   configureDiscordia,
   createMemoryStorage,
+  myTimeoutBlockedAttemptNotice,
+  memberTimeoutLabel,
   myTimeoutNotice,
   notifyChannelAccessChanged,
   serversApi,
@@ -19,6 +21,7 @@ import {
 } from '@discordia/core';
 import { NavigationProvider } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
+import { colors } from '../src/theme';
 
 const state = vi.hoisted(() => ({
   timeout: { timedOutUntil: null as string | null, isTimedOut: false },
@@ -66,22 +69,49 @@ vi.mock('react-native', async () => {
     View: container,
     KeyboardAvoidingView: container,
     ScrollView: container,
-    Text: ({ children }: { children?: React.ReactNode }) =>
-      h('span', null, children),
+    // numberOfLines, ellipsizeMode y el color quedan como atributos para verificarlos.
+    Text: ({
+      children,
+      numberOfLines,
+      ellipsizeMode,
+      style,
+    }: {
+      children?: React.ReactNode;
+      numberOfLines?: number;
+      ellipsizeMode?: string;
+      style?: unknown;
+    }) =>
+      h(
+        'span',
+        {
+          'data-number-of-lines': numberOfLines,
+          'data-ellipsize-mode': ellipsizeMode,
+          'data-color': ([style].flat(Infinity).filter(Boolean) as { color?: string }[]).reduce<
+            string | undefined
+          >((color, item) => item.color ?? color, undefined),
+        },
+        children,
+      ),
     Image: ({ source }: { source: { uri: string } }) =>
       h('img', { src: source.uri, alt: '' }),
+    // ChannelScreen lo usa a través de sus hojas (hilos, fijados).
+    ActivityIndicator: () => null,
     Pressable: ({
       children,
       onPress,
       onLongPress,
       disabled,
       accessibilityLabel,
+      accessibilityHint,
+      accessibilityState,
     }: {
       children?: React.ReactNode;
       onPress?: () => void;
       onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
+      accessibilityHint?: string;
+      accessibilityState?: { disabled?: boolean };
     }) =>
       h(
         'button',
@@ -95,20 +125,26 @@ vi.mock('react-native', async () => {
           },
           disabled,
           'aria-label': accessibilityLabel,
+          'aria-description': accessibilityHint,
+          'aria-disabled': accessibilityState?.disabled || undefined,
         },
         children,
       ),
     TextInput: ({
       value,
       placeholder,
+      placeholderTextColor,
       accessibilityLabel,
+      accessibilityHint,
       editable,
       onChangeText,
       onSelectionChange,
     }: {
       value: string;
       placeholder: string;
+      placeholderTextColor?: string;
       accessibilityLabel?: string;
+      accessibilityHint?: string;
       editable?: boolean;
       onChangeText: (value: string) => void;
       onSelectionChange?: (event: {
@@ -120,6 +156,8 @@ vi.mock('react-native', async () => {
         placeholder,
         disabled: editable === false,
         'aria-label': accessibilityLabel,
+        'aria-description': accessibilityHint,
+        'data-placeholder-color': placeholderTextColor,
         onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => {
           onChangeText(event.target.value);
           onSelectionChange?.({
@@ -248,20 +286,68 @@ const view = (permissions: string[]) => (
 const input = () => screen.getByLabelText('Mensaje para #general');
 
 describe('usuario aislado en un canal de texto (mobile)', () => {
-  it('deshabilita el input con el cartel de aislamiento, distinto del de solo lectura', async () => {
+  it('aislado: una sola línea corta con la hora, en el amarillo de aviso, sin el TextInput', async () => {
     state.timeout = { timedOutUntil: UNTIL, isTimedOut: true };
     render(view(['VIEW_CHANNEL']));
-    expect(await screen.findByText(myTimeoutNotice(UNTIL))).toBeInTheDocument();
-    expect(input()).toBeDisabled();
-    expect(input()).toHaveAttribute('placeholder', 'Estás aislado temporalmente');
-    expect(screen.queryByText('⊘')).toBeNull();
+    await screen.findAllByText('hola a todos');
+    const short = memberTimeoutLabel(UNTIL);
+    expect(short).toMatch(/^Aislado hasta (las|el) /);
+    const text = screen.getByText(short);
+    // Nunca parte la barra en varias líneas: se recorta con "…" si no entra.
+    expect(text).toHaveAttribute('data-number-of-lines', '1');
+    expect(text).toHaveAttribute('data-ellipsize-mode', 'tail');
+    // El mismo token que el cartel de la barra de voz (VoiceBar usa colors.warning).
+    expect(text).toHaveAttribute('data-color', colors.warning);
+    expect(screen.getByText('⊘')).toHaveAttribute('data-color', colors.warning);
+    // El campo no es editable: en su lugar, uno de solo lectura del mismo tamaño.
+    expect(document.querySelector('textarea')).toBeNull();
+    const field = screen.getByRole('button', { name: 'Mensaje para #general' });
+    expect(field).toHaveAttribute('aria-disabled', 'true');
+    // El texto completo, para lectores de pantalla.
+    expect(field).toHaveAttribute('aria-description', myTimeoutBlockedAttemptNotice(UNTIL));
+    expect(screen.queryByText(/No podés enviar mensajes en #general/)).toBeNull();
+  });
+
+  it('+, enviar, regalo y emoji se ven deshabilitados y al tocarlos (o el campo) avisan una sola vez', async () => {
+    const alert = vi.fn();
+    const rn = await import('react-native');
+    (rn as unknown as { Alert: { alert: typeof alert } }).Alert = { alert };
+    state.timeout = { timedOutUntil: UNTIL, isTimedOut: true };
+    render(view(['VIEW_CHANNEL']));
+    await screen.findAllByText('hola a todos');
+    const full = myTimeoutBlockedAttemptNotice(UNTIL);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mensaje para #general' }));
+    expect(alert).toHaveBeenCalledTimes(1);
+    // El Alert lleva el texto completo, no el corto de la barra.
+    expect(alert).toHaveBeenCalledWith('Estás aislado', full);
+    for (const name of ['Más opciones', 'Enviar', 'Regalos', 'Emojis']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAttribute('aria-description', full);
+      // Se puede tocar (para avisar), no está deshabilitado del todo.
+      expect(button).not.toHaveAttribute('disabled');
+      fireEvent.click(button);
+    }
+    // Toques seguidos: no se apilan avisos (throttle corto).
+    expect(alert).toHaveBeenCalledTimes(1);
+    // Más opciones no abre su menú.
+    expect(screen.queryByText('Crear encuesta')).toBeNull();
   });
 
   it('un canal de solo lectura (sin aislamiento) mantiene su cartel de siempre', async () => {
     render(view(['VIEW_CHANNEL']));
     await screen.findAllByText('hola a todos');
     expect(input()).toHaveAttribute('placeholder', 'No podés enviar mensajes en #general');
-    expect(screen.queryByText(/Estás aislado/)).toBeNull();
+    expect(input()).toHaveAttribute('data-placeholder-color', colors.textTertiary);
+    expect(screen.queryByText(/Aislado hasta/)).toBeNull();
+    expect(screen.getByText('⊘')).toHaveAttribute('data-color', colors.textMuted);
+    // Sin aislamiento, tocar la barra no avisa nada.
+    const alert = vi.fn();
+    const rn = await import('react-native');
+    (rn as unknown as { Alert: { alert: typeof alert } }).Alert = { alert };
+    fireEvent.click(input());
+    expect(alert).not.toHaveBeenCalled();
   });
 
   it('no puede sumar reacciones; sí quitar la suya', async () => {
@@ -279,14 +365,16 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     fireEvent.contextMenu(screen.getAllByText('hola a todos')[0]!.closest('button')!);
     expect(screen.queryByRole('button', { name: 'Reaccionar con 👍' })).toBeNull();
     expect(screen.queryByText('＋ Más emojis')).toBeNull();
-    expect(screen.getAllByText(myTimeoutNotice(UNTIL)).length).toBeGreaterThan(1);
+    expect(screen.getByText(myTimeoutNotice(UNTIL))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reportar mensaje' })).toBeInTheDocument();
   });
 
   it('el cartel desaparece al vencer o levantarse, sin salir de la pantalla', async () => {
     state.timeout = { timedOutUntil: UNTIL, isTimedOut: true };
     const { rerender } = render(view(['VIEW_CHANNEL']));
-    await screen.findByText(myTimeoutNotice(UNTIL));
+    await screen.findAllByText('hola a todos');
+    expect(screen.getByText(memberTimeoutLabel(UNTIL))).toBeInTheDocument();
+    expect(document.querySelector('textarea')).toBeNull();
 
     // Como al vencer (timer de core) o con member.timeout.changed: el estado propio
     // vuelve a null y se recargan los permisos de canales, que ya traen SEND_MESSAGES.
@@ -294,9 +382,14 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     state.timeout = { timedOutUntil: null, isTimedOut: false };
     act(() => notifyChannelAccessChanged(server.id));
     rerender(view(['VIEW_CHANNEL', 'SEND_MESSAGES']));
-    await waitFor(() => expect(screen.queryByText(myTimeoutNotice(UNTIL))).toBeNull());
+    // Vuelve el TextInput de siempre, editable, sin la línea corta.
+    await waitFor(() => expect(document.querySelector('textarea')).not.toBeNull());
     await waitFor(() => expect(input()).toBeEnabled());
-    expect(input()).toBeEnabled();
+    expect(input()).toHaveAttribute('placeholder', 'Mandale un mensaje a #general');
+    expect(screen.queryByText(memberTimeoutLabel(UNTIL))).toBeNull();
+    // (Enviar sigue deshabilitado como siempre con el campo vacío.)
+    for (const name of ['Más opciones', 'Regalos', 'Emojis'])
+      expect(screen.getByRole('button', { name })).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('button', { name: 'Agregar reacción 🎉, 1' })).toBeEnabled();
   });
 

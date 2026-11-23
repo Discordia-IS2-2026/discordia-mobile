@@ -29,6 +29,8 @@ export const colors = {
   statusAway: '#f59e0b',
   statusOffline: '#52525b',
   statusDnd: '#e5484d',
+  // Avisos (aislamiento temporal en la barra de voz y en la de mensajes).
+  warning: '#f0c36d',
 
   // Compatibilidad con la UI existente
   avatar: '#6d5cfa',
