@@ -24,12 +24,13 @@ import {
   useUserProfiles,
   useDirectTyping,
 } from "@discordia/core";
-import type { Message, PendingMessage } from "@discordia/core";
+import type { Gif, Message, PendingMessage } from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
+import { GifPickerSheet } from "../components/GifPickerSheet";
 import {
   AttachmentTray,
   MessageAttachments,
@@ -135,6 +136,7 @@ function DirectChat({
   const { realtime, load, isAppActive } = useDirectMessages();
   const block = useDirectBlock(recipientId, user?.id);
   const [draft, setDraft] = useState("");
+  const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [peerActions, setPeerActions] = useState(false);
   const { reload: reloadBlock, markSendUnavailable } = block;
   useEffect(() => {
@@ -311,6 +313,14 @@ function DirectChat({
       sendingRef.current = false;
       setSending(false);
     }
+  }
+
+  /** Elegir un GIF lo manda en el acto; el texto escrito queda en el campo. */
+  async function sendGif(gif: Gif) {
+    setGifPickerOpen(false);
+    if (!inputEnabled) return;
+    typing.resetTyping();
+    await chat.send("", { gif });
   }
 
   async function react(messageId: string, emoji: string) {
@@ -606,7 +616,10 @@ function DirectChat({
                       </Text>
                     )}
                     <MessageAttachments
-                      attachments={pendingAttachments(item.pending.attachments)}
+                      attachments={pendingAttachments(
+                        item.pending.attachments,
+                        item.pending.gif,
+                      )}
                       pending
                     />
                     <Text style={[styles.time, styles.timeOwn]}>
@@ -718,6 +731,17 @@ function DirectChat({
           >
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
+          <Pressable
+            accessibilityLabel="Enviar un GIF"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !inputEnabled }}
+            disabled={!inputEnabled}
+            hitSlop={6}
+            onPress={() => setGifPickerOpen(true)}
+            style={[styles.attach, !inputEnabled && styles.gifDisabled]}
+          >
+            <Text style={styles.gifGlyph}>GIF</Text>
+          </Pressable>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
@@ -748,6 +772,14 @@ function DirectChat({
           ) : null}
         </View>
       </View>
+
+      {gifPickerOpen && (
+        <GifPickerSheet
+          onClose={() => setGifPickerOpen(false)}
+          onSelect={(gif) => void sendGif(gif)}
+          visible
+        />
+      )}
 
       <Sheet
         title={`Acciones para ${name}`}
@@ -1120,6 +1152,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     backgroundColor: colors.panel,
+  },
+  gifGlyph: {
+    color: colors.textSecondary,
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+  },
+  gifDisabled: {
+    opacity: 0.5,
   },
   attach: {
     width: 28,

@@ -141,6 +141,42 @@ describe('PinnedMessagesSheet (mobile)', () => {
     expect(screen.getByText('Este canal no tiene mensajes fijados.')).toBeInTheDocument();
   });
 
+  it('un mensaje fijado que es un GIF dice "GIF", y uno con archivo los cuenta', () => {
+    const gifPin: PinnedMessage = {
+      ...pin,
+      message: {
+        ...pin.message,
+        content: '',
+        attachments: [
+          {
+            kind: 'gif',
+            url: 'https://media2.giphy.com/media/abc/giphy.mp4',
+            name: 'Gato',
+            contentType: 'video/mp4',
+            sizeBytes: 1,
+          },
+        ],
+      },
+    };
+    sheet({ pins: [gifPin] });
+    expect(screen.getByText('GIF')).toBeInTheDocument();
+    expect(screen.queryByText('1 archivo adjunto')).not.toBeInTheDocument();
+
+    cleanup();
+    sheet({
+      pins: [
+        {
+          ...pin,
+          message: {
+            ...pin.message,
+            attachments: [{ url: 'u', name: 'a.png', contentType: 'image/png', sizeBytes: 1 }],
+          },
+        },
+      ],
+    });
+    expect(screen.getByText('1 archivo adjunto')).toBeInTheDocument();
+  });
+
   it('el editor de roles conoce el permiso de fijar mensajes', () => {
     expect(permissionLabels.PIN_MESSAGES.title).toBe('Fijar mensajes');
   });

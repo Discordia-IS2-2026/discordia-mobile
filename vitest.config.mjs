@@ -165,6 +165,7 @@ export default {
       "scripts/pinScreens.test.tsx",
       "scripts/friends.test.tsx",
       "scripts/friendInvites.test.tsx",
+      "scripts/gifs.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
