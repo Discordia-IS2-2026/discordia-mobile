@@ -19,6 +19,7 @@ import type { LayoutChangeEvent, ViewToken } from 'react-native';
 import {
   activeMentionQuery,
   BOT_COMMAND_PREFIX,
+  canForwardMessage,
   extractMentionedRoleIds,
   extractMentionedUserIds,
   filterBotCommands,
@@ -63,6 +64,7 @@ import type {
   Gif,
   MentionCandidate,
   Message,
+  MessageAttachment,
   MessageReply,
   PendingMessage,
   PublicUser,
@@ -89,6 +91,8 @@ import {
   sentAttachments,
 } from '../components/MessageAttachments';
 import { ReportSheet } from '../components/ReportSheet';
+import { ForwardMessageSheet } from '../components/ForwardMessageSheet';
+import { ForwardedFrame } from '../components/ForwardedFrame';
 import { RenameThreadSheet } from '../components/RenameThreadSheet';
 import { MessageThreadCard, ThreadNotice, placeThreadNotices } from '../components/ThreadNotices';
 import type { ThreadNoticeEvent } from '../components/ThreadNotices';
@@ -144,6 +148,10 @@ interface MessageSheetTarget {
   content: string;
   /** Está fijado: la hoja ofrece "Desfijar mensaje". */
   pinned?: boolean;
+  /** Adjuntos (para la vista previa al reenviar). */
+  attachments?: MessageAttachment[];
+  /** Se puede reenviar (no es una encuesta ni un aviso del sistema). */
+  forwardable?: boolean;
 }
 
 interface ChannelScreenProps {
@@ -315,6 +323,9 @@ function MessageRow({
       authorId,
       content,
       pinned: 'pinned' in message && message.pinned === true,
+      ...('messageId' in message
+        ? { attachments: message.attachments, forwardable: canForwardMessage(message) }
+        : {}),
     });
   };
 
@@ -406,7 +417,9 @@ function MessageRow({
             onVote={onVotePoll ? (answerIds) => onVotePoll(messageId, answerIds) : undefined}
             poll={message.poll}
           />
-        ) : (content.length > 0 || rowAttachments.length === 0) && (
+        ) : (
+        <ForwardedFrame forwarded={'forwarded' in message ? message.forwarded : undefined}>
+        {(content.length > 0 || rowAttachments.length === 0) && (
         <Text
           style={[
             styles.content,
@@ -453,6 +466,8 @@ function MessageRow({
         </Text>
         )}
         <MessageAttachments attachments={rowAttachments} pending={isPending} />
+        </ForwardedFrame>
+        )}
         {detailEntries.length > 0 && (
           <View style={styles.reactionsRow}>
             {detailEntries.map(([emoji, users]) => {
@@ -905,6 +920,7 @@ function AuthorizedChannelScreen({
   const inputRef = useRef<TextInput>(null);
   const [reactionTarget, setReactionTarget] = useState<MessageSheetTarget | null>(null);
   const [reportingMessage, setReportingMessage] = useState<MessageSheetTarget | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<MessageSheetTarget | null>(null);
   // Responder (como Discord): el mensaje elegido y si se menciona a su autor.
   const [replying, setReplying] = useState<{
     messageId: string;
@@ -1914,6 +1930,19 @@ function AuthorizedChannelScreen({
               </Pressable>
             )}
 
+            {reactionTarget?.forwardable && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setForwardingMessage(reactionTarget);
+                  closeReactions();
+                }}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.replyActionText}>Reenviar</Text>
+              </Pressable>
+            )}
+
             {canReportTarget && (
               <Pressable
                 accessibilityRole="button"
@@ -1937,6 +1966,20 @@ function AuthorizedChannelScreen({
           </View>
         </View>
       </Modal>
+
+      {forwardingMessage && (
+        <ForwardMessageSheet
+          message={forwardingMessage}
+          onClose={() => setForwardingMessage(null)}
+          onForwarded={(target) =>
+            Alert.alert(
+              'Mensaje reenviado',
+              target.kind === 'channel' ? `A #${target.channelName}.` : `A ${target.name}.`,
+            )
+          }
+          origin={{ kind: 'channel', channelId: channel.id }}
+        />
+      )}
 
       {reportingMessage && (
         <ReportSheet
