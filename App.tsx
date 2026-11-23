@@ -6,6 +6,7 @@ import "./src/push/notificationHandler";
 
 import {
   AuthProvider,
+  FriendsProvider,
   NotificationSettingsProvider,
   configureDiscordia,
   getUserErrorMessage,
@@ -57,6 +58,8 @@ import { ServerScreen } from "./src/screens/ServerScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
+import { FriendRequestWatcher } from "./src/friends/FriendRequestWatcher";
+import { FriendsScreen } from "./src/screens/FriendsScreen";
 import { PlatformStatusProvider } from "./src/platformStatus";
 import {
   ActivityIndicator,
@@ -122,6 +125,7 @@ function Screens() {
       <DirectMessagesProvider key={user.id}>
         <MembershipRevocationWatcher />
         <ReportNotificationsWatcher />
+        <FriendRequestWatcher />
         <PlatformStatusProvider key={user.id}>
           <PremiumProvider>
             <AuthenticatedContent />
@@ -157,6 +161,8 @@ function AuthenticatedContent() {
       );
     case "direct-messages":
       return <DirectMessagesScreen />;
+    case "friends":
+      return <FriendsScreen initialTab={route.tab} />;
     case "direct-message":
       return (
         <DirectMessageScreen
@@ -291,6 +297,8 @@ function Content() {
   return (
     <PresenceProvider>
       <MobileUnreadProvider>
+        {/* Amigos: escucha friend.updated del socket de notificaciones. */}
+        <FriendsProvider>
         <NotificationSettingsProvider>
           <VoiceProvider>
             <ActivityRoot>
@@ -307,6 +315,7 @@ function Content() {
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>
+        </FriendsProvider>
       </MobileUnreadProvider>
     </PresenceProvider>
   );

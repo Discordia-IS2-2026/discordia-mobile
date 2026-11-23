@@ -20,6 +20,8 @@ export type NotificationsTab = "unread" | "history";
 /** Pestañas del editor de un rol (preparado para Permisos y Miembros). */
 export type RoleEditorTab = "permissions" | "members";
 
+export type FriendsTab = "friends" | "pending" | "add";
+
 export type Route =
   /** `mfaToken`: el login con Google pidió el 2FA; LoginScreen abre el paso del código. */
   | { name: "login"; mfaToken?: string }
@@ -62,6 +64,8 @@ export type Route =
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
   | { name: "public-profile"; userId: string; back?: Route }
   | { name: "direct-messages" }
+  /** Amigos (US Amigos): lista, solicitudes pendientes y agregar por nombre de usuario. */
+  | { name: "friends"; tab?: FriendsTab }
   | { name: "direct-message"; conversationId: string; recipientId?: never }
   | { name: "direct-message"; recipientId: string; conversationId?: never }
   | { name: "members"; server: ServerSummary }

@@ -46,6 +46,7 @@ import { PremiumBadge } from "../premium/PremiumBadge";
 import { usePublicPremiumBadges } from "../premium/usePublicPremiumBadges";
 import { ReportSheet } from "../components/ReportSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
+import { FriendActions } from "../friends/FriendActions";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 
 interface MembersScreenProps {
@@ -657,6 +658,14 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 >
                   <Text style={styles.menuText}>Mandar MD</Text>
                 </Pressable>
+                <FriendActions
+                  itemStyle={styles.menuAction}
+                  itemTextStyle={styles.menuText}
+                  onSelect={() => setSelection(null)}
+                  userId={selected.userId}
+                  userName={selectedName}
+                  variant="menu"
+                />
                 {isOwner && (
                   <Pressable
                     accessibilityRole="button"
