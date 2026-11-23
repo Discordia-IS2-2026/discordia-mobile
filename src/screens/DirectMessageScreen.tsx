@@ -15,6 +15,7 @@ import {
 import type { ViewToken } from "react-native";
 import {
   canForwardMessage,
+  customEmojisAsText,
   getUserErrorMessage,
   pinErrorMessage,
   replyExcerpt,
@@ -31,6 +32,7 @@ import { ACK_DEBOUNCE_MS } from "../appState";
 import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
+import { CustomEmojiText, ReactionEmoji } from "../components/CustomEmoji";
 import { GifPickerSheet } from "../components/GifPickerSheet";
 import {
   AttachmentTray,
@@ -1016,7 +1018,7 @@ function DirectMessageRow({
           <ForwardedFrame forwarded={message.forwarded} light={own}>
             {(message.content.length > 0 || !message.attachments?.length) && (
               <Text selectable style={[styles.content, own && styles.contentOwn]}>
-                {message.content}
+                <CustomEmojiText value={message.content} />
               </Text>
             )}
             <MessageAttachments attachments={sentAttachments(message.attachments)} />
@@ -1040,13 +1042,13 @@ function DirectMessageRow({
                 <Pressable
                   key={emoji}
                   accessibilityRole="button"
-                  accessibilityLabel={`${mine ? "Quitar mi reacción" : "Reaccionar"} ${emoji}`}
+                  accessibilityLabel={`${mine ? "Quitar mi reacción" : "Reaccionar"} ${customEmojisAsText(emoji)}`}
                   disabled={busy}
                   onPress={() => onReact(emoji)}
                   style={[styles.reaction, mine && styles.myReaction]}
                 >
                   <Text style={styles.reactionText}>
-                    {emoji} {ids.length}
+                    <ReactionEmoji emoji={emoji} /> {ids.length}
                   </Text>
                 </Pressable>
               );

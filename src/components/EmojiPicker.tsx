@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,6 +14,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
+import { formatCustomEmojiToken, parseCustomEmojiToken } from '@discordia/core';
+import type { ServerEmoji } from '@discordia/core';
+
 import { EMOJIS, EMOJI_CATEGORIES } from '../emojiData';
 import type { EmojiEntry, EmojiGroupKey } from '../emojiData';
 import { colors, radius, spacing } from '../theme';
@@ -21,11 +25,17 @@ interface EmojiPickerProps {
   visible: boolean;
   /** Emojis usados recientemente, para la pestaña "Reciente". */
   recentEmojis: string[];
+  /** Unicode, o el token `<:nombre:id>` de un emoji personalizado. */
   onSelect: (emoji: string) => void;
   onClose: () => void;
+  /** Emojis personalizados del servidor actual; sin esto no hay pestaña. */
+  customEmojis?: readonly Pick<ServerEmoji, 'id' | 'name' | 'url' | 'animated'>[];
 }
 
-type EmojiTabKey = 'recent' | EmojiGroupKey;
+type EmojiTabKey = 'recent' | 'custom' | EmojiGroupKey;
+
+/** Celda de la grilla: un emoji Unicode o uno personalizado con su imagen. */
+type GridEntry = EmojiEntry | { custom: Pick<ServerEmoji, 'id' | 'name' | 'url' | 'animated'> };
 
 const MAX_RESULTS = 300;
 const COLUMNS = 8;
@@ -34,6 +44,7 @@ const MAX_CARD_WIDTH = 420;
 
 const CATEGORY_LABELS: Record<EmojiTabKey, string> = {
   recent: 'Usados recientemente',
+  custom: 'Emojis del servidor',
   smileys: 'Emoticonos y emoción',
   people: 'Personas y cuerpo',
   nature: 'Animales y naturaleza',
@@ -59,10 +70,17 @@ const normalize = (value: string): string =>
  */
 export function EmojiPicker({
   visible,
-  recentEmojis,
+  recentEmojis: allRecent,
   onSelect,
   onClose,
+  customEmojis = [],
 }: EmojiPickerProps) {
+  // Los personalizados no van en "Reciente": están en su pestaña, con su imagen.
+  const recentEmojis = useMemo(
+    () => allRecent.filter((emoji) => !parseCustomEmojiToken(emoji)),
+    [allRecent],
+  );
+  const hasCustom = customEmojis.length > 0;
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<EmojiTabKey>(
     recentEmojis.length > 0 ? 'recent' : 'smileys',
@@ -82,11 +100,12 @@ export function EmojiPicker({
   const isSearching = normalizedQuery.length > 0;
 
   const tabs = useMemo<EmojiTabKey[]>(
-    () =>
-      recentEmojis.length > 0
-        ? ['recent', ...EMOJI_CATEGORIES.map((category) => category.key)]
-        : EMOJI_CATEGORIES.map((category) => category.key),
-    [recentEmojis.length],
+    () => [
+      ...(recentEmojis.length > 0 ? (['recent'] as const) : []),
+      ...(hasCustom ? (['custom'] as const) : []),
+      ...EMOJI_CATEGORIES.map((category) => category.key),
+    ],
+    [recentEmojis.length, hasCustom],
   );
 
   const recentEntries = useMemo(() => {
@@ -117,11 +136,24 @@ export function EmojiPicker({
     return matches;
   }, [isSearching, normalizedQuery]);
 
-  const visibleEntries: EmojiEntry[] = isSearching
-    ? searchResults
-    : activeTab === 'recent'
-      ? recentEntries
-      : EMOJIS.filter((entry) => entry.group === activeTab);
+  const customEntries: GridEntry[] = (
+    isSearching
+      ? customEmojis.filter((emoji) => normalize(emoji.name).includes(normalizedQuery))
+      : activeTab === 'custom'
+        ? customEmojis
+        : []
+  ).map((custom) => ({ custom }));
+
+  const visibleEntries: GridEntry[] = [
+    ...customEntries,
+    ...(isSearching
+      ? searchResults
+      : activeTab === 'recent'
+        ? recentEntries
+        : activeTab === 'custom'
+          ? []
+          : EMOJIS.filter((entry) => entry.group === activeTab)),
+  ];
 
   // La tarjeta puede ser más angosta que la pantalla y tiene padding propio.
   const cardWidth = Math.min(width - spacing.xl * 2, MAX_CARD_WIDTH);
@@ -187,7 +219,9 @@ export function EmojiPicker({
                     }}
                     style={[styles.tab, selected && styles.tabSelected]}
                   >
-                    <Text style={styles.tabIcon}>{tab === 'recent' ? '🕘' : category?.icon}</Text>
+                    <Text style={styles.tabIcon}>
+                      {tab === 'recent' ? '🕘' : tab === 'custom' ? '⭐' : category?.icon}
+                    </Text>
                   </Pressable>
                 );
               })}
@@ -202,7 +236,9 @@ export function EmojiPicker({
               contentContainerStyle={styles.gridContent}
               data={visibleEntries}
               keyboardShouldPersistTaps="handled"
-              keyExtractor={(entry, index) => `${entry.emoji}-${index}`}
+              keyExtractor={(entry, index) =>
+                'custom' in entry ? entry.custom.id : `${entry.emoji}-${index}`
+              }
               ListEmptyComponent={
                 <Text style={styles.empty}>
                   {isSearching ? 'No se encontraron emojis.' : 'Todavía no usaste reacciones.'}
@@ -211,16 +247,22 @@ export function EmojiPicker({
               numColumns={COLUMNS}
               renderItem={({ item }) => (
                 <Pressable
-                  accessibilityLabel={item.label}
+                  accessibilityLabel={'custom' in item ? `:${item.custom.name}:` : item.label}
                   accessibilityRole="button"
-                  onPress={() => onSelect(item.emoji)}
+                  onPress={() =>
+                    onSelect('custom' in item ? formatCustomEmojiToken(item.custom) : item.emoji)
+                  }
                   style={({ pressed }) => [
                     styles.emojiButton,
                     { height: itemSize, width: itemSize },
                     pressed && styles.emojiButtonPressed,
                   ]}
                 >
-                  <Text style={styles.emoji}>{item.emoji}</Text>
+                  {'custom' in item ? (
+                    <Image source={{ uri: item.custom.url }} style={styles.customEmoji} />
+                  ) : (
+                    <Text style={styles.emoji}>{item.emoji}</Text>
+                  )}
                 </Pressable>
               )}
               style={styles.grid}
@@ -332,6 +374,11 @@ const styles = StyleSheet.create({
   },
   emoji: {
     fontSize: 22,
+  },
+  customEmoji: {
+    width: 28,
+    height: 28,
+    resizeMode: 'contain',
   },
   empty: {
     color: colors.textMuted,

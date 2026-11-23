@@ -37,6 +37,11 @@ export const permissionLabels: Record<ServerPermission, { title: string; descrip
     title: 'Mencionar a todo el servidor',
     description: 'Permite usar @everyone para notificar a todos los miembros del servidor.',
   },
+  MANAGE_EMOJIS: {
+    title: 'Gestionar emojis',
+    description:
+      'Permite cargar y eliminar los emojis personalizados del servidor. Solo se concede con un rol.',
+  },
   PIN_MESSAGES: {
     title: 'Fijar mensajes',
     description: 'Permite fijar y desfijar mensajes de cualquier miembro en los canales de texto.',
