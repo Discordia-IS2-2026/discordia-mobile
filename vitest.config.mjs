@@ -163,6 +163,7 @@ export default {
       "scripts/pin.test.ts",
       "scripts/polls.test.tsx",
       "scripts/pinScreens.test.tsx",
+      "scripts/friends.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

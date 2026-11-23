@@ -24,6 +24,7 @@ import { PremiumBadge } from '../premium/PremiumBadge';
 import { usePublicPremiumBadges } from '../premium/usePublicPremiumBadges';
 import { ArrowLeftIcon } from '../components/icons';
 import { toAvatarStatus } from '../presence/avatarStatus';
+import { FriendActions } from '../friends/FriendActions';
 import { useNav } from '../navigation';
 import type { Route } from '../navigation';
 import { colors, radius, spacing } from '../theme';
@@ -152,6 +153,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
                 <Text style={styles.dmButtonText}>Mandar MD</Text>
               </Pressable>
             )}
+            <FriendActions isBot={profile.is_bot} userId={userId} userName={profile.name} />
           </View>
 
           <View style={styles.card}>
