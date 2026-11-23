@@ -15,6 +15,7 @@
     "@react-native-google-signin/google-signin": "~16.1.5",
     "@stomp/stompjs": "^7.5.0",
     "expo": "~57.0.31",
+    "expo-audio": "~57.0.5",
     "expo-clipboard": "~57.0.2",
     "expo-constants": "~57.0.22",
     "expo-crypto": "~57.0.4",

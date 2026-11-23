@@ -11,6 +11,7 @@ import {
   configureDiscordia,
   getUserErrorMessage,
   PresenceProvider,
+  SoundPreferencesProvider,
   useAuth,
   usePresenceControls,
 } from "@discordia/core";
@@ -20,6 +21,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
 import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
+import { MessageSoundPlayer } from "./src/sounds/MessageSoundPlayer";
+import { SoundsScreen } from "./src/screens/SoundsScreen";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -151,6 +154,8 @@ function AuthenticatedContent() {
       return <PremiumScreen back={route.back} />;
     case "security":
       return <SecurityScreen back={route.back} />;
+    case "sounds":
+      return <SoundsScreen />;
     case "public-profile":
       return (
         <PublicProfileScreen
@@ -297,6 +302,7 @@ function Content() {
   return (
     <PresenceProvider>
       <MobileUnreadProvider>
+        <SoundPreferencesProvider>
         {/* Amigos: escucha friend.updated del socket de notificaciones. */}
         <FriendsProvider>
         <NotificationSettingsProvider>
@@ -312,10 +318,13 @@ function Content() {
               <ScreenShareStage />
               {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
               <IncomingCallBanner />
+              {/* Sonido de mensaje con la app abierta. */}
+              <MessageSoundPlayer />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>
         </FriendsProvider>
+        </SoundPreferencesProvider>
       </MobileUnreadProvider>
     </PresenceProvider>
   );

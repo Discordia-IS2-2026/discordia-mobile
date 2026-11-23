@@ -460,6 +460,23 @@ export function ProfileScreen() {
             <Text style={styles.securityChevron}>›</Text>
           </Pressable>
           <Pressable
+            accessibilityHint="Tono de llamada y sonido de mensaje"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'sounds' })}
+            style={({ pressed }) => [
+              styles.securityRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Sonidos</Text>
+              <Text style={styles.securitySubtitle}>
+                Tono de llamada y sonido de mensaje
+              </Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+          <Pressable
             accessibilityHint="Verificación en dos pasos y códigos de recuperación"
             accessibilityRole="button"
             onPress={() => go({ name: 'security' })}

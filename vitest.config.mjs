@@ -103,6 +103,20 @@ export default {
       },
       // lucide-react-native -> react-native-svg -> react-native (Flow): no parseable
       // en jsdom. Los tests no verifican íconos.
+      // expo-audio es nativo: un reproductor falso que registra lo que se reproduce.
+      {
+        find: /^expo-audio$/,
+        replacement: fileURLToPath(
+          new URL("scripts/expoAudioStub.mjs", import.meta.url),
+        ),
+      },
+      // Los mp3 de assets/sounds: en jsdom alcanza con un número (como lo da Metro).
+      {
+        find: /^.*\/assets\/sounds\/.*\.mp3$/,
+        replacement: fileURLToPath(
+          new URL("scripts/soundAssetStub.mjs", import.meta.url),
+        ),
+      },
       {
         find: /^lucide-react-native$/,
         replacement: fileURLToPath(
@@ -126,6 +140,7 @@ export default {
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
       "scripts/pinnedMessages.test.tsx",
+      "scripts/sounds.test.tsx",
       "scripts/channelAccess.test.tsx",
       "scripts/directMessages.test.tsx",
       "scripts/messageSearch.test.tsx",

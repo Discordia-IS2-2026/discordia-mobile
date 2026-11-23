@@ -61,6 +61,8 @@ export type Route =
   | { name: "premium"; back?: Route }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
+  /** Tono de llamada y sonido de mensaje (vuelve al perfil). */
+  | { name: "sounds" }
   /** Perfil público de otro usuario (CA1); `back` es a dónde vuelve "‹". */
   | { name: "public-profile"; userId: string; back?: Route }
   | { name: "direct-messages" }
