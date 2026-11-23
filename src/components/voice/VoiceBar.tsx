@@ -322,5 +322,5 @@ const styles = StyleSheet.create({
   controlActive: { borderColor: colors.green },
   controlDanger: { backgroundColor: colors.danger, borderColor: colors.danger },
   controlDisabled: { opacity: 0.5 },
-  warning: { color: '#f0c36d', fontSize: 12 },
+  warning: { color: colors.warning, fontSize: 12 },
 });

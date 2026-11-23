@@ -28,6 +28,8 @@ import {
   getUserErrorMessage,
   isEveryoneMentionQuery,
   memberTimedOutMessage,
+  myTimeoutBlockedAttemptNotice,
+  myTimeoutComposerNotice,
   mentionLabel,
   mentionsUser,
   MUSIC_BOT_COMMANDS,
@@ -160,6 +162,9 @@ interface ReplyPreviewData {
   text: string;
   deleted: boolean;
 }
+
+/** Entre avisos de "estás aislado" seguidos (toques repetidos sobre la barra). */
+export const BLOCKED_ALERT_THROTTLE_MS = 1500;
 
 function MessageRow({
   message,
@@ -630,10 +635,21 @@ function AuthorizedChannelScreen({
   // Aislamiento temporal propio: lo decide servers; se recarga solo al vencer, con el
   // evento del socket y con el 403 member_timed_out de messaging.
   const myTimeout = useMyMemberTimeout(server.id);
-  const timeoutNotice =
-    channel.type !== 'VOICE' && myTimeout.isTimedOut && myTimeout.timedOutUntil
-      ? myTimeoutNotice(myTimeout.timedOutUntil)
-      : null;
+  const timeoutUntil =
+    channel.type !== 'VOICE' && myTimeout.isTimedOut ? myTimeout.timedOutUntil : null;
+  const timeoutNotice = timeoutUntil ? myTimeoutNotice(timeoutUntil) : null;
+  // Barra de mensajes del aislado: el texto con la hora va en el placeholder (amarillo).
+  const composerTimeoutNotice = timeoutUntil ? myTimeoutComposerNotice(timeoutUntil) : null;
+  // Tocar la barra, Enviar, Regalo o Emoji explica por qué no puede escribir. Throttle
+  // corto: varios toques seguidos no apilan avisos.
+  const lastBlockedAlertRef = useRef(0);
+  const alertTimeoutBlocked = () => {
+    if (!timeoutUntil) return;
+    const now = Date.now();
+    if (now - lastBlockedAlertRef.current < BLOCKED_ALERT_THROTTLE_MS) return;
+    lastBlockedAlertRef.current = now;
+    Alert.alert('Estás aislado', myTimeoutBlockedAttemptNotice(timeoutUntil));
+  };
   const isThread = Boolean(parentChannel);
   const [threads, setThreads] = useState<ThreadChannel[]>([]);
   const [threadsOpen, setThreadsOpen] = useState(false);
@@ -1959,11 +1975,6 @@ function AuthorizedChannelScreen({
             </Pressable>
           </View>
         )}
-        {timeoutNotice && (
-          <Text accessibilityRole="alert" style={styles.timeoutNotice} testID="timeout-notice">
-            {timeoutNotice}
-          </Text>
-        )}
         <AttachmentTray
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
@@ -1979,20 +1990,28 @@ function AuthorizedChannelScreen({
           >
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
-          {channel.type === 'TEXT' && !timeoutNotice && (!hasSendPermission || sendDenied) && (
+          {channel.type === 'TEXT' && (composerTimeoutNotice || !hasSendPermission || sendDenied) && (
             <Text
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
-              style={styles.banIcon}
+              style={[styles.banIcon, composerTimeoutNotice && styles.banIconTimeout]}
             >
               ⊘
             </Text>
           )}
+          {/* Aislado: el campo no se puede editar; tocarlo avisa por qué. */}
+          <Pressable
+            accessible={false}
+            disabled={!composerTimeoutNotice}
+            onPress={alertTimeoutBlocked}
+            style={styles.inputTouch}
+            testID="composer-input-touch"
+          >
           <TextInput
             accessibilityLabel={`Mensaje para #${channel.name}`}
             accessibilityHint={
-              timeoutNotice
-                ? timeoutNotice
+              composerTimeoutNotice
+                ? composerTimeoutNotice
                 : !sendingAllowed
                 ? !hasSendPermission || sendDenied
                   ? 'No tenés permiso para enviar mensajes en este canal'
@@ -2008,26 +2027,29 @@ function AuthorizedChannelScreen({
               if (sendingAllowed && text.trim().length > 0) notifyTyping();
             }}
             onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
+            pointerEvents={composerTimeoutNotice ? 'none' : undefined}
             placeholder={
-              timeoutNotice
-                ? 'Estás aislado temporalmente'
+              composerTimeoutNotice
+                ? composerTimeoutNotice
                 : channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                 ? `No podés enviar mensajes en #${channel.name}`
                 : !sendingAllowed
                   ? 'Comprobando permisos…'
                   : `Mandale un mensaje a #${channel.name}`
             }
-            placeholderTextColor={colors.textTertiary}
+            placeholderTextColor={composerTimeoutNotice ? colors.warning : colors.textTertiary}
             ref={inputRef}
-            style={styles.input}
+            style={[styles.input, styles.inputInTouch]}
             value={draft.text}
           />
+          </Pressable>
           <Pressable
+            accessibilityHint={composerTimeoutNotice ?? undefined}
             accessibilityLabel="Enviar"
             accessibilityRole="button"
             accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend}
-            onPress={handleSend}
+            disabled={!canSend && !composerTimeoutNotice}
+            onPress={composerTimeoutNotice ? alertTimeoutBlocked : handleSend}
             style={({ pressed }) => [
               styles.sendButton,
               !canSend && styles.sendButtonDisabled,
@@ -2045,6 +2067,29 @@ function AuthorizedChannelScreen({
                 <GiftIcon size={18} />
               </Pressable>
               <Pressable accessibilityLabel="Emojis" onPress={() => setComposerEmojiOpen(true)}>
+                <SmileIcon size={18} />
+              </Pressable>
+            </>
+          )}
+          {/* Aislado: Regalo y Emoji se ven deshabilitados y, al tocarlos, avisan por qué. */}
+          {composerTimeoutNotice && (
+            <>
+              <Pressable
+                accessibilityHint={composerTimeoutNotice}
+                accessibilityLabel="Regalos"
+                accessibilityState={{ disabled: true }}
+                onPress={alertTimeoutBlocked}
+                style={styles.composerIconBlocked}
+              >
+                <GiftIcon size={18} />
+              </Pressable>
+              <Pressable
+                accessibilityHint={composerTimeoutNotice}
+                accessibilityLabel="Emojis"
+                accessibilityState={{ disabled: true }}
+                onPress={alertTimeoutBlocked}
+                style={styles.composerIconBlocked}
+              >
                 <SmileIcon size={18} />
               </Pressable>
             </>
@@ -2663,15 +2708,15 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   banIcon: { color: colors.textMuted, fontSize: 22, paddingLeft: spacing.sm },
-  timeoutNotice: {
-    color: '#f5c46b',
-    fontSize: 12,
-    lineHeight: 16,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.sm,
-  },
+  // Aislado: el mismo amarillo de aviso que el cartel de la barra de voz.
+  banIconTimeout: { color: colors.warning },
+  // El envoltorio ocupa el ancho del campo; adentro el input toma el alto de su contenido
+  // (con flex: 1 en una columna de alto automático quedaría en 0).
+  inputTouch: { flex: 1, alignSelf: 'stretch', justifyContent: 'flex-end' },
+  inputInTouch: { flex: 0, alignSelf: 'stretch' },
+  composerIconBlocked: { opacity: 0.5 },
   sheetTimeoutNotice: {
-    color: '#f5c46b',
+    color: colors.warning,
     fontSize: 13,
     lineHeight: 18,
     textAlign: 'center',
