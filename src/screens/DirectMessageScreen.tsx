@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import type { ViewToken } from "react-native";
 import {
+  canForwardMessage,
   getUserErrorMessage,
   pinErrorMessage,
   replyExcerpt,
@@ -38,6 +39,8 @@ import {
   sentAttachments,
 } from "../components/MessageAttachments";
 import { ServerRail } from "../components/ServerRail";
+import { ForwardMessageSheet } from "../components/ForwardMessageSheet";
+import { ForwardedFrame } from "../components/ForwardedFrame";
 import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon } from "../components/icons";
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
@@ -260,6 +263,7 @@ function DirectChat({
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const [reactionId, setReactionId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -831,22 +835,38 @@ function DirectChat({
             </Text>
           </Pressable>
         )}
+        {selected && conversationId && canForwardMessage(selected) && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={busy}
+            style={styles.action}
+            onPress={() => {
+              setForwarding(selected);
+              setSelectedId(null);
+            }}
+          >
+            <Text style={styles.actionText}>Reenviar</Text>
+          </Pressable>
+        )}
         {selected?.authorId === user?.id && (
           <>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              style={styles.action}
-              onPress={() => {
-                if (!selected) return;
-                setEditId(selected.messageId);
-                setEditDraft(selected.content);
-                setEditError(null);
-                setSelectedId(null);
-              }}
-            >
-              <Text style={styles.actionText}>Editar</Text>
-            </Pressable>
+            {/* Un reenviado no se edita (como en Discord). */}
+            {!selected?.forwarded && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                style={styles.action}
+                onPress={() => {
+                  if (!selected) return;
+                  setEditId(selected.messageId);
+                  setEditDraft(selected.content);
+                  setEditError(null);
+                  setSelectedId(null);
+                }}
+              >
+                <Text style={styles.actionText}>Editar</Text>
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               disabled={busy}
@@ -858,6 +878,19 @@ function DirectChat({
           </>
         )}
       </Sheet>
+      {forwarding && conversationId && (
+        <ForwardMessageSheet
+          message={forwarding}
+          onClose={() => setForwarding(null)}
+          onForwarded={(target) =>
+            Alert.alert(
+              "Mensaje reenviado",
+              target.kind === "channel" ? `A #${target.channelName}.` : `A ${target.name}.`,
+            )
+          }
+          origin={{ kind: "dm", conversationId }}
+        />
+      )}
       <Sheet
         title="Elegí una reacción"
         visible={Boolean(reacting)}
@@ -980,12 +1013,14 @@ function DirectMessageRow({
       <View style={[styles.body, own && styles.bodyOwn]}>
         {!own ? <Text style={styles.author}>{name}</Text> : null}
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
-          {(message.content.length > 0 || !message.attachments?.length) && (
-            <Text selectable style={[styles.content, own && styles.contentOwn]}>
-              {message.content}
-            </Text>
-          )}
-          <MessageAttachments attachments={sentAttachments(message.attachments)} />
+          <ForwardedFrame forwarded={message.forwarded} light={own}>
+            {(message.content.length > 0 || !message.attachments?.length) && (
+              <Text selectable style={[styles.content, own && styles.contentOwn]}>
+                {message.content}
+              </Text>
+            )}
+            <MessageAttachments attachments={sentAttachments(message.attachments)} />
+          </ForwardedFrame>
           <Text style={[styles.time, own && styles.timeOwn]}>
             {new Date(message.createdAt).toLocaleTimeString([], {
               hour: "2-digit",

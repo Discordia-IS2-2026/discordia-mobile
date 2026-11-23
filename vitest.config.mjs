@@ -166,6 +166,7 @@ export default {
       "scripts/friends.test.tsx",
       "scripts/friendInvites.test.tsx",
       "scripts/gifs.test.tsx",
+      "scripts/forward.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
