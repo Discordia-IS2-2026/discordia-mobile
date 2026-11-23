@@ -50,9 +50,9 @@ const errorText = (caught: unknown): string =>
       ? caught.message
       : emojiErrorMessage(caught);
 
-/** Sin Premium: solo los estáticos del servidor actual (las mismas reglas que la web). */
+/** Sin Premium: todos los del servidor actual; los de otros servidores, no (igual que la web). */
 const isLocked = (emoji: ServerEmoji, serverId: string, isPremium: boolean) =>
-  !isPremium && (emoji.animated || emoji.serverId !== serverId);
+  !isPremium && emoji.serverId !== serverId;
 
 /**
  * Hoja de emojis del servidor, desde el "+" del composer (al lado de GIF).
@@ -195,6 +195,9 @@ export function ServerEmojiSheet({
             style={({ pressed }) => [styles.cell, pressed && styles.cellPressed]}
           >
             <Image source={{ uri: emoji.url }} style={[styles.emoji, locked && styles.locked]} />
+            <Text numberOfLines={1} style={styles.cellName}>
+              {emoji.name}
+            </Text>
             {locked && <Text style={styles.badge}>🔒</Text>}
             {managing && <Text style={styles.badge}>✕</Text>}
           </Pressable>
@@ -345,7 +348,8 @@ export function ServerEmojiSheet({
 const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
   card: {
-    maxHeight: '78%',
+    maxHeight: '85%',
+    minHeight: '55%',
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
@@ -381,11 +385,12 @@ const styles = StyleSheet.create({
   confirmText: { color: colors.text, fontSize: 13 },
   confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
   heading: { color: colors.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase', marginTop: spacing.sm },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  cell: { width: 44, height: 44, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  cell: { width: 76, minHeight: 80, gap: 4, borderRadius: radius.md, paddingVertical: spacing.sm, alignItems: 'center', justifyContent: 'center' },
+  cellName: { maxWidth: 70, color: colors.textMuted, fontSize: 11 },
   cellPressed: { backgroundColor: colors.panelElevated },
-  emoji: { width: 30, height: 30, resizeMode: 'contain' },
+  emoji: { width: 48, height: 48, resizeMode: 'contain' },
   locked: { opacity: 0.45 },
-  badge: { position: 'absolute', right: 0, bottom: 0, fontSize: 10 },
+  badge: { position: 'absolute', top: 4, right: 6, fontSize: 13 },
   empty: { color: colors.textMuted, fontSize: 13, textAlign: 'center', marginVertical: spacing.md },
 });
