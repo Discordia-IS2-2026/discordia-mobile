@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 
+import { attachmentsLabel } from '@discordia/core';
 import type { PinnedMessage, PublicUser } from '@discordia/core';
 
 import { colors, radius, spacing } from '../theme';
@@ -111,6 +112,7 @@ export function PinnedMessagesSheet({
                 const pinnerName =
                   pinnedBy === currentUserId ? 'vos' : (profiles[pinnedBy]?.name ?? 'alguien');
                 const attachments = message.attachments?.length ?? 0;
+                const isGif = attachmentsLabel(message.attachments) === 'GIF';
                 const text = message.poll
                   ? `Encuesta: ${message.poll.question}`
                   : renderContent(message);
@@ -134,7 +136,11 @@ export function PinnedMessagesSheet({
                     )}
                     {attachments > 0 && (
                       <Text style={styles.meta}>
-                        {attachments === 1 ? '1 archivo adjunto' : `${attachments} archivos adjuntos`}
+                        {isGif
+                          ? 'GIF'
+                          : attachments === 1
+                            ? '1 archivo adjunto'
+                            : `${attachments} archivos adjuntos`}
                       </Text>
                     )}
                     <Text style={styles.meta}>

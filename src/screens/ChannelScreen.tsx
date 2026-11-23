@@ -35,6 +35,7 @@ import {
   myTimeoutNotice,
   readCommandQuery,
   replyExcerpt,
+  attachmentsLabel,
   reportMemberTimedOut,
   roleMentionLabel,
   serversApi,
@@ -53,6 +54,7 @@ import {
 import type {
   BotCommand,
   Channel,
+  Gif,
   MentionCandidate,
   Message,
   MessageReply,
@@ -71,6 +73,7 @@ import { Avatar, avatarColor } from '../components/Avatar';
 import { ActionSheet } from '../components/ActionSheet';
 import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { GifPickerSheet } from '../components/GifPickerSheet';
 import { PollCard } from '../components/PollCard';
 import { PollVotersSheet } from '../components/PollVotersSheet';
 import {
@@ -159,6 +162,8 @@ interface ReplyPreviewData {
   authorName: string;
   text: string;
   deleted: boolean;
+  /** El original no tiene texto: `text` es "GIF" / "Archivo adjunto" y va en cursiva. */
+  attachmentOnly?: boolean;
 }
 
 function MessageRow({
@@ -263,7 +268,10 @@ function MessageRow({
   const rowAttachments =
     'messageId' in message
       ? sentAttachments(message.attachments)
-      : pendingAttachments((message as PendingMessage).attachments);
+      : pendingAttachments(
+          (message as PendingMessage).attachments,
+          (message as PendingMessage).gif,
+        );
   const authorId = 'authorId' in message ? message.authorId : undefined;
   // Los mensajes pendientes todavía no traen la metadata validada por el backend:
   // extraemos los tokens del contenido para renderizar los nombres ya en el envío
@@ -337,7 +345,11 @@ function MessageRow({
               ) : (
                 <>
                   <Text style={styles.replyAuthor}>@{replyPreview.authorName} </Text>
-                  {replyPreview.text}
+                  {replyPreview.attachmentOnly ? (
+                    <Text style={styles.replyDeleted}>{replyPreview.text}</Text>
+                  ) : (
+                    replyPreview.text
+                  )}
                 </>
               )}
             </Text>
@@ -1022,6 +1034,7 @@ function AuthorizedChannelScreen({
   const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [creatingPoll, setCreatingPoll] = useState(false);
+  const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [votersMessageId, setVotersMessageId] = useState<string | null>(null);
   // La encuesta se lee de los mensajes: la lista de votantes sigue los votos en vivo.
   const votersPoll = votersMessageId
@@ -1221,12 +1234,16 @@ function AuthorizedChannelScreen({
     const original = messages.find((message) => message.messageId === reply.messageId);
     const deleted = original ? original.deleted : reply.deleted;
     const authorId = original?.authorId ?? reply.authorId;
+    const excerpt = replyExcerpt(original?.content ?? reply.content, profiles, roleNames);
+    // Sin texto propio solo puede ser un GIF o archivos (messaging no acepta vacíos).
+    const attachmentOnly = !deleted && excerpt.length === 0;
     return {
       deleted,
+      attachmentOnly,
       authorName: authorId
         ? fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
         : '',
-      text: replyExcerpt(original?.content ?? reply.content, profiles, roleNames),
+      text: attachmentOnly ? attachmentsLabel(original?.attachments) : excerpt,
     };
   };
 
@@ -1285,6 +1302,30 @@ function AuthorizedChannelScreen({
     setReplying(null);
     try {
       await send(content, { ...reply, attachments });
+    } catch {
+      // El error queda en el recuadro del mensaje pendiente con su boton de retry.
+    }
+  }
+
+  /** Elegir un GIF lo manda en el acto; el texto escrito queda en el campo. */
+  async function handleSendGif(gif: Gif) {
+    setGifPickerOpen(false);
+    if (!canSendNow()) return;
+    const reply = replyTarget
+      ? {
+          replyTo: {
+            messageId: replyTarget.messageId,
+            authorId: replyTarget.authorId,
+            content: replyTarget.content,
+            mentions: replyTarget.mentions,
+            deleted: false,
+          },
+          mentionReplied: replyCanMention && Boolean(replying?.mentionReplied),
+        }
+      : undefined;
+    setReplying(null);
+    try {
+      await send('', { ...reply, gif });
     } catch {
       // El error queda en el recuadro del mensaje pendiente con su boton de retry.
     }
@@ -2089,7 +2130,25 @@ function AuthorizedChannelScreen({
           <PollIcon size={18} />
           <Text style={styles.plusMenuText}>Crear encuesta</Text>
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setPlusMenuOpen(false);
+            setGifPickerOpen(true);
+          }}
+          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
+        >
+          <Text style={styles.gifGlyph}>GIF</Text>
+          <Text style={styles.plusMenuText}>Enviar un GIF</Text>
+        </Pressable>
       </ActionSheet>
+      )}
+      {gifPickerOpen && (
+        <GifPickerSheet
+          onClose={() => setGifPickerOpen(false)}
+          onSelect={(gif) => void handleSendGif(gif)}
+          visible
+        />
       )}
       {creatingPoll && (
         <CreatePollSheet
@@ -2639,6 +2698,16 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   plusMenuActionPressed: { backgroundColor: colors.panelElevated },
+  gifGlyph: {
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: colors.textSecondary,
+    borderRadius: 4,
+    paddingHorizontal: 2,
+    color: colors.textSecondary,
+    fontSize: 9,
+    fontWeight: '800',
+  },
   plusMenuText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   plus: {
     width: 30,
