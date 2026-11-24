@@ -172,6 +172,7 @@ export default {
       "scripts/gifs.test.tsx",
     "scripts/customEmojis.test.tsx",
     "scripts/forward.test.tsx",
+    "scripts/linkPreviews.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
