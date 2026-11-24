@@ -396,7 +396,7 @@ describe("Mobile effective channel access", () => {
     expect(screen.queryByText("forbidden")).toBeNull();
   });
 
-  it("fails closed if effectivePermissions is missing, without affecting VOICE composer semantics", async () => {
+  it("fails closed if effectivePermissions is missing, and the voice chat also requires SEND_MESSAGES", async () => {
     vi.mocked(serversApi.listChannels).mockResolvedValue([
       { ...channel, effectivePermissions: undefined! },
     ]);
@@ -407,9 +407,20 @@ describe("Mobile effective channel access", () => {
     vi.mocked(serversApi.listChannels).mockResolvedValue([
       { ...channel, type: "VOICE", effectivePermissions: ["VIEW_CHANNEL"] },
     ]);
+    const voiceOnly = open();
+    await screen.findByText(history.content);
+    expect(input()).toBeDisabled();
+    voiceOnly.unmount();
+    vi.mocked(serversApi.listChannels).mockResolvedValue([
+      {
+        ...channel,
+        type: "VOICE",
+        effectivePermissions: ["VIEW_CHANNEL", "CONNECT_VOICE", "SEND_MESSAGES"],
+      },
+    ]);
     open();
     await screen.findByText(history.content);
-    expect(input()).toBeEnabled();
+    await waitFor(() => expect(input()).toBeEnabled());
   });
 });
 

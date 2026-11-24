@@ -282,7 +282,7 @@ describe('ServerScreen (channels)', () => {
   const renderServer = (unread?: UnreadContextValue) =>
     render(providers(<ServerScreen server={servers[0]!} />, unread));
 
-  it('31 CA1 + CA3: unread mark per channel, red badge only on text channels with mentions', async () => {
+  it('31 CA1 + CA3: unread mark per channel, red badge on channels with mentions (voice chat too)', async () => {
     const unread = new Set(['c1', 'c2', 'c3']);
     const mentions: Record<string, number> = { c1: 2, c3: 5 };
     renderServer(
@@ -308,11 +308,11 @@ describe('ServerScreen (channels)', () => {
     });
     expect(within(random).queryByRole('img', { name: /menci/ })).toBeNull();
 
-    // Voz: nunca badge de menciones (aunque el conteo no sea 0).
+    // Voz: su chat de texto también marca las menciones.
     const voice = screen.getByRole('button', {
-      name: '🔊 charla, tiene mensajes sin leer',
+      name: '🔊 charla, tiene mensajes sin leer, 5 menciones',
     });
-    expect(within(voice).queryByRole('img', { name: /menci/ })).toBeNull();
+    expect(within(voice).getByRole('img', { name: '5 menciones' })).toHaveTextContent('5');
 
     // Leído y sin menciones: ni marca ni badge (y sin label extra).
     const quiet = screen.getByRole('button', { name: /tranquilo/ });
