@@ -30,6 +30,8 @@ interface EmojiPickerProps {
   onClose: () => void;
   /** Emojis personalizados del servidor actual; sin esto no hay pestaña. */
   customEmojis?: readonly Pick<ServerEmoji, 'id' | 'name' | 'url' | 'animated'>[];
+  /** Dentro del popup del composer (pestaña Emojis): sin hoja ni encabezado propios. */
+  embedded?: boolean;
 }
 
 type EmojiTabKey = 'recent' | 'custom' | EmojiGroupKey;
@@ -74,6 +76,7 @@ export function EmojiPicker({
   onSelect,
   onClose,
   customEmojis = [],
+  embedded = false,
 }: EmojiPickerProps) {
   // Los personalizados no van en "Reciente": están en su pestaña, con su imagen.
   const recentEmojis = useMemo(
@@ -160,6 +163,94 @@ export function EmojiPicker({
   const gridWidth = cardWidth - spacing.lg * 2;
   const itemSize = Math.floor((gridWidth - spacing.xs * (COLUMNS - 1)) / COLUMNS);
 
+  const content = (
+    <>
+      <TextInput
+        accessibilityLabel="Buscar emoji"
+        autoCorrect={false}
+        onChangeText={setQuery}
+        placeholder="Buscar emoji"
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="search"
+        style={styles.search}
+        value={query}
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.tabs}
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
+      >
+        {tabs.map((tab) => {
+          const selected = !isSearching && activeTab === tab;
+          const category = EMOJI_CATEGORIES.find((item) => item.key === tab);
+          return (
+            <Pressable
+              accessibilityLabel={CATEGORY_LABELS[tab]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              key={tab}
+              onPress={() => {
+                setActiveTab(tab);
+                setQuery('');
+              }}
+              style={[styles.tab, selected && styles.tabSelected]}
+            >
+              <Text style={styles.tabIcon}>
+                {tab === 'recent' ? '🕘' : tab === 'custom' ? '⭐' : category?.icon}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <Text numberOfLines={1} style={styles.heading}>
+        {isSearching ? `Resultados para “${query.trim()}”` : CATEGORY_LABELS[activeTab]}
+      </Text>
+
+      <FlatList
+        columnWrapperStyle={styles.gridRow}
+        contentContainerStyle={styles.gridContent}
+        data={visibleEntries}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(entry, index) =>
+          'custom' in entry ? entry.custom.id : `${entry.emoji}-${index}`
+        }
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {isSearching ? 'No se encontraron emojis.' : 'Todavía no usaste reacciones.'}
+          </Text>
+        }
+        numColumns={COLUMNS}
+        renderItem={({ item }) => (
+          <Pressable
+            accessibilityLabel={'custom' in item ? `:${item.custom.name}:` : item.label}
+            accessibilityRole="button"
+            onPress={() =>
+              onSelect('custom' in item ? formatCustomEmojiToken(item.custom) : item.emoji)
+            }
+            style={({ pressed }) => [
+              styles.emojiButton,
+              { height: itemSize, width: itemSize },
+              pressed && styles.emojiButtonPressed,
+            ]}
+          >
+            {'custom' in item ? (
+              <Image source={{ uri: item.custom.url }} style={styles.customEmoji} />
+            ) : (
+              <Text style={styles.emoji}>{item.emoji}</Text>
+            )}
+          </Pressable>
+        )}
+        style={styles.grid}
+      />
+    </>
+  );
+
+  // Pestaña del popup del composer: solo el contenido, sin hoja propia.
+  if (embedded) return <View style={styles.embedded}>{content}</View>;
+
   return (
     <Modal
       animationType="fade"
@@ -187,86 +278,7 @@ export function EmojiPicker({
               </Pressable>
             </View>
 
-            <TextInput
-              accessibilityLabel="Buscar emoji"
-              autoCorrect={false}
-              onChangeText={setQuery}
-              placeholder="Buscar emoji"
-              placeholderTextColor={colors.textMuted}
-              returnKeyType="search"
-              style={styles.search}
-              value={query}
-            />
-
-            <ScrollView
-              contentContainerStyle={styles.tabs}
-              horizontal
-              keyboardShouldPersistTaps="handled"
-              showsHorizontalScrollIndicator={false}
-            >
-              {tabs.map((tab) => {
-                const selected = !isSearching && activeTab === tab;
-                const category = EMOJI_CATEGORIES.find((item) => item.key === tab);
-                return (
-                  <Pressable
-                    accessibilityLabel={CATEGORY_LABELS[tab]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    key={tab}
-                    onPress={() => {
-                      setActiveTab(tab);
-                      setQuery('');
-                    }}
-                    style={[styles.tab, selected && styles.tabSelected]}
-                  >
-                    <Text style={styles.tabIcon}>
-                      {tab === 'recent' ? '🕘' : tab === 'custom' ? '⭐' : category?.icon}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            <Text numberOfLines={1} style={styles.heading}>
-              {isSearching ? `Resultados para “${query.trim()}”` : CATEGORY_LABELS[activeTab]}
-            </Text>
-
-            <FlatList
-              columnWrapperStyle={styles.gridRow}
-              contentContainerStyle={styles.gridContent}
-              data={visibleEntries}
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={(entry, index) =>
-                'custom' in entry ? entry.custom.id : `${entry.emoji}-${index}`
-              }
-              ListEmptyComponent={
-                <Text style={styles.empty}>
-                  {isSearching ? 'No se encontraron emojis.' : 'Todavía no usaste reacciones.'}
-                </Text>
-              }
-              numColumns={COLUMNS}
-              renderItem={({ item }) => (
-                <Pressable
-                  accessibilityLabel={'custom' in item ? `:${item.custom.name}:` : item.label}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    onSelect('custom' in item ? formatCustomEmojiToken(item.custom) : item.emoji)
-                  }
-                  style={({ pressed }) => [
-                    styles.emojiButton,
-                    { height: itemSize, width: itemSize },
-                    pressed && styles.emojiButtonPressed,
-                  ]}
-                >
-                  {'custom' in item ? (
-                    <Image source={{ uri: item.custom.url }} style={styles.customEmoji} />
-                  ) : (
-                    <Text style={styles.emoji}>{item.emoji}</Text>
-                  )}
-                </Pressable>
-              )}
-              style={styles.grid}
-            />
+            {content}
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -275,6 +287,10 @@ export function EmojiPicker({
 }
 
 const styles = StyleSheet.create({
+  embedded: {
+    flex: 1,
+    minHeight: 0,
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

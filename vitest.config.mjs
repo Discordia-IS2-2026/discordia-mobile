@@ -127,6 +127,8 @@ export default {
   },
   test: {
     include: [
+      "scripts/createServer.test.tsx",
+      "scripts/composerPicker.test.tsx",
       "scripts/premium.test.tsx",
       "scripts/publicPremium.test.tsx",
       "scripts/metrics.test.tsx",

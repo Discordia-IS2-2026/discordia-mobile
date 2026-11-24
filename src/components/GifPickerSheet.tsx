@@ -21,6 +21,8 @@ import { colors, radius, spacing } from '../theme';
 
 interface GifPickerSheetProps {
   visible: boolean;
+  /** Dentro del popup del composer (pestaña GIFs): sin hoja ni encabezado propios. */
+  embedded?: boolean;
   onSelect: (gif: Gif) => void;
   onClose: () => void;
 }
@@ -53,7 +55,12 @@ const fetchPage = (query: string, offset: number, signal?: AbortSignal) =>
   query ? gifsApi.search(query, offset, signal) : gifsApi.trending(offset, signal);
 
 /** Selector de GIFs de GIPHY: tendencias, búsqueda y scroll infinito. */
-export function GifPickerSheet({ visible, onSelect, onClose }: GifPickerSheetProps) {
+export function GifPickerSheet({
+  visible,
+  onSelect,
+  onClose,
+  embedded = false,
+}: GifPickerSheetProps) {
   const { width, height } = useWindowDimensions();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -130,6 +137,74 @@ export function GifPickerSheet({ visible, onSelect, onClose }: GifPickerSheetPro
   const cardWidth = Math.min(width - spacing.xl * 2, MAX_CARD_WIDTH);
   const heading = query ? `Resultados para “${query}”` : 'Tendencias';
 
+  const content = (
+    <>
+      <TextInput
+        accessibilityLabel="Buscar GIFs"
+        autoCorrect={false}
+        maxLength={50}
+        onChangeText={setInput}
+        placeholder="Buscar en GIPHY"
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="search"
+        style={styles.search}
+        value={input}
+      />
+
+      <Text style={styles.heading}>{heading}</Text>
+
+      {state.status === 'loading' ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.textMuted} />
+        </View>
+      ) : state.status === 'error' ? (
+        <Text accessibilityRole="alert" style={styles.empty}>
+          {state.error}
+        </Text>
+      ) : state.results.length === 0 ? (
+        <Text style={styles.empty}>No encontramos GIFs para “{query}”.</Text>
+      ) : (
+        <FlatList
+          columnWrapperStyle={styles.row}
+          contentContainerStyle={styles.grid}
+          data={state.results}
+          keyExtractor={(gif) => gif.id}
+          keyboardShouldPersistTaps="handled"
+          ListFooterComponent={
+            state.loadingMore ? (
+              <ActivityIndicator color={colors.textMuted} style={styles.more} />
+            ) : null
+          }
+          numColumns={COLUMNS}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.6}
+          renderItem={({ item }) => (
+            <Pressable
+              accessibilityLabel={item.title}
+              accessibilityRole="button"
+              onPress={() => onSelect(item)}
+              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            >
+              <Image
+                accessibilityIgnoresInvertColors
+                resizeMode="cover"
+                source={{ uri: item.previewGifUrl }}
+                style={styles.tileImage}
+              />
+            </Pressable>
+          )}
+          testID="gif-grid"
+        />
+      )}
+
+      {/* Atribución que exigen los términos de GIPHY. */}
+      <Text style={styles.attribution}>Powered by GIPHY</Text>
+    </>
+  );
+
+  // Pestaña del popup del composer: solo el contenido, sin hoja propia.
+  if (embedded) return <View style={styles.embedded}>{content}</View>;
+
   return (
     <Modal
       animationType="fade"
@@ -157,66 +232,7 @@ export function GifPickerSheet({ visible, onSelect, onClose }: GifPickerSheetPro
               </Pressable>
             </View>
 
-            <TextInput
-              accessibilityLabel="Buscar GIFs"
-              autoCorrect={false}
-              maxLength={50}
-              onChangeText={setInput}
-              placeholder="Buscar en GIPHY"
-              placeholderTextColor={colors.textMuted}
-              returnKeyType="search"
-              style={styles.search}
-              value={input}
-            />
-
-            <Text style={styles.heading}>{heading}</Text>
-
-            {state.status === 'loading' ? (
-              <View style={styles.center}>
-                <ActivityIndicator color={colors.textMuted} />
-              </View>
-            ) : state.status === 'error' ? (
-              <Text accessibilityRole="alert" style={styles.empty}>
-                {state.error}
-              </Text>
-            ) : state.results.length === 0 ? (
-              <Text style={styles.empty}>No encontramos GIFs para “{query}”.</Text>
-            ) : (
-              <FlatList
-                columnWrapperStyle={styles.row}
-                contentContainerStyle={styles.grid}
-                data={state.results}
-                keyExtractor={(gif) => gif.id}
-                keyboardShouldPersistTaps="handled"
-                ListFooterComponent={
-                  state.loadingMore ? (
-                    <ActivityIndicator color={colors.textMuted} style={styles.more} />
-                  ) : null
-                }
-                numColumns={COLUMNS}
-                onEndReached={loadMore}
-                onEndReachedThreshold={0.6}
-                renderItem={({ item }) => (
-                  <Pressable
-                    accessibilityLabel={item.title}
-                    accessibilityRole="button"
-                    onPress={() => onSelect(item)}
-                    style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
-                  >
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      resizeMode="cover"
-                      source={{ uri: item.previewGifUrl }}
-                      style={styles.tileImage}
-                    />
-                  </Pressable>
-                )}
-                testID="gif-grid"
-              />
-            )}
-
-            {/* Atribución que exigen los términos de GIPHY. */}
-            <Text style={styles.attribution}>Powered by GIPHY</Text>
+            {content}
           </View>
         </KeyboardAvoidingView>
       </View>
@@ -225,6 +241,10 @@ export function GifPickerSheet({ visible, onSelect, onClose }: GifPickerSheetPro
 }
 
 const styles = StyleSheet.create({
+  embedded: {
+    flex: 1,
+    minHeight: 0,
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

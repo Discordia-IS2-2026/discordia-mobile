@@ -41,6 +41,8 @@ interface ServerEmojiSheetProps {
   /** Un emoji bloqueado lleva a Premium. */
   onLocked: () => void;
   onClose: () => void;
+  /** Pestaña Personalizados del popup del composer: sin hoja propia. */
+  embedded?: boolean;
 }
 
 const errorText = (caught: unknown): string =>
@@ -67,6 +69,7 @@ export function ServerEmojiSheet({
   onSelect,
   onLocked,
   onClose,
+  embedded = false,
 }: ServerEmojiSheetProps) {
   const serverIds = useMemo(
     () => [server.id, ...servers.map((item) => item.id).filter((id) => id !== server.id)],
@@ -206,139 +209,150 @@ export function ServerEmojiSheet({
     </View>
   );
 
+  const content = (
+    <>
+      <View style={styles.header}>
+        <Text style={styles.title}>
+            {embedded ? 'Emojis personalizados' : 'Emojis del servidor'}
+          </Text>
+        {current && (
+          <Text style={styles.count}>
+            {own.length} de {current.capacity}
+          </Text>
+        )}
+        {canManage && (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: full && mode !== 'upload', selected: mode === 'upload' }}
+              disabled={full && mode !== 'upload'}
+              onPress={() => {
+                setMode(mode === 'upload' ? 'use' : 'upload');
+                setRemoving(null);
+                setNotice(null);
+                setError(null);
+              }}
+              style={[styles.headerButton, mode === 'upload' && styles.headerButtonActive, full && mode !== 'upload' && styles.disabled]}
+            >
+              <Text style={styles.headerButtonText}>Cargar</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: own.length === 0, selected: mode === 'manage' }}
+              disabled={own.length === 0}
+              onPress={() => {
+                setMode(mode === 'manage' ? 'use' : 'manage');
+                reset();
+                setRemoving(null);
+                setNotice(null);
+              }}
+              style={[styles.headerButton, mode === 'manage' && styles.headerButtonDanger, own.length === 0 && styles.disabled]}
+            >
+              <Text style={styles.headerButtonText}>Eliminar</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
+        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+
+        {mode === 'upload' && (
+          <View accessibilityLabel="Cargar emoji" style={styles.form}>
+            <View style={styles.formRow}>
+              <Pressable
+                accessibilityLabel="Elegir imagen del emoji"
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void chooseImage()}
+                style={styles.pickButton}
+              >
+                {picked ? (
+                  <Image source={{ uri: picked.uri }} style={styles.preview} />
+                ) : (
+                  <Text style={styles.pickPlus}>＋</Text>
+                )}
+              </Pressable>
+              <TextInput
+                accessibilityLabel="Nombre del emoji"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!busy && picked !== null}
+                onChangeText={(value) => {
+                  setName(value);
+                  setError(null);
+                }}
+                placeholder={picked ? 'nombre_del_emoji' : 'Elegí una imagen'}
+                placeholderTextColor={colors.textTertiary}
+                style={styles.input}
+                value={name}
+              />
+            </View>
+            <Text style={styles.help}>PNG, WebP o GIF de hasta 5 MB. Nombre de 2 a 32 letras, números o _.</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !picked || busy }}
+              disabled={!picked || busy}
+              onPress={() => void upload()}
+              style={[styles.primary, (!picked || busy) && styles.disabled]}
+            >
+              {busy ? <ActivityIndicator color={colors.textStrong} size="small" /> : <Text style={styles.primaryText}>Cargar emoji</Text>}
+            </Pressable>
+          </View>
+        )}
+
+        {removing && (
+          <View accessibilityLabel="Eliminar emoji" style={styles.confirm}>
+            <Text style={styles.confirmText}>
+              ¿Eliminar :{removing.name}:? No se va a poder usar en mensajes ni reacciones nuevos;
+              los que ya lo tienen lo siguen mostrando.
+            </Text>
+            <View style={styles.confirmActions}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRemoving(null)} style={styles.secondary}>
+                <Text style={styles.secondaryText}>Cancelar</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={() => void remove()} style={[styles.danger, busy && styles.disabled]}>
+                <Text style={styles.primaryText}>{busy ? 'Eliminando...' : 'Eliminar emoji'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        <Text style={styles.heading}>{mode === 'manage' ? 'Elegí el emoji a eliminar' : server.name}</Text>
+        {!current ? (
+          <ActivityIndicator color={colors.textMuted} />
+        ) : own.length === 0 ? (
+          <Text style={styles.empty}>
+            {canManage ? 'Todavía no hay emojis. Tocá "Cargar" para crear el primero.' : 'Este servidor todavía no tiene emojis.'}
+          </Text>
+        ) : (
+          grid(own, 'Emojis de este servidor')
+        )}
+
+        {mode !== 'manage' &&
+          others.map((list) => (
+            <View key={list.serverId}>
+              <Text style={styles.heading}>
+                {names.get(list.serverId) ?? 'Otro servidor'}
+                {isPremium ? '' : '  · 💎 Premium'}
+              </Text>
+              {grid(list.emojis, `Emojis de ${names.get(list.serverId) ?? 'otro servidor'}`)}
+            </View>
+          ))}
+      </ScrollView>
+    </>
+  );
+
+  // Pestaña del popup del composer: solo el contenido, sin hoja propia.
+  if (embedded) return <View style={styles.embedded}>{content}</View>;
+
   return (
     <Modal animationType="fade" onRequestClose={onClose} statusBarTranslucent transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="Cerrar emojis del servidor" onPress={onClose} style={StyleSheet.absoluteFill} />
         <View style={styles.card}>
-          <View style={styles.header}>
-            <Text style={styles.title}>Emojis del servidor</Text>
-            {current && (
-              <Text style={styles.count}>
-                {own.length} de {current.capacity}
-              </Text>
-            )}
-            {canManage && (
-              <>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: full && mode !== 'upload', selected: mode === 'upload' }}
-                  disabled={full && mode !== 'upload'}
-                  onPress={() => {
-                    setMode(mode === 'upload' ? 'use' : 'upload');
-                    setRemoving(null);
-                    setNotice(null);
-                    setError(null);
-                  }}
-                  style={[styles.headerButton, mode === 'upload' && styles.headerButtonActive, full && mode !== 'upload' && styles.disabled]}
-                >
-                  <Text style={styles.headerButtonText}>Cargar</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: own.length === 0, selected: mode === 'manage' }}
-                  disabled={own.length === 0}
-                  onPress={() => {
-                    setMode(mode === 'manage' ? 'use' : 'manage');
-                    reset();
-                    setRemoving(null);
-                    setNotice(null);
-                  }}
-                  style={[styles.headerButton, mode === 'manage' && styles.headerButtonDanger, own.length === 0 && styles.disabled]}
-                >
-                  <Text style={styles.headerButtonText}>Eliminar</Text>
-                </Pressable>
-              </>
-            )}
-          </View>
-
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            {notice && <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text>}
-            {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-
-            {mode === 'upload' && (
-              <View accessibilityLabel="Cargar emoji" style={styles.form}>
-                <View style={styles.formRow}>
-                  <Pressable
-                    accessibilityLabel="Elegir imagen del emoji"
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => void chooseImage()}
-                    style={styles.pickButton}
-                  >
-                    {picked ? (
-                      <Image source={{ uri: picked.uri }} style={styles.preview} />
-                    ) : (
-                      <Text style={styles.pickPlus}>＋</Text>
-                    )}
-                  </Pressable>
-                  <TextInput
-                    accessibilityLabel="Nombre del emoji"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!busy && picked !== null}
-                    onChangeText={(value) => {
-                      setName(value);
-                      setError(null);
-                    }}
-                    placeholder={picked ? 'nombre_del_emoji' : 'Elegí una imagen'}
-                    placeholderTextColor={colors.textTertiary}
-                    style={styles.input}
-                    value={name}
-                  />
-                </View>
-                <Text style={styles.help}>PNG, WebP o GIF de hasta 5 MB. Nombre de 2 a 32 letras, números o _.</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !picked || busy }}
-                  disabled={!picked || busy}
-                  onPress={() => void upload()}
-                  style={[styles.primary, (!picked || busy) && styles.disabled]}
-                >
-                  {busy ? <ActivityIndicator color={colors.textStrong} size="small" /> : <Text style={styles.primaryText}>Cargar emoji</Text>}
-                </Pressable>
-              </View>
-            )}
-
-            {removing && (
-              <View accessibilityLabel="Eliminar emoji" style={styles.confirm}>
-                <Text style={styles.confirmText}>
-                  ¿Eliminar :{removing.name}:? No se va a poder usar en mensajes ni reacciones nuevos;
-                  los que ya lo tienen lo siguen mostrando.
-                </Text>
-                <View style={styles.confirmActions}>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRemoving(null)} style={styles.secondary}>
-                    <Text style={styles.secondaryText}>Cancelar</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={() => void remove()} style={[styles.danger, busy && styles.disabled]}>
-                    <Text style={styles.primaryText}>{busy ? 'Eliminando...' : 'Eliminar emoji'}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-
-            <Text style={styles.heading}>{mode === 'manage' ? 'Elegí el emoji a eliminar' : server.name}</Text>
-            {!current ? (
-              <ActivityIndicator color={colors.textMuted} />
-            ) : own.length === 0 ? (
-              <Text style={styles.empty}>
-                {canManage ? 'Todavía no hay emojis. Tocá "Cargar" para crear el primero.' : 'Este servidor todavía no tiene emojis.'}
-              </Text>
-            ) : (
-              grid(own, 'Emojis de este servidor')
-            )}
-
-            {mode !== 'manage' &&
-              others.map((list) => (
-                <View key={list.serverId}>
-                  <Text style={styles.heading}>
-                    {names.get(list.serverId) ?? 'Otro servidor'}
-                    {isPremium ? '' : '  · 💎 Premium'}
-                  </Text>
-                  {grid(list.emojis, `Emojis de ${names.get(list.serverId) ?? 'otro servidor'}`)}
-                </View>
-              ))}
-          </ScrollView>
+          {content}
         </View>
       </View>
     </Modal>
@@ -346,6 +360,10 @@ export function ServerEmojiSheet({
 }
 
 const styles = StyleSheet.create({
+  embedded: {
+    flex: 1,
+    minHeight: 0,
+  },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
   card: {
     maxHeight: '85%',
