@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   Camera,
+  Check,
   ChevronDown,
   Compass,
   Crown,
@@ -141,6 +142,10 @@ export function PollIcon({ size = 18, color = defaults.color, strokeWidth = defa
 
 export function PencilIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Pencil color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CheckIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Check color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function PinIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {

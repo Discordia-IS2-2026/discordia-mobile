@@ -9,6 +9,7 @@ export const ArrowLeft = Icon;
 export const BarChart3 = Icon;
 export const Bell = Icon;
 export const Calendar = Icon;
+export const Check = Icon;
 export const Crown = Icon;
 export const ChevronDown = Icon;
 export const Compass = Icon;

@@ -71,6 +71,7 @@ import type {
   RoleMentionCandidate,
   ServerSummary,
   ThreadChannel,
+  UpdateThreadInput,
   VisibleChannel,
 } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -103,6 +104,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { ServerRail } from '../components/ServerRail';
 import {
   ArrowLeftIcon,
+  CheckIcon,
   ChevronDownIcon,
   EllipsisVerticalIcon,
   GiftIcon,
@@ -212,6 +214,7 @@ function MessageRow({
   onVotePoll,
   onEndPoll,
   onShowPollVoters,
+  acceptedAnswer = false,
 }: {
   message: Message | PendingMessage;
   currentUserId: string | null;
@@ -241,6 +244,8 @@ function MessageRow({
   onVotePoll?: (messageId: string, answerIds: number[]) => Promise<void>;
   onEndPoll?: (messageId: string) => Promise<void>;
   onShowPollVoters?: (messageId: string) => void;
+  /** Respuesta destacada del hilo resuelto (estilo Stack Overflow): queda en verde. */
+  acceptedAnswer?: boolean;
 }) {
   const messageId = 'messageId' in message ? message.messageId : null;
   const isDeleted = 'deleted' in message && message.deleted;
@@ -347,7 +352,12 @@ function MessageRow({
       delayLongPress={350}
       onLongPress={canReact ? openReactions : undefined}
       onLayout={onLayout}
-      style={[styles.row, mentionsMe && styles.rowMentioned, focused && styles.rowFocused]}
+      style={[
+        styles.row,
+        mentionsMe && styles.rowMentioned,
+        acceptedAnswer && !isDeleted && styles.rowAccepted,
+        focused && styles.rowFocused,
+      ]}
     >
       <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
       <View style={styles.messageBody}>
@@ -404,6 +414,12 @@ function MessageRow({
             <View accessibilityLabel="Mensaje fijado" style={styles.pinnedMark}>
               <PinIcon color={colors.textTertiary} size={11} strokeWidth={1.6} />
               <Text style={styles.timestamp}>Fijado</Text>
+            </View>
+          )}
+          {acceptedAnswer && !isDeleted && (
+            <View accessibilityLabel="Respuesta aceptada" style={styles.acceptedMark}>
+              <CheckIcon color={colors.green} size={11} strokeWidth={2} />
+              <Text style={styles.acceptedMarkText}>Respuesta aceptada</Text>
             </View>
           )}
         </View>
@@ -711,6 +727,19 @@ function AuthorizedChannelScreen({
   // Igual que el backend: renombrar y archivar es solo de quien inició el hilo
   // (ni el owner del servidor ni un administrador pueden hacerlo por él).
   const canManageThread = isThread && Boolean(user && channel.ownerId === user.id);
+  // Hilo resuelto (estilo Stack Overflow): lo marca quien lo inició y puede
+  // destacar el mensaje que lo resolvió (destacarlo también lo deja resuelto).
+  const threadResolved = Boolean(threadDetail?.resolved ?? channel.resolved);
+  const acceptedMessageId =
+    (threadDetail ? threadDetail.acceptedMessageId : channel.acceptedMessageId) ?? null;
+  const updateThreadResolution = async (input: UpdateThreadInput, failure: string) => {
+    if (!isThread || !canManageThread) return;
+    try {
+      setThreadDetail(await serversApi.updateThread(server.id, channel.id, input));
+    } catch (caught) {
+      Alert.alert(failure, getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'));
+    }
+  };
   const toggleThreadArchived = async () => {
     if (!isThread || !canManageThread) return;
     try {
@@ -750,6 +779,14 @@ function AuthorizedChannelScreen({
           setRenameError(null);
           setRenameOpen(true);
         },
+      },
+      {
+        text: threadResolved ? 'Reabrir hilo' : 'Marcar como resuelto',
+        onPress: () =>
+          void updateThreadResolution(
+            { resolved: !threadResolved },
+            threadResolved ? 'No se pudo reabrir el hilo' : 'No se pudo resolver el hilo',
+          ),
       },
       {
         text: threadArchived ? 'Desarchivar hilo' : 'Archivar hilo',
@@ -1131,16 +1168,34 @@ function AuthorizedChannelScreen({
     ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
     : -1;
 
-  // Avisos del sistema: "X inició un hilo" en el canal y los renombres en el hilo.
+  // Avisos del sistema: "X inició un hilo" en el canal; en el hilo, los renombres
+  // y las resoluciones (resolver, destacar una respuesta, reabrir).
   const threadNotices = useMemo<ThreadNoticeEvent[]>(() => {
     if (isThread)
-      return (threadDetail?.renames ?? []).map((rename) => ({
-        id: `thread-rename:${rename.id}`,
-        kind: 'thread-renamed',
-        createdAt: rename.createdAt,
-        actorId: rename.actorId,
-        threadName: rename.name,
-      }));
+      return [
+        ...(threadDetail?.renames ?? []).map(
+          (rename): ThreadNoticeEvent => ({
+            id: `thread-rename:${rename.id}`,
+            kind: 'thread-renamed',
+            createdAt: rename.createdAt,
+            actorId: rename.actorId,
+            threadName: rename.name,
+          }),
+        ),
+        ...(threadDetail?.resolutionEvents ?? []).map((event): ThreadNoticeEvent => {
+          const base = {
+            id: `thread-resolution:${event.id}`,
+            createdAt: event.createdAt,
+            actorId: event.actorId,
+          };
+          if (event.kind === 'ANSWER_ACCEPTED' && event.messageId)
+            return { ...base, kind: 'thread-answer-accepted', messageId: event.messageId };
+          return {
+            ...base,
+            kind: event.kind === 'REOPENED' ? 'thread-reopened' : 'thread-resolved',
+          };
+        }),
+      ];
     if (channel.type !== 'TEXT') return [];
     return threads.map((thread) => ({
       id: `thread-created:${thread.id}`,
@@ -1174,6 +1229,7 @@ function AuthorizedChannelScreen({
       actorName={profiles[notice.actorId]?.name ?? 'Alguien'}
       event={notice}
       key={notice.id}
+      onJump={jumpToAcceptedAnswer}
     />
   );
 
@@ -1282,6 +1338,15 @@ function AuthorizedChannelScreen({
     stickToBottom.current = false;
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     setFlashId(messageId);
+  };
+
+  /** Respuesta destacada: scroll si está cargada; si no, se abre el hilo alrededor de ella. */
+  const jumpToAcceptedAnswer = (messageId: string) => {
+    if (parentChannel && !oldestFirst.some((row) => row.messageId === messageId)) {
+      go({ name: 'thread', thread: channel, parent: parentChannel, server, messageId });
+      return;
+    }
+    jumpToMessage(messageId);
   };
 
   const replyPreviewFor = (reply: MessageReply | null | undefined): ReplyPreviewData | null => {
@@ -1438,7 +1503,7 @@ function AuthorizedChannelScreen({
               {connectionError ??
                 (isConnected
                   ? isThread
-                    ? `Hilo en #${parentChannel?.name ?? 'canal'}${threadArchived ? ' · Archivado' : ''}`
+                    ? `Hilo en #${parentChannel?.name ?? 'canal'}${threadArchived ? ' · Archivado' : ''}${threadResolved ? ' · Resuelto' : ''}`
                     : server.name
                   : 'Reconectando…')}
             </Text>
@@ -1538,6 +1603,19 @@ function AuthorizedChannelScreen({
         <View style={styles.errorBar}>
           <Text style={styles.errorText}>{olderError}</Text>
         </View>
+      )}
+
+      {isThread && acceptedMessageId && (
+        <Pressable
+          accessibilityLabel="Ver la respuesta destacada"
+          accessibilityRole="button"
+          onPress={() => jumpToAcceptedAnswer(acceptedMessageId)}
+          style={styles.acceptedBanner}
+        >
+          <CheckIcon color={colors.green} size={14} strokeWidth={2} />
+          <Text style={styles.acceptedBannerText}>Resuelto: hay una respuesta destacada</Text>
+          <Text style={styles.acceptedBannerAction}>Ver respuesta</Text>
+        </Pressable>
       )}
 
       {latestMention && (
@@ -1695,6 +1773,11 @@ function AuthorizedChannelScreen({
                   replyOf(resolved) ? () => jumpToMessage(replyOf(resolved)!.messageId) : undefined
                 }
                 replyPreview={replyPreviewFor(replyOf(resolved))}
+                acceptedAnswer={
+                  Boolean(acceptedMessageId) &&
+                  'messageId' in resolved &&
+                  resolved.messageId === acceptedMessageId
+                }
                 onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
                   if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
                   focusRetryRef.current = setTimeout(() => {
@@ -1742,6 +1825,7 @@ function AuthorizedChannelScreen({
                 <MessageThreadCard
                   archived={sourceThread.archived}
                   name={sourceThread.name}
+                  resolved={sourceThread.resolved}
                   onOpen={() =>
                     go({ name: 'thread', thread: sourceThread, parent: channel, server })
                   }
@@ -1917,6 +2001,27 @@ function AuthorizedChannelScreen({
                   <Text style={styles.replyActionText}>Crear hilo</Text>
                 </Pressable>
               )}
+
+            {reactionTarget && canManageThread && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  const accepted = acceptedMessageId === reactionTarget.messageId;
+                  closeReactions();
+                  void updateThreadResolution(
+                    { acceptedMessageId: accepted ? null : reactionTarget.messageId },
+                    accepted ? 'No se pudo quitar la respuesta' : 'No se pudo marcar la respuesta',
+                  );
+                }}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.replyActionText}>
+                  {acceptedMessageId === reactionTarget.messageId
+                    ? 'Quitar como respuesta'
+                    : 'Marcar como respuesta'}
+                </Text>
+              </Pressable>
+            )}
 
             {reactionTarget && canPin && (
               <Pressable
@@ -2465,6 +2570,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     alignItems: 'flex-start',
+  },
+  rowAccepted: {
+    marginLeft: -(2 + spacing.sm),
+    marginVertical: -spacing.xs,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.green,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+    paddingLeft: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  acceptedMark: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 2,
+  },
+  acceptedMarkText: {
+    color: colors.green,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  acceptedBanner: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(34, 197, 94, 0.08)',
+    borderBottomColor: 'rgba(34, 197, 94, 0.2)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  acceptedBannerText: {
+    color: colors.green,
+    flex: 1,
+    fontSize: 12,
+  },
+  acceptedBannerAction: {
+    color: colors.green,
+    fontSize: 12,
+    fontWeight: '700',
   },
   rowFocused: {
     marginHorizontal: -spacing.sm,
