@@ -18,6 +18,8 @@ import type { LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
+  blockedWordsFromError,
+  blockedWordsMessage,
   BOT_COMMAND_PREFIX,
   canForwardMessage,
   extractMentionedRoleIds,
@@ -81,6 +83,7 @@ import { ACK_DEBOUNCE_MS, useAppActive } from '../appState';
 import { Avatar, avatarColor } from '../components/Avatar';
 import { ActionSheet } from '../components/ActionSheet';
 import { CreatePollSheet } from '../components/CreatePollSheet';
+import { EditMessageSheet, MESSAGE_MAX_LENGTH } from '../components/EditMessageSheet';
 import { EmojiPicker } from '../components/EmojiPicker';
 import {
   ComposerPickerSheet,
@@ -128,6 +131,7 @@ import {
   emptyMentionDraft,
   insertMentionIntoDraft,
   appendEmojiToDraft,
+  mentionDraftFromContent,
   serializeMentionDraft,
   updateMentionDraft,
 } from '../mentionDraft';
@@ -286,7 +290,7 @@ function MessageRow({
   if (isDeleted) {
     return (
       <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
-        <Text style={styles.deletedText}>Mensaje borrado por el autor.</Text>
+        <Text style={styles.deletedText}>Mensaje eliminado.</Text>
       </View>
     );
   }
@@ -411,6 +415,9 @@ function MessageRow({
                 minute: '2-digit',
               })}
             </Text>
+          )}
+          {'edited' in message && message.edited && (
+            <Text style={styles.timestamp}>(editado)</Text>
           )}
           {'pinned' in message && message.pinned && (
             <View accessibilityLabel="Mensaje fijado" style={styles.pinnedMark}>
@@ -893,6 +900,7 @@ function AuthorizedChannelScreen({
     loadPins,
     pin,
     unpin,
+    edit,
     remove,
   } = useChannelRealtime(readDenied ? undefined : channel.id, {
     initialMessageId,
@@ -957,6 +965,11 @@ function AuthorizedChannelScreen({
   const [reactionTarget, setReactionTarget] = useState<MessageSheetTarget | null>(null);
   const [reportingMessage, setReportingMessage] = useState<MessageSheetTarget | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<MessageSheetTarget | null>(null);
+  // Edición de un mensaje propio: si lo borran mientras tanto, la hoja se cierra.
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<MentionDraft>(emptyMentionDraft);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   // Responder (como Discord): el mensaje elegido y si se menciona a su autor.
   const [replying, setReplying] = useState<{
     messageId: string;
@@ -993,6 +1006,7 @@ function AuthorizedChannelScreen({
     setReactionTarget(null);
     setReportingMessage(null);
     setIsReactionPickerOpen(false);
+    setEditId(null);
   }, [channel.id]);
 
   const handleToggleReaction = async (
@@ -1318,6 +1332,90 @@ function AuthorizedChannelScreen({
   const replyAuthorName = replyTarget
     ? fullAuthorName(replyTarget.authorId, user?.id ?? null, profiles[replyTarget.authorId]?.name)
     : '';
+
+  // Acciones sobre el mensaje propio (como la web): messaging vuelve a validar la autoría.
+  // Se busca en la lista para reflejar lo que llega en vivo con la hoja abierta.
+  const ownTarget = reactionTarget
+    ? messages.find(
+        (message) =>
+          message.messageId === reactionTarget.messageId &&
+          !message.deleted &&
+          message.authorId === user?.id,
+      )
+    : undefined;
+  // Las encuestas y los reenviados no se editan; un aislado tampoco puede (borrar, sí).
+  const canEditTarget = Boolean(
+    ownTarget && !timeoutNotice && !ownTarget.poll && !ownTarget.forwarded,
+  );
+  const editing = editId
+    ? messages.find(
+        (message) =>
+          message.messageId === editId && !message.deleted && message.authorId === user?.id,
+      )
+    : undefined;
+  const editContent = serializeMentionDraft(editDraft).trim();
+  const editTooLong = editContent.length > MESSAGE_MAX_LENGTH;
+  const canSaveEdit = editContent.length > 0 && !editTooLong && !timeoutNotice;
+
+  const startEdit = (message: Message) => {
+    closeReactions();
+    setEditDraft(
+      mentionDraftFromContent(message.content, {
+        user: (userId) => mentionLabel(userId, profiles),
+        role: (roleId) => roleMentionLabel(roleId, roleNames),
+      }),
+    );
+    setEditError(null);
+    setEditId(message.messageId);
+  };
+
+  async function saveEdit() {
+    if (!editing || !canSaveEdit || isSavingEdit) return;
+    if (editContent === editing.content.trim()) {
+      setEditId(null);
+      return;
+    }
+    setIsSavingEdit(true);
+    setEditError(null);
+    try {
+      await edit(editing.messageId, editContent);
+      setEditId(null);
+    } catch (caught) {
+      // Core envuelve el rechazo por palabras prohibidas y deja el original en `cause`.
+      const blockedWords = blockedWordsFromError(
+        caught instanceof Error ? caught.cause : undefined,
+      );
+      setEditError(
+        memberTimedOutMessage(caught) ??
+          (blockedWords
+            ? blockedWordsMessage(blockedWords)
+            : getUserErrorMessage(caught, 'No se pudo editar el mensaje.')),
+      );
+    } finally {
+      setIsSavingEdit(false);
+    }
+  }
+
+  const askDelete = (messageId: string) => {
+    closeReactions();
+    Alert.alert('Eliminar mensaje', 'El mensaje va a quedar como eliminado para todos.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Eliminar',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await remove(messageId);
+          } catch (caught) {
+            Alert.alert(
+              'No se pudo eliminar el mensaje',
+              getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+            );
+          }
+        },
+      },
+    ]);
+  };
 
   const startReply = (messageId: string) => {
     setReplying({ messageId, mentionReplied: true });
@@ -1985,6 +2083,16 @@ function AuthorizedChannelScreen({
               </Pressable>
             )}
 
+            {ownTarget && canEditTarget && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => startEdit(ownTarget)}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.replyActionText}>Editar</Text>
+              </Pressable>
+            )}
+
             {reactionTarget &&
               channel.type === 'TEXT' &&
               sendingAllowed &&
@@ -2045,6 +2153,16 @@ function AuthorizedChannelScreen({
               </Pressable>
             )}
 
+            {ownTarget && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => askDelete(ownTarget.messageId)}
+                style={styles.sheetCancel}
+              >
+                <Text style={styles.reportMessageText}>Eliminar</Text>
+              </Pressable>
+            )}
+
             {canReportTarget && (
               <Pressable
                 accessibilityRole="button"
@@ -2082,6 +2200,25 @@ function AuthorizedChannelScreen({
           origin={{ kind: 'channel', channelId: channel.id }}
         />
       )}
+
+      <EditMessageSheet
+        canSave={canSaveEdit}
+        error={
+          timeoutNotice ??
+          (editTooLong
+            ? `El mensaje puede tener hasta ${MESSAGE_MAX_LENGTH} caracteres.`
+            : editError)
+        }
+        onChange={(text) => {
+          setEditDraft((current) => updateMentionDraft(current, text));
+          setEditError(null);
+        }}
+        onClose={() => setEditId(null)}
+        onSave={() => void saveEdit()}
+        saving={isSavingEdit}
+        value={editDraft.text}
+        visible={Boolean(editing)}
+      />
 
       {reportingMessage && (
         <ReportSheet
