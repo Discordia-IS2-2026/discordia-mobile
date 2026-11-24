@@ -82,7 +82,11 @@ import { Avatar, avatarColor } from '../components/Avatar';
 import { ActionSheet } from '../components/ActionSheet';
 import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EmojiPicker } from '../components/EmojiPicker';
-import { GifPickerSheet } from '../components/GifPickerSheet';
+import {
+  ComposerPickerSheet,
+  rememberedComposerPickerTab,
+} from '../components/ComposerPickerSheet';
+import type { ComposerPickerTab } from '../components/ComposerPickerSheet';
 import { PollCard } from '../components/PollCard';
 import { PollVotersSheet } from '../components/PollVotersSheet';
 import {
@@ -107,7 +111,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   EllipsisVerticalIcon,
-  GiftIcon,
   HashIcon,
   MessageSquareIcon,
   PinIcon,
@@ -119,7 +122,6 @@ import {
   UsersIcon,
 } from '../components/icons';
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
-import { ServerEmojiSheet } from '../components/ServerEmojiSheet';
 import { usePremium } from '../premium/PremiumProvider';
 import { useServers } from '../servers';
 import {
@@ -1117,14 +1119,12 @@ function AuthorizedChannelScreen({
   const focusedMessageRef = useRef<string | null>(null);
   const alignedMessageRef = useRef<string | null>(null);
   const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [composerEmojiOpen, setComposerEmojiOpen] = useState(false);
+  // Hoja de emojis del composer (Emojis · Personalizados · GIFs); null = cerrada.
+  const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  // Emojis del servidor (cargar/eliminar con permiso), desde el "+" como el GIF.
-  const [serverEmojiOpen, setServerEmojiOpen] = useState(false);
   const premium = usePremium();
   const { servers: userServers } = useServers();
   const [creatingPoll, setCreatingPoll] = useState(false);
-  const [gifPickerOpen, setGifPickerOpen] = useState(false);
   const [votersMessageId, setVotersMessageId] = useState<string | null>(null);
   // La encuesta se lee de los mensajes: la lista de votantes sigue los votos en vivo.
   const votersPoll = votersMessageId
@@ -1427,7 +1427,7 @@ function AuthorizedChannelScreen({
 
   /** Elegir un GIF lo manda en el acto; el texto escrito queda en el campo. */
   async function handleSendGif(gif: Gif) {
-    setGifPickerOpen(false);
+    setPickerTab(null);
     if (!canSendNow()) return;
     const reply = replyTarget
       ? {
@@ -2275,27 +2275,18 @@ function AuthorizedChannelScreen({
           >
             <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
           </Pressable>
-          {/* Regalo y Emoji: con el campo vacío. Aislado, se ven deshabilitados y avisan por qué. */}
+          {/* Emojis y GIFs: con el campo vacío. Aislado, se ve deshabilitado y avisa por qué. */}
           {((!canSend && sendingAllowed) || timeoutBlocked) && (
             <>
               <Pressable
                 accessibilityHint={timeoutBlockedText ?? undefined}
-                accessibilityLabel="Regalos"
+                accessibilityLabel="Emojis y GIFs"
                 accessibilityState={{ disabled: timeoutBlocked }}
                 onPress={
                   timeoutBlocked
                     ? alertTimeoutBlocked
-                    : () => Alert.alert('Próximamente', 'Los regalos llegan en una próxima versión.')
+                    : () => setPickerTab(rememberedComposerPickerTab(['emoji', 'custom', 'gif']))
                 }
-                style={[styles.composerIcon, timeoutBlocked && styles.composerIconBlocked]}
-              >
-                <GiftIcon size={18} />
-              </Pressable>
-              <Pressable
-                accessibilityHint={timeoutBlockedText ?? undefined}
-                accessibilityLabel="Emojis"
-                accessibilityState={{ disabled: timeoutBlocked }}
-                onPress={timeoutBlocked ? alertTimeoutBlocked : () => setComposerEmojiOpen(true)}
                 style={[styles.composerIcon, timeoutBlocked && styles.composerIconBlocked]}
               >
                 <SmileIcon size={18} />
@@ -2305,21 +2296,34 @@ function AuthorizedChannelScreen({
         </View>
       </View>
 
-      <EmojiPicker
-        customEmojis={serverEmojis}
-        onClose={() => setComposerEmojiOpen(false)}
-        onSelect={(emoji) => {
-          // Personalizado: se ve `:nombre:` y se envía `<:nombre:id>`.
-          const custom = parseCustomEmojiToken(emoji);
-          setDraft((current) =>
-            custom
-              ? appendEmojiToDraft(current, emoji, custom.name)
-              : updateMentionDraft(current, `${current.text}${emoji}`),
-          );
-        }}
-        recentEmojis={recentReactions}
-        visible={composerEmojiOpen}
-      />
+      {pickerTab !== null && (
+        <ComposerPickerSheet
+          custom={{
+            server,
+            servers: userServers,
+            isPremium: premium?.isPremium === true,
+            onLocked: () => {
+              setPickerTab(null);
+              go({ name: 'premium', back: { name: 'channel', channel, server } });
+            },
+          }}
+          onClose={() => setPickerTab(null)}
+          onInsertEmoji={(emoji) => {
+            setPickerTab(null);
+            // Personalizado: se ve `:nombre:` y se envía `<:nombre:id>`.
+            const custom = parseCustomEmojiToken(emoji);
+            setDraft((current) =>
+              custom
+                ? appendEmojiToDraft(current, emoji, custom.name)
+                : updateMentionDraft(current, `${current.text}${emoji}`),
+            );
+          }}
+          onSendGif={(gif) => void handleSendGif(gif)}
+          onTabChange={setPickerTab}
+          recentEmojis={recentReactions}
+          tab={pickerTab}
+        />
+      )}
       {/* Se montan solo abiertas: no cargan nada mientras el composer está en uso. */}
       {plusMenuOpen && (
       <ActionSheet
@@ -2349,51 +2353,7 @@ function AuthorizedChannelScreen({
           <PollIcon size={18} />
           <Text style={styles.plusMenuText}>Crear encuesta</Text>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setPlusMenuOpen(false);
-            setGifPickerOpen(true);
-          }}
-          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
-        >
-          <Text style={styles.gifGlyph}>GIF</Text>
-          <Text style={styles.plusMenuText}>Enviar un GIF</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setPlusMenuOpen(false);
-            setServerEmojiOpen(true);
-          }}
-          style={({ pressed }) => [styles.plusMenuAction, pressed && styles.plusMenuActionPressed]}
-        >
-          <Text style={styles.gifGlyph}>⭐</Text>
-          <Text style={styles.plusMenuText}>Emojis del servidor</Text>
-        </Pressable>
       </ActionSheet>
-      )}
-      {serverEmojiOpen && (
-        <ServerEmojiSheet
-          isPremium={premium?.isPremium === true}
-          onClose={() => setServerEmojiOpen(false)}
-          onLocked={() => go({ name: 'premium', back: { name: 'channel', channel, server } })}
-          onSelect={(token) => {
-            setServerEmojiOpen(false);
-            const custom = parseCustomEmojiToken(token);
-            if (custom) setDraft((current) => appendEmojiToDraft(current, token, custom.name));
-          }}
-          server={server}
-          servers={userServers}
-          visible
-        />
-      )}
-      {gifPickerOpen && (
-        <GifPickerSheet
-          onClose={() => setGifPickerOpen(false)}
-          onSelect={(gif) => void handleSendGif(gif)}
-          visible
-        />
       )}
       {creatingPoll && (
         <CreatePollSheet
@@ -2984,16 +2944,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   plusMenuActionPressed: { backgroundColor: colors.panelElevated },
-  gifGlyph: {
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: colors.textSecondary,
-    borderRadius: 4,
-    paddingHorizontal: 2,
-    color: colors.textSecondary,
-    fontSize: 9,
-    fontWeight: '800',
-  },
   plusMenuText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   plus: {
     width: 30,

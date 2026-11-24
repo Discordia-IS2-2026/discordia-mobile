@@ -33,7 +33,12 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
 import { CustomEmojiText, ReactionEmoji } from "../components/CustomEmoji";
-import { GifPickerSheet } from "../components/GifPickerSheet";
+import {
+  ComposerPickerSheet,
+  rememberedComposerPickerTab,
+} from "../components/ComposerPickerSheet";
+import type { ComposerPickerTab } from "../components/ComposerPickerSheet";
+import { useRecentReactions } from "../recentReactions";
 import {
   AttachmentTray,
   MessageAttachments,
@@ -43,7 +48,7 @@ import {
 import { ServerRail } from "../components/ServerRail";
 import { ForwardMessageSheet } from "../components/ForwardMessageSheet";
 import { ForwardedFrame } from "../components/ForwardedFrame";
-import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon, SmileIcon } from "../components/icons";
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
@@ -141,7 +146,9 @@ function DirectChat({
   const { realtime, load, isAppActive } = useDirectMessages();
   const block = useDirectBlock(recipientId, user?.id);
   const [draft, setDraft] = useState("");
-  const [gifPickerOpen, setGifPickerOpen] = useState(false);
+  // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
+  const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
+  const recentReactions = useRecentReactions();
   const [peerActions, setPeerActions] = useState(false);
   const { reload: reloadBlock, markSendUnavailable } = block;
   useEffect(() => {
@@ -323,7 +330,7 @@ function DirectChat({
 
   /** Elegir un GIF lo manda en el acto; el texto escrito queda en el campo. */
   async function sendGif(gif: Gif) {
-    setGifPickerOpen(false);
+    setPickerTab(null);
     if (!inputEnabled) return;
     typing.resetTyping();
     await chat.send("", { gif });
@@ -738,15 +745,15 @@ function DirectChat({
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
           <Pressable
-            accessibilityLabel="Enviar un GIF"
+            accessibilityLabel="Emojis y GIFs"
             accessibilityRole="button"
             accessibilityState={{ disabled: !inputEnabled }}
             disabled={!inputEnabled}
             hitSlop={6}
-            onPress={() => setGifPickerOpen(true)}
+            onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
             style={[styles.attach, !inputEnabled && styles.gifDisabled]}
           >
-            <Text style={styles.gifGlyph}>GIF</Text>
+            <SmileIcon size={18} />
           </Pressable>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
@@ -779,11 +786,19 @@ function DirectChat({
         </View>
       </View>
 
-      {gifPickerOpen && (
-        <GifPickerSheet
-          onClose={() => setGifPickerOpen(false)}
-          onSelect={(gif) => void sendGif(gif)}
-          visible
+      {pickerTab !== null && (
+        // Sin `custom`: en un MD el campo es texto plano y un emoji personalizado
+        // se vería como `<:nombre:id>` (los canales usan el borrador con menciones).
+        <ComposerPickerSheet
+          onClose={() => setPickerTab(null)}
+          onInsertEmoji={(emoji) => {
+            setPickerTab(null);
+            setDraft((current) => `${current}${emoji}`);
+          }}
+          onSendGif={(gif) => void sendGif(gif)}
+          onTabChange={setPickerTab}
+          recentEmojis={recentReactions}
+          tab={pickerTab}
         />
       )}
 
@@ -1189,12 +1204,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     backgroundColor: colors.panel,
-  },
-  gifGlyph: {
-    color: colors.textSecondary,
-    fontSize: 9,
-    fontWeight: "800",
-    letterSpacing: 0.3,
   },
   gifDisabled: {
     opacity: 0.5,

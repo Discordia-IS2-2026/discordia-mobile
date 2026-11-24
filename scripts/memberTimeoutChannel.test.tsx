@@ -321,7 +321,7 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     expect(alert).toHaveBeenCalledTimes(1);
     // El Alert lleva el texto completo, no el corto de la barra.
     expect(alert).toHaveBeenCalledWith('Estás aislado', full);
-    for (const name of ['Más opciones', 'Enviar', 'Regalos', 'Emojis']) {
+    for (const name of ['Más opciones', 'Enviar', 'Emojis y GIFs']) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAttribute('aria-description', full);
@@ -388,7 +388,7 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     expect(input()).toHaveAttribute('placeholder', 'Mandale un mensaje a #general');
     expect(screen.queryByText(memberTimeoutLabel(UNTIL))).toBeNull();
     // (Enviar sigue deshabilitado como siempre con el campo vacío.)
-    for (const name of ['Más opciones', 'Regalos', 'Emojis'])
+    for (const name of ['Más opciones', 'Emojis y GIFs'])
       expect(screen.getByRole('button', { name })).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('button', { name: 'Agregar reacción 🎉, 1' })).toBeEnabled();
   });

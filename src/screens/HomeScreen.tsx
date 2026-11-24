@@ -3,18 +3,15 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
 import {
   ApiError,
-  invitesApi,
   getUserErrorMessage,
   useAuth,
   useMembershipEvents,
@@ -23,12 +20,12 @@ import {
   useUnread,
   useUserProfiles,
 } from '@discordia/core';
-import type { InvitePreview, ServerSummary } from '@discordia/core';
+import type { ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
 import { CreateServerModal } from '../components/CreateServerModal';
-import { getJoinErrorMessage } from '../bans';
+import { JoinServerModal } from '../components/JoinServerModal';
 import { MentionBadge } from '../components/MentionBadge';
 import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
@@ -49,115 +46,6 @@ function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: num
     <View style={[styles.avatar, { width: size, height: size }]}>
       <Text style={styles.avatarText}>{initial}</Text>
     </View>
-  );
-}
-
-function JoinServerModal({ onClose }: { onClose: () => void }) {
-  const { go } = useNav();
-  const [code, setCode] = useState('');
-  const [preview, setPreview] = useState<InvitePreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isJoining, setIsJoining] = useState(false);
-
-  async function handlePreview() {
-    if (!code.trim() || isLoading) return;
-    setError(null);
-    setIsLoading(true);
-    setPreview(null);
-    try {
-      setPreview(await invitesApi.preview(code.trim()));
-    } catch (caught) {
-      setError(getUserErrorMessage(caught, 'Ese código de invitación no es válido.'));
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleJoin() {
-    if (!code.trim() || isJoining) return;
-    setError(null);
-    setIsJoining(true);
-    try {
-      const result = await invitesApi.join(code.trim());
-      onClose();
-      go({
-        name: 'server',
-        server: { id: result.serverId, name: preview?.serverName ?? 'Servidor', iconUrl: preview?.serverIconUrl ?? null, ownerId: '' },
-        key: Date.now(),
-        openDefaultChannel: true,
-      });
-    } catch (caught) {
-      setError(getJoinErrorMessage(caught));
-    } finally {
-      setIsJoining(false);
-    }
-  }
-
-  return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
-      <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Unirse a un servidor</Text>
-          <Text style={styles.modalHint}>
-            Ingresa el código de invitación que te compartió el dueño del servidor.
-          </Text>
-          <Text style={styles.label}>Código de invitación</Text>
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={(value) => {
-              setCode(value);
-              setPreview(null);
-            }}
-            onSubmitEditing={handlePreview}
-            placeholder="abcd-efgh"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={code}
-          />
-
-          {preview && (
-            <View style={styles.preview}>
-              <ServerAvatar server={{ id: preview.serverId, name: preview.serverName, iconUrl: preview.serverIconUrl, ownerId: '' }} size={40} />
-              <View style={styles.previewInfo}>
-                <Text style={styles.previewName}>{preview.serverName}</Text>
-                <Text style={styles.previewMeta}>Vas a ver sus canales y unirte a la conversación.</Text>
-              </View>
-            </View>
-          )}
-
-          {error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          )}
-
-          <View style={styles.modalActions}>
-            <Pressable onPress={onClose} style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>Cancelar</Text>
-            </Pressable>
-            {preview ? (
-              <Pressable
-                disabled={isJoining}
-                onPress={handleJoin}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.primaryButtonText}>{isJoining ? 'Uniendo...' : 'Unirme'}</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                disabled={isLoading || !code.trim()}
-                onPress={handlePreview}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.primaryButtonText}>{isLoading ? 'Buscando...' : 'Ver código'}</Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -632,110 +520,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: spacing.xl,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.lg,
-    padding: spacing.xl,
-    backgroundColor: colors.panel,
-  },
-  modalTitle: {
-    color: colors.textStrong,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  modalHint: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  label: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    color: colors.text,
-    backgroundColor: colors.input,
-  },
-  error: {
-    color: '#f08d91',
-    fontSize: 13,
-    marginTop: spacing.sm,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-    marginTop: spacing.xl,
-  },
-  primaryButton: {
-    minWidth: 96,
-    minHeight: 44,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.md,
-  },
-  primaryButtonText: {
-    color: '#fff',
-    fontWeight: '800',
-  },
-  secondaryButton: {
-    minWidth: 96,
-    minHeight: 44,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: spacing.md,
-  },
-  secondaryButtonText: {
-    color: colors.textMuted,
-    fontWeight: '700',
-  },
-  preview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
-    backgroundColor: colors.panelElevated,
-  },
-  previewInfo: {
-    flex: 1,
-  },
-  previewName: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  previewMeta: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: 2,
   },
 });
