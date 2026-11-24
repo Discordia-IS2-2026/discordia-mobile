@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Message } from '@discordia/core';
 
-import { MessageSquareIcon, PencilIcon } from './icons';
+import { CheckIcon, MessageSquareIcon, PencilIcon } from './icons';
 import { colors, radius, spacing } from '../theme';
 
 /**
@@ -25,6 +25,20 @@ export type ThreadNoticeEvent =
       createdAt: string;
       actorId: string;
       threadName: string;
+    }
+  | {
+      id: string;
+      kind: 'thread-resolved' | 'thread-reopened';
+      createdAt: string;
+      actorId: string;
+    }
+  | {
+      id: string;
+      kind: 'thread-answer-accepted';
+      createdAt: string;
+      actorId: string;
+      /** Mensaje destacado como respuesta: el aviso salta a él. */
+      messageId: string;
     };
 
 const time = (iso: string) => {
@@ -67,17 +81,23 @@ const formatTime = (iso: string) => {
 export function ThreadNotice({
   event,
   actorName,
+  onJump,
 }: {
   event: ThreadNoticeEvent;
   actorName: string;
+  /** Ir a un mensaje del hilo (la respuesta destacada). */
+  onJump?: (messageId: string) => void;
 }) {
+  const answerId = event.kind === 'thread-answer-accepted' ? event.messageId : null;
   return (
     <View accessibilityRole="text" style={styles.notice}>
       <View style={styles.noticeIcon}>
-        {event.kind === 'thread-created' ? (
+        {event.kind === 'thread-created' || event.kind === 'thread-reopened' ? (
           <MessageSquareIcon color={colors.textTertiary} size={16} />
-        ) : (
+        ) : event.kind === 'thread-renamed' ? (
           <PencilIcon color={colors.textTertiary} size={16} />
+        ) : (
+          <CheckIcon color={colors.green} size={16} strokeWidth={2} />
         )}
       </View>
       <Text style={styles.noticeText}>
@@ -94,10 +114,25 @@ export function ThreadNotice({
             </Text>
             {'.'}
           </>
-        ) : (
+        ) : event.kind === 'thread-renamed' ? (
           <>
             {' cambió el nombre del hilo: '}
             <Text style={styles.strong}>{event.threadName}</Text>
+          </>
+        ) : event.kind === 'thread-resolved' ? (
+          ' marcó el hilo como resuelto.'
+        ) : event.kind === 'thread-reopened' ? (
+          ' reabrió el hilo.'
+        ) : (
+          <>
+            {' destacó '}
+            <Text
+              onPress={answerId && onJump ? () => onJump(answerId) : undefined}
+              style={styles.answerLink}
+            >
+              una respuesta
+            </Text>
+            {'.'}
           </>
         )}
         <Text style={styles.time}>{`  ${formatTime(event.createdAt)}`}</Text>
@@ -154,6 +189,7 @@ const styles = StyleSheet.create({
   noticeText: { color: colors.textSecondary, flex: 1, fontSize: 14, lineHeight: 20 },
   strong: { color: colors.text, fontWeight: '700' },
   link: { color: colors.accentHover, fontWeight: '600' },
+  answerLink: { color: colors.green, fontWeight: '600' },
   time: { color: colors.textTertiary, fontSize: 11 },
   card: {
     alignItems: 'center',

@@ -1168,16 +1168,34 @@ function AuthorizedChannelScreen({
     ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
     : -1;
 
-  // Avisos del sistema: "X inició un hilo" en el canal y los renombres en el hilo.
+  // Avisos del sistema: "X inició un hilo" en el canal; en el hilo, los renombres
+  // y las resoluciones (resolver, destacar una respuesta, reabrir).
   const threadNotices = useMemo<ThreadNoticeEvent[]>(() => {
     if (isThread)
-      return (threadDetail?.renames ?? []).map((rename) => ({
-        id: `thread-rename:${rename.id}`,
-        kind: 'thread-renamed',
-        createdAt: rename.createdAt,
-        actorId: rename.actorId,
-        threadName: rename.name,
-      }));
+      return [
+        ...(threadDetail?.renames ?? []).map(
+          (rename): ThreadNoticeEvent => ({
+            id: `thread-rename:${rename.id}`,
+            kind: 'thread-renamed',
+            createdAt: rename.createdAt,
+            actorId: rename.actorId,
+            threadName: rename.name,
+          }),
+        ),
+        ...(threadDetail?.resolutionEvents ?? []).map((event): ThreadNoticeEvent => {
+          const base = {
+            id: `thread-resolution:${event.id}`,
+            createdAt: event.createdAt,
+            actorId: event.actorId,
+          };
+          if (event.kind === 'ANSWER_ACCEPTED' && event.messageId)
+            return { ...base, kind: 'thread-answer-accepted', messageId: event.messageId };
+          return {
+            ...base,
+            kind: event.kind === 'REOPENED' ? 'thread-reopened' : 'thread-resolved',
+          };
+        }),
+      ];
     if (channel.type !== 'TEXT') return [];
     return threads.map((thread) => ({
       id: `thread-created:${thread.id}`,
@@ -1211,6 +1229,7 @@ function AuthorizedChannelScreen({
       actorName={profiles[notice.actorId]?.name ?? 'Alguien'}
       event={notice}
       key={notice.id}
+      onJump={jumpToAcceptedAnswer}
     />
   );
 

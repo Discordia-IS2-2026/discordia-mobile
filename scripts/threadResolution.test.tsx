@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as React from 'react';
 import type { ThreadChannel } from '@discordia/core';
 
-import { MessageThreadCard } from '../src/components/ThreadNotices';
+import { MessageThreadCard, ThreadNotice } from '../src/components/ThreadNotices';
 import { ThreadsSheet } from '../src/components/ThreadsSheet';
 
 vi.mock('react-native', async () => {
@@ -14,7 +14,8 @@ vi.mock('react-native', async () => {
     View: container,
     ScrollView: container,
     ActivityIndicator: () => h('span', null, 'cargando'),
-    Text: ({ children }: { children?: React.ReactNode }) => h('span', null, children),
+    Text: ({ children, onPress }: { children?: React.ReactNode; onPress?: () => void }) =>
+      onPress ? h('button', { type: 'button', onClick: onPress }, children) : h('span', null, children),
     Pressable: ({
       children,
       onPress,
@@ -52,6 +53,7 @@ const thread = (overrides: Partial<ThreadChannel>): ThreadChannel => ({
   acceptedMessageId: null,
   effectivePermissions: ['VIEW_CHANNEL'],
   renames: [],
+  resolutionEvents: [],
   ...overrides,
 });
 
@@ -85,5 +87,28 @@ describe('hilos resueltos (mobile)', () => {
 
     rerender(<MessageThreadCard archived={false} name="Duda" onOpen={onOpen} />);
     expect(screen.queryByText('· Resuelto', { exact: false })).not.toBeInTheDocument();
+  });
+
+  it('avisa las resoluciones y el de respuesta destacada salta al mensaje', () => {
+    const base = { id: 'e', actorId: 'ana', createdAt: '2026-11-05T10:00:00.000Z' };
+    const onJump = vi.fn();
+    const { container, rerender } = render(
+      <ThreadNotice actorName="Ana" event={{ ...base, kind: 'thread-resolved' }} />,
+    );
+    expect(container).toHaveTextContent('Ana marcó el hilo como resuelto.');
+
+    rerender(<ThreadNotice actorName="Ana" event={{ ...base, kind: 'thread-reopened' }} />);
+    expect(container).toHaveTextContent('Ana reabrió el hilo.');
+
+    rerender(
+      <ThreadNotice
+        actorName="Ana"
+        event={{ ...base, kind: 'thread-answer-accepted', messageId: 'answer' }}
+        onJump={onJump}
+      />,
+    );
+    expect(container).toHaveTextContent('Ana destacó una respuesta.');
+    fireEvent.click(screen.getByRole('button', { name: 'una respuesta' }));
+    expect(onJump).toHaveBeenCalledWith('answer');
   });
 });
