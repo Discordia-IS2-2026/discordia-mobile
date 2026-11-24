@@ -408,12 +408,15 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     await act(async () => {});
     expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
 
-    // Sin permisos de edición, el long-press no abre nada (no hay qué ofrecer).
+    // Sin permisos de edición, el long-press solo ofrece abrir su chat de texto.
     fireEvent.contextMenu(voice.closest("[tabindex]")!);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("button", { name: "Abrir chat" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Editar permisos" })).toBeNull();
+    expect(within(sheet).queryByRole("switch", { name: "Silenciar canal" })).toBeNull();
   });
 
-  it("con canManage, el canal de voz solo ofrece Editar permisos", async () => {
+  it("con canManage, el canal de voz ofrece Abrir chat y Editar permisos", async () => {
     mocks.canManage = true;
     renderWith(<ServerScreen server={servers[0]!} />);
     longPress(
@@ -423,6 +426,7 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     expect(
       within(sheet).getByRole("button", { name: "Editar permisos" }),
     ).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Abrir chat" })).toBeInTheDocument();
     expect(
       within(sheet).queryByRole("switch", { name: "Silenciar canal" }),
     ).toBeNull();

@@ -5,7 +5,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { memberTimeoutLabel, myTimeoutNotice, useMyMemberTimeout } from '@discordia/core';
 
+import { useOptionalNav } from '../../navigation';
 import {
+  MessageSquareIcon,
   MicIcon,
   MicOffIcon,
   MonitorOffIcon,
@@ -56,6 +58,12 @@ export function VoiceBar() {
     dismissError,
   } = useVoice();
   const insets = useSafeAreaInsets();
+  const nav = useOptionalNav();
+  // Canal de voz de un servidor (no una llamada privada): su chat de texto se abre aparte.
+  const chatTarget =
+    nav && activeChannel && !activeCall && activeChannel.serverId
+      ? { serverId: activeChannel.serverId, channelId: activeChannel.id }
+      : null;
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   // Llamada cuya hoja de volumen esta abierta: si cuelgan, no se reabre sola en la proxima.
   const [volumeCallId, setVolumeCallId] = useState<string | null>(null);
@@ -171,6 +179,17 @@ export function VoiceBar() {
                   label={isSharingScreen ? 'Dejar de compartir pantalla' : 'Compartir pantalla'}
                   onPress={() => void toggleScreenShare()}
                   selected={isSharingScreen}
+                />
+              )}
+              {chatTarget && (
+                <ControlButton
+                  active={false}
+                  danger={false}
+                  disabled={false}
+                  icon={<MessageSquareIcon />}
+                  label="Abrir el chat del canal"
+                  onPress={() => nav?.go({ name: 'channel-link', ...chatTarget })}
+                  selected={false}
                 />
               )}
               {/* Llamada privada: silenciar a la otra persona SOLO para mi (el otro no se entera). */}

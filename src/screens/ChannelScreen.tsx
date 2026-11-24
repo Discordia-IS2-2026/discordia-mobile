@@ -684,15 +684,12 @@ function AuthorizedChannelScreen({
   const [readDenied, setReadDenied] = useState(false);
   const sendDenied =
     deniedRevision !== null && access.revision <= deniedRevision;
-  const hasSendPermission =
-    channel.type === 'VOICE'
-      ? false
-      : channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
+  // Los canales de voz también tienen chat de texto (como en Discord).
+  const hasSendPermission = channel.effectivePermissions?.includes('SEND_MESSAGES') === true;
   // Aislamiento temporal propio: lo decide servers; se recarga solo al vencer, con el
   // evento del socket y con el 403 member_timed_out de messaging.
   const myTimeout = useMyMemberTimeout(server.id);
-  const timeoutUntil =
-    channel.type !== 'VOICE' && myTimeout.isTimedOut ? myTimeout.timedOutUntil : null;
+  const timeoutUntil = myTimeout.isTimedOut ? myTimeout.timedOutUntil : null;
   const timeoutNotice = timeoutUntil ? myTimeoutNotice(timeoutUntil) : null;
   // Barra de mensajes del aislado: el texto con la hora va en el placeholder (amarillo).
   // Barra de mensajes del aislado: una sola línea corta ("Aislado hasta las 02:05"); el

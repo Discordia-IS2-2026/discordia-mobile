@@ -1114,11 +1114,8 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               }
             : undefined
         }
-        // Los de voz no notifican: solo tienen opciones (Editar permisos) para quien puede editarlos.
-        hasItemOptions={(item) =>
-          item.kind === "channel" &&
-          (item.channel.type === "TEXT" || canManageChannelPermissions)
-        }
+        // Todos los canales tienen opciones: los de voz, "Abrir chat" (tocarlos une a la llamada).
+        hasItemOptions={(item) => item.kind === "channel"}
         leading={(item) =>
           item.kind === "channel" && item.channel.type === "VOICE" ? (
             <VolumeIcon size={16} />
@@ -1170,9 +1167,8 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
           Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
         }
         trailing={(item) => {
-          // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
-          if (item.kind !== "channel" || item.channel.type === "VOICE")
-            return null;
+          // También los de voz, por su chat. channelMentionCount ya da 0 para el canal abierto.
+          if (item.kind !== "channel") return null;
           const mentions = channelMentionCount(item.channel.id);
           return mentions > 0
             ? {
@@ -1188,13 +1184,27 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
 
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
-        channels.some((item) => item.id === optionsChannel.id) &&
-        (optionsChannel.type === "TEXT" || canManageChannelPermissions) && (
+        channels.some((item) => item.id === optionsChannel.id) && (
           <ActionSheet
             title={`Opciones de ${optionsChannel.name}`}
             visible
             onClose={() => setOptionsChannel(null)}
           >
+            {/* Chat de texto del canal de voz, sin unirse a la llamada (como en Discord). */}
+            {optionsChannel.type === "VOICE" && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Abrir chat"
+                style={[styles.secondaryButton, { minHeight: 48 }]}
+                onPress={() => {
+                  const channel = optionsChannel;
+                  setOptionsChannel(null);
+                  go({ name: "channel", channel, server });
+                }}
+              >
+                <Text style={styles.secondaryButtonText}>Abrir chat</Text>
+              </Pressable>
+            )}
             {canManageChannelPermissions && (
               <Pressable
                 accessibilityRole="button"

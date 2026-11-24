@@ -153,6 +153,11 @@ export function useNav(): NavigationValue {
   return context;
 }
 
+/** Igual que useNav, pero null fuera de un NavigationProvider (barras globales, tests). */
+export function useOptionalNav(): NavigationValue | null {
+  return useContext(NavigationContext);
+}
+
 export function NavigationProvider({ children }: PropsWithChildren) {
   const [route, setRoute] = useState<Route>({ name: "login" });
   const guard = useRef<NavigationGuard | null>(null);
