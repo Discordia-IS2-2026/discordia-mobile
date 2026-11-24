@@ -110,10 +110,13 @@ export function ThreadNotice({
 export function MessageThreadCard({
   name,
   archived,
+  resolved = false,
   onOpen,
 }: {
   name: string;
   archived: boolean;
+  /** Hilo resuelto (estilo Stack Overflow). */
+  resolved?: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -130,7 +133,10 @@ export function MessageThreadCard({
         <Text numberOfLines={1} style={styles.cardTitle}>
           {name}
         </Text>
-        <Text style={styles.cardMeta}>{archived ? 'Hilo archivado' : 'Ver hilo'}</Text>
+        <Text style={styles.cardMeta}>
+          {archived ? 'Hilo archivado' : 'Ver hilo'}
+          {resolved && <Text style={styles.cardResolved}> · Resuelto</Text>}
+        </Text>
       </View>
     </Pressable>
   );
@@ -176,4 +182,8 @@ const styles = StyleSheet.create({
   cardText: { flexShrink: 1 },
   cardTitle: { color: colors.textStrong, fontSize: 14, fontWeight: '600' },
   cardMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 1 },
+  cardResolved: {
+    color: colors.green,
+    fontWeight: '600',
+  },
 });

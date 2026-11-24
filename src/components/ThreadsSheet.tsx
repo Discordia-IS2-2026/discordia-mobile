@@ -101,6 +101,7 @@ export function ThreadsSheet({
                     <Text style={styles.rowMeta}>
                       {thread.archived ? 'Archivado' : 'Activo'} ·{' '}
                       {new Date(thread.createdAt).toLocaleDateString()}
+                      {thread.resolved && <Text style={styles.rowResolved}> · Resuelto</Text>}
                     </Text>
                   </View>
                 </Pressable>
@@ -170,4 +171,8 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   rowTitle: { color: colors.textStrong, fontSize: 15, fontWeight: '600' },
   rowMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
+  rowResolved: {
+    color: colors.green,
+    fontWeight: '600',
+  },
 });

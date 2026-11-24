@@ -140,6 +140,7 @@ export default {
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
       "scripts/pinnedMessages.test.tsx",
+      "scripts/threadResolution.test.tsx",
       "scripts/sounds.test.tsx",
       "scripts/channelAccess.test.tsx",
       "scripts/directMessages.test.tsx",
