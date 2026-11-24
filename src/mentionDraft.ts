@@ -156,3 +156,40 @@ export const serializeMentionDraft = (draft: MentionDraft): string => {
   output += draft.text.slice(lastIndex);
   return output;
 };
+
+const UUID_SOURCE = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+/** `<@userId>`, `<@&roleId>` y `<:nombre:id>` / `<a:nombre:id>`. */
+const wireTokenPattern = (): RegExp =>
+  new RegExp(`<@(&)?(${UUID_SOURCE})>|<a?:([A-Za-z0-9_]{2,32}):${UUID_SOURCE}>`, 'g');
+
+/**
+ * Inversa de `serializeMentionDraft`, para editar un mensaje ya enviado: el usuario ve
+ * `@Ana` y `:nombre:` en lugar de los tokens. Sin tocar el texto, serializarlo devuelve
+ * el mismo contenido.
+ */
+export const mentionDraftFromContent = (
+  content: string,
+  labels: { user: (userId: string) => string; role: (roleId: string) => string },
+): MentionDraft => {
+  const mentions: DraftMention[] = [];
+  let text = '';
+  let lastIndex = 0;
+  for (const match of content.matchAll(wireTokenPattern())) {
+    const [token, roleMark, id, emojiName] = match;
+    text += content.slice(lastIndex, match.index);
+    const start = text.length;
+    if (id === undefined) {
+      text += `:${emojiName}:`;
+      mentions.push({ kind: 'emoji', start, end: text.length, token });
+    } else if (roleMark) {
+      text += `@${labels.role(id.toLowerCase())}`;
+      mentions.push({ kind: 'role', start, end: text.length, roleId: id });
+    } else {
+      text += `@${labels.user(id.toLowerCase())}`;
+      mentions.push({ kind: 'user', start, end: text.length, userId: id });
+    }
+    lastIndex = match.index + token.length;
+  }
+  return { text: text + content.slice(lastIndex), mentions };
+};

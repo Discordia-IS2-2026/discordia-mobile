@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   emptyMentionDraft,
   insertMentionIntoDraft,
+  mentionDraftFromContent,
   serializeMentionDraft,
   updateMentionDraft,
 } from '../src/mentionDraft.ts';
@@ -74,4 +75,22 @@ test('edits before or after a mention keep it, edits inside drop it', () => {
 
 test('an empty draft serializes to an empty message', () => {
   assert.equal(serializeMentionDraft(emptyMentionDraft()), '');
+});
+
+test('rebuilds the visible draft from a sent message and serializes it back unchanged', () => {
+  const emoji = `<a:party:${ANA.userId}>`;
+  const content = `${USER_TOKEN} y ${ROLE_TOKEN}: ${emoji} <@roto> @everyone`;
+  const draft = mentionDraftFromContent(content, { user: () => 'Ana', role: () => 'Mods' });
+
+  assert.equal(draft.text, '@Ana y @Mods: :party: <@roto> @everyone');
+  assert.equal(serializeMentionDraft(draft), content);
+  // Editar alrededor conserva los tokens; tocar una mención la deja como texto.
+  assert.equal(
+    serializeMentionDraft(updateMentionDraft(draft, `hola ${draft.text}`)),
+    `hola ${content}`,
+  );
+  assert.equal(
+    serializeMentionDraft(updateMentionDraft(draft, draft.text.replace('@Ana', '@An'))),
+    content.replace(USER_TOKEN, '@An'),
+  );
 });

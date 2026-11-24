@@ -141,6 +141,7 @@ export default {
       "scripts/attachmentPicker.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
+      "scripts/channelMessageActions.test.tsx",
       "scripts/pinnedMessages.test.tsx",
       "scripts/threadResolution.test.tsx",
       "scripts/sounds.test.tsx",

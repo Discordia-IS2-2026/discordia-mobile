@@ -55,6 +55,7 @@ import { useDirectRecipient } from "../useDirectRecipient";
 import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
+import { EditMessageSheet } from "../components/EditMessageSheet";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
@@ -928,38 +929,16 @@ function DirectChat({
           ))}
         </View>
       </Sheet>
-      <Sheet
-        title="Editar mensaje"
+      <EditMessageSheet
+        canSave={Boolean(editDraft.trim())}
+        error={editError}
+        onChange={setEditDraft}
+        onClose={() => setEditId(null)}
+        onSave={() => void saveEdit()}
+        saving={busy}
+        value={editDraft}
         visible={Boolean(editing)}
-        onClose={() => {
-          if (!busy) setEditId(null);
-        }}
-      >
-        <TextInput
-          accessibilityLabel="Editar mensaje"
-          multiline
-          maxLength={2000}
-          value={editDraft}
-          onChangeText={setEditDraft}
-          editable={!busy}
-          style={styles.editInput}
-        />
-        {editError && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {editError}
-          </Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || !editDraft.trim()}
-          style={styles.action}
-          onPress={() => void saveEdit()}
-        >
-          <Text style={styles.actionText}>
-            {busy ? "Guardando…" : "Guardar"}
-          </Text>
-        </Pressable>
-      </Sheet>
+      />
       <PinnedMessagesSheet
         currentUserId={user?.id ?? null}
         error={pinsError}
@@ -1277,13 +1256,4 @@ const styles = StyleSheet.create({
   },
   emoji: { padding: spacing.md },
   emojiText: { fontSize: 28 },
-  editInput: {
-    color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    minHeight: 80,
-    maxHeight: 180,
-  },
 });

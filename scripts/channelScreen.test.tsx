@@ -149,6 +149,9 @@ vi.mock('react-native', async () => {
       children?: React.ReactNode;
       visible?: boolean;
     }) => (visible ? h('div', { role: 'dialog' }, children) : null),
+    // ChannelScreen los usa a través de sus hojas (hilos, fijados, editar) y avisos.
+    ActivityIndicator: () => null,
+    Alert: { alert: vi.fn() },
     useWindowDimensions: () => ({
       width: 390,
       height: 844,
@@ -299,7 +302,7 @@ describe('ChannelScreen con el core compartido', () => {
     fireEvent.click(await screen.findByRole('button', { name: '@Bruno' }));
     expect(input).toHaveValue('@Bruno ');
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith(`<@${OTHER}>`, { attachments: [] }));
   });
 
   it('con el bot de música en el servidor, ! sugiere sus comandos y los completa', async () => {
@@ -332,7 +335,7 @@ describe('ChannelScreen con el core compartido', () => {
     expect(screen.queryByRole('button', { name: '!skip' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith('!skip'));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalledWith('!skip', { attachments: [] }));
   });
 
   it('sin el bot en el servidor, ! no sugiere comandos', async () => {
@@ -402,6 +405,7 @@ describe('ChannelScreen con el core compartido', () => {
             deleted: false,
           },
           mentionReplied: true,
+          attachments: [],
         }),
       );
       expect(screen.queryByText(/Respondiendo a/)).not.toBeInTheDocument();
@@ -432,7 +436,7 @@ describe('ChannelScreen con el core compartido', () => {
       expect(screen.queryByText(/Respondiendo a/)).not.toBeInTheDocument();
       fireEvent.change(input, { target: { value: 'normal' } });
       fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-      await waitFor(() => expect(conversation.send).toHaveBeenLastCalledWith('normal'));
+      await waitFor(() => expect(conversation.send).toHaveBeenLastCalledWith('normal', { attachments: [] }));
     });
 
     it('muestra la cita de una respuesta, prefiriendo el original cargado', async () => {
@@ -500,6 +504,7 @@ describe('ChannelScreen con el core compartido', () => {
       },
     ];
     openChannel();
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
 
     fireEvent.contextMenu(
       (await screen.findAllByText('mensaje ofensivo'))[0]!.closest('button')!,
@@ -571,6 +576,7 @@ describe('ChannelScreen con el core compartido', () => {
       },
     ];
     openChannel();
+    await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
 
     fireEvent.contextMenu((await screen.findAllByText('mi mensaje'))[0]!.closest('button')!);
     expect(screen.getByText('Reaccionar')).toBeVisible();
