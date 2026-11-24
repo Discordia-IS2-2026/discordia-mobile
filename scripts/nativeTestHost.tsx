@@ -30,8 +30,24 @@ export function View({
 }
 export const KeyboardAvoidingView = View;
 export const ScrollView = View;
-export function Text({ children, accessibilityRole }: NativeProps) {
-  return <span role={accessibilityRole}>{children}</span>;
+/** Un Text con onPress (un link en el mensaje) se toca como en el dispositivo. */
+export function Text({ children, accessibilityRole, onPress }: NativeProps) {
+  return (
+    <span
+      role={accessibilityRole}
+      onClick={
+        onPress
+          ? (event) => {
+              // Como en RN: el Text que responde se queda con el toque.
+              event.stopPropagation();
+              onPress();
+            }
+          : undefined
+      }
+    >
+      {children}
+    </span>
+  );
 }
 /** Un botón; con accessibilityRole="tab", una pestaña (con su aria-selected). */
 export function Pressable({

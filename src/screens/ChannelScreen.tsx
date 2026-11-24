@@ -125,6 +125,7 @@ import {
   UsersIcon,
 } from '../components/icons';
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
+import { MessageEmbeds } from '../components/MessageEmbeds';
 import { usePremium } from '../premium/PremiumProvider';
 import { useServers } from '../servers';
 import {
@@ -491,6 +492,7 @@ function MessageRow({
         </Text>
         )}
         <MessageAttachments attachments={rowAttachments} pending={isPending} />
+        <MessageEmbeds embeds={'embeds' in message ? message.embeds : undefined} />
         </ForwardedFrame>
         )}
         {detailEntries.length > 0 && (
