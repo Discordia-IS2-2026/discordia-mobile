@@ -125,6 +125,7 @@ import {
   UsersIcon,
 } from '../components/icons';
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
+import { MessageMarkdown } from '../components/MessageMarkdown';
 import { MessageEmbeds } from '../components/MessageEmbeds';
 import { usePremium } from '../premium/PremiumProvider';
 import { useServers } from '../servers';
@@ -446,50 +447,52 @@ function MessageRow({
         ) : (
         <ForwardedFrame forwarded={'forwarded' in message ? message.forwarded : undefined}>
         {(content.length > 0 || rowAttachments.length === 0) && (
-        <Text
-          style={[
+        <MessageMarkdown
+          content={content}
+          renderText={(value, key) =>
+            splitMessageContent(
+              value,
+              mentionIds,
+              authorId,
+              mentionedRoleIds,
+              mentionsEveryone,
+            ).map((segment, index) => {
+              if (segment.type === 'mention') {
+                return (
+                  <Text
+                    key={`${key}-mention-${index}`}
+                    style={[
+                      styles.mention,
+                      segment.userId === currentUserId && styles.mentionOwn,
+                    ]}
+                  >
+                    @{mentionLabel(segment.userId, mentionedUsers)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'role') {
+                return (
+                  <Text key={`${key}-role-${index}`} style={styles.mentionRole}>
+                    @{roleMentionLabel(segment.roleId, roleNames)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'everyone') {
+                return (
+                  <Text key={`${key}-everyone-${index}`} style={styles.mentionEveryone}>
+                    @everyone
+                  </Text>
+                );
+              }
+              return <CustomEmojiText key={`${key}-text-${index}`} value={segment.value} />;
+            })
+          }
+          textStyle={[
             styles.content,
             mentionsMe && styles.contentMentioned,
             failed && styles.contentFailed,
           ]}
-        >
-          {splitMessageContent(
-            content,
-            mentionIds,
-            authorId,
-            mentionedRoleIds,
-            mentionsEveryone,
-          ).map((segment, index) => {
-            if (segment.type === 'mention') {
-              return (
-                <Text
-                  key={`mention-${index}`}
-                  style={[
-                    styles.mention,
-                    segment.userId === currentUserId && styles.mentionOwn,
-                  ]}
-                >
-                  @{mentionLabel(segment.userId, mentionedUsers)}
-                </Text>
-              );
-            }
-            if (segment.type === 'role') {
-              return (
-                <Text key={`role-${index}`} style={styles.mentionRole}>
-                  @{roleMentionLabel(segment.roleId, roleNames)}
-                </Text>
-              );
-            }
-            if (segment.type === 'everyone') {
-              return (
-                <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
-                  @everyone
-                </Text>
-              );
-            }
-            return <CustomEmojiText key={`text-${index}`} value={segment.value} />;
-          })}
-        </Text>
+        />
         )}
         <MessageAttachments attachments={rowAttachments} pending={isPending} />
         <MessageEmbeds embeds={'embeds' in message ? message.embeds : undefined} />

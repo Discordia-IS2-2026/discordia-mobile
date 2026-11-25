@@ -173,6 +173,7 @@ export default {
     "scripts/customEmojis.test.tsx",
     "scripts/forward.test.tsx",
     "scripts/linkPreviews.test.tsx",
+    "scripts/markdown.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
