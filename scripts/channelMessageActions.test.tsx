@@ -306,6 +306,79 @@ describe('eliminar', () => {
   });
 });
 
+describe('eliminar mensajes ajenos (MANAGE_MESSAGES)', () => {
+  it.each(['MANAGE_MESSAGES', 'ADMINISTRATOR'])(
+    'con %s la hoja ofrece Eliminar en uno ajeno, nunca Editar',
+    async (permission) => {
+      open([theirs], ['VIEW_CHANNEL', 'SEND_MESSAGES', permission]);
+      await openSheet('mensaje ajeno');
+      expect(action('Eliminar')).toBeInTheDocument();
+      expect(action('Editar')).toBeNull();
+    },
+  );
+
+  it('con otros permisos no lo ofrece', async () => {
+    open([theirs], ['VIEW_CHANNEL', 'SEND_MESSAGES', 'PIN_MESSAGES']);
+    await openSheet('mensaje ajeno');
+    expect(action('Fijar mensaje')).toBeInTheDocument();
+    expect(action('Eliminar')).toBeNull();
+  });
+
+  it('un moderador aislado puede eliminar, no editar', async () => {
+    state.timeout = { timedOutUntil: UNTIL, isTimedOut: true };
+    open([theirs], ['VIEW_CHANNEL', 'MANAGE_MESSAGES']);
+    await openSheet('mensaje ajeno');
+    expect(action('Eliminar')).toBeInTheDocument();
+    expect(action('Editar')).toBeNull();
+  });
+
+  it('la confirmación aclara de quién es y queda como eliminado por un moderador', async () => {
+    const remove = vi.spyOn(messagesApi, 'remove').mockResolvedValue(undefined);
+    open([theirs], ['VIEW_CHANNEL', 'MANAGE_MESSAGES']);
+    await openSheet('mensaje ajeno');
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+
+    const [title, text, buttons] = lastAlert();
+    expect(title).toBe('Eliminar el mensaje de otra persona');
+    expect(text).toContain('Es un mensaje de Bruno.');
+    expect(buttons.map(({ text: label, style }) => [label, style])).toEqual([
+      ['Cancelar', 'cancel'],
+      ['Eliminar', 'destructive'],
+    ]);
+    await act(async () => buttons[1]!.onPress!());
+    expect(remove).toHaveBeenCalledWith('channel', 'm2');
+    expect(await screen.findByText('Mensaje eliminado por un moderador.')).toBeInTheDocument();
+  });
+
+  it('con el permiso, el propio sigue como siempre', async () => {
+    vi.spyOn(messagesApi, 'remove').mockResolvedValue(undefined);
+    open([mine], ['VIEW_CHANNEL', 'SEND_MESSAGES', 'MANAGE_MESSAGES']);
+    await openSheet('mi mensaje');
+    expect(action('Editar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+    expect(lastAlert()[0]).toBe('Eliminar mensaje');
+    await act(async () => lastAlert()[2][1]!.onPress!());
+    expect(await screen.findByText('Mensaje eliminado.')).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, 'Mensaje eliminado por un moderador.'],
+    [false, 'Mensaje eliminado.'],
+  ])('message.deleted en vivo con byModerator %s', async (byModerator, text) => {
+    open([theirs]);
+    await screen.findByText('mensaje ajeno');
+    act(() =>
+      state.live!(event(theirs, { type: 'message.deleted', deleted: true, byModerator })),
+    );
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('al recargar, el historial lo conserva', async () => {
+    open([{ ...theirs, content: '', deleted: true, byModerator: true }]);
+    expect(await screen.findByText('Mensaje eliminado por un moderador.')).toBeInTheDocument();
+  });
+});
+
 describe('editar', () => {
   it('precarga el texto, guarda el nuevo y aparece (editado)', async () => {
     const edit = vi
