@@ -174,6 +174,7 @@ export default {
     "scripts/forward.test.tsx",
     "scripts/linkPreviews.test.tsx",
     "scripts/markdown.test.tsx",
+    "scripts/messageComponents.test.tsx",
     ],
     environment: "jsdom",
     globals: true,
