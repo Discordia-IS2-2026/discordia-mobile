@@ -148,6 +148,7 @@ export default {
       "scripts/channelAccess.test.tsx",
       "scripts/directMessages.test.tsx",
       "scripts/messageSearch.test.tsx",
+      "scripts/serverMedia.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
       "scripts/avatarUpload.test.ts",
