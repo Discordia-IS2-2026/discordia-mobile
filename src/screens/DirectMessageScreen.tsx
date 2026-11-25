@@ -33,6 +33,8 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
 import { CustomEmojiText, ReactionEmoji } from "../components/CustomEmoji";
+import { MarkdownPreview } from "../components/MarkdownPreview";
+import { MessageMarkdown } from "../components/MessageMarkdown";
 import { MessageEmbeds } from "../components/MessageEmbeds";
 import {
   ComposerPickerSheet,
@@ -734,6 +736,7 @@ function DirectChat({
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
         />
+        <MarkdownPreview text={draft} />
         <View style={styles.inputPill}>
           <Pressable
             accessibilityLabel="Adjuntar"
@@ -1012,12 +1015,18 @@ function DirectMessageRow({
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
           <ForwardedFrame forwarded={message.forwarded} light={own}>
             {(message.content.length > 0 || !message.attachments?.length) && (
-              <Text selectable style={[styles.content, own && styles.contentOwn]}>
-                <CustomEmojiText
-                  linkStyle={own ? styles.linkOwn : undefined}
-                  value={message.content}
-                />
-              </Text>
+              <MessageMarkdown
+                content={message.content}
+                renderText={(value, key) => (
+                  <CustomEmojiText
+                    key={key}
+                    linkStyle={own ? styles.linkOwn : undefined}
+                    value={value}
+                  />
+                )}
+                selectable
+                textStyle={[styles.content, own && styles.contentOwn]}
+              />
             )}
             <MessageAttachments attachments={sentAttachments(message.attachments)} />
             <MessageEmbeds embeds={message.embeds} light={own} />
