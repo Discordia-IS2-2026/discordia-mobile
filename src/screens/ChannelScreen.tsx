@@ -127,6 +127,7 @@ import {
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
 import { MarkdownPreview } from '../components/MarkdownPreview';
 import { MessageMarkdown } from '../components/MessageMarkdown';
+import { MessageComponents } from '../components/MessageComponents';
 import { MessageEmbeds } from '../components/MessageEmbeds';
 import { usePremium } from '../premium/PremiumProvider';
 import { useServers } from '../servers';
@@ -497,6 +498,14 @@ function MessageRow({
         )}
         <MessageAttachments attachments={rowAttachments} pending={isPending} />
         <MessageEmbeds embeds={'embeds' in message ? message.embeds : undefined} />
+        {'channelId' in message && messageId && (
+          <MessageComponents
+            channelId={message.channelId}
+            components={'components' in message ? message.components : undefined}
+            disabledReason={reactionsLocked}
+            messageId={messageId}
+          />
+        )}
         </ForwardedFrame>
         )}
         {detailEntries.length > 0 && (
