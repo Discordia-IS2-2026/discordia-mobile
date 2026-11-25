@@ -125,6 +125,7 @@ import {
   UsersIcon,
 } from '../components/icons';
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
+import { MarkdownPreview } from '../components/MarkdownPreview';
 import { MessageMarkdown } from '../components/MessageMarkdown';
 import { MessageEmbeds } from '../components/MessageEmbeds';
 import { usePremium } from '../premium/PremiumProvider';
@@ -2332,6 +2333,7 @@ function AuthorizedChannelScreen({
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
         />
+        <MarkdownPreview text={draft.text} />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}

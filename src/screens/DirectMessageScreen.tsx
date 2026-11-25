@@ -33,6 +33,7 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
 import { CustomEmojiText, ReactionEmoji } from "../components/CustomEmoji";
+import { MarkdownPreview } from "../components/MarkdownPreview";
 import { MessageMarkdown } from "../components/MessageMarkdown";
 import { MessageEmbeds } from "../components/MessageEmbeds";
 import {
@@ -735,6 +736,7 @@ function DirectChat({
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
         />
+        <MarkdownPreview text={draft} />
         <View style={styles.inputPill}>
           <Pressable
             accessibilityLabel="Adjuntar"

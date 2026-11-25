@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { MarkdownPreview } from "../src/components/MarkdownPreview";
 import { MessageMarkdown } from "../src/components/MessageMarkdown";
 
 vi.mock("react-native", () => import("./nativeTestHost"));
@@ -61,5 +62,16 @@ describe("markdown en los mensajes (mobile)", () => {
     );
     expect(container).toHaveTextContent("cita");
     expect(container.textContent).not.toContain(">");
+  });
+});
+
+describe("vista previa en el composer (mobile)", () => {
+  it("solo aparece si el borrador tiene formato", () => {
+    const { rerender } = render(<MarkdownPreview text="hola" />);
+    expect(screen.queryByLabelText("Vista previa del mensaje")).toBeNull();
+    rerender(<MarkdownPreview text="**hola** `x`" />);
+    const preview = screen.getByLabelText("Vista previa del mensaje");
+    expect(preview).toHaveTextContent("hola x");
+    expect(preview.textContent).not.toMatch(/[*`]/);
   });
 });
