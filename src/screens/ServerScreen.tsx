@@ -46,6 +46,7 @@ import {
   ChevronDownIcon,
   HashIcon,
   PlusIcon,
+  ImageIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
@@ -998,6 +999,14 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               <SearchIcon color={colors.textTertiary} size={16} />
               <Text style={styles.searchText}>Buscar</Text>
             </Pressable>
+            <Pressable
+              accessibilityLabel="Archivos multimedia del servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "server-media", server })}
+              style={styles.mediaButton}
+            >
+              <ImageIcon color={colors.textSecondary} size={18} />
+            </Pressable>
           </View>
         )}
 
@@ -1390,10 +1399,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   searchRow: {
+    flexDirection: "row",
+    gap: 8,
     paddingHorizontal: 12,
     paddingTop: 12,
   },
   searchField: {
+    flex: 1,
     height: 35,
     flexDirection: "row",
     alignItems: "center",
@@ -1405,6 +1417,14 @@ const styles = StyleSheet.create({
   searchText: {
     color: colors.textTertiary,
     fontSize: 13,
+  },
+  mediaButton: {
+    width: 35,
+    height: 35,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: colors.panelElevated,
   },
   editOrderLink: {
     alignSelf: "flex-start",

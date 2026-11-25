@@ -12,6 +12,7 @@ import {
   FileText,
   Gift,
   Hash,
+  Image as ImageGlyph,
   Heart,
   LogOut,
   Mic,
@@ -23,6 +24,7 @@ import {
   Phone,
   PhoneOff,
   Pin,
+  Play,
   Plus,
   Search,
   Send,
@@ -203,4 +205,12 @@ export function PhoneOffIcon({ size = 20, color = defaults.color, strokeWidth = 
 
 export function VolumeXIcon({ size = 16, color = colors.textTertiary, strokeWidth = 1.2 }: IconProps) {
   return <VolumeX color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function ImageIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <ImageGlyph color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function PlayIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Play color={color} fill={color} size={size} strokeWidth={strokeWidth} />;
 }
