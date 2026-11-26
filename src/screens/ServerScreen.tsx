@@ -57,6 +57,7 @@ import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
+import { LoadingStatus } from "../components/LoadingStatus";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -276,11 +277,11 @@ function SettingsModal({
               </View>
             ) : (
               !permissionsError && (
-                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+                <LoadingStatus label="Cargando permisos..." />
               )
             )}
             {isSavingPermissions && (
-              <Text style={styles.sectionHint}>Guardando...</Text>
+              <LoadingStatus label="Guardando permisos..." />
             )}
             {permissionsError && (
               <Text accessibilityRole="alert" style={styles.settingsError}>

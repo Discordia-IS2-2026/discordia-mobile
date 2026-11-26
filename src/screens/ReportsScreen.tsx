@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 import { useChannelNames } from "../useChannelNames";
 
 interface ReportsScreenProps {
@@ -182,7 +183,7 @@ export function ReportsScreen({ server }: ReportsScreenProps) {
         keyExtractor={(report) => report.id}
         ListEmptyComponent={
           isLoading ? (
-            <Text style={styles.empty}>Cargando reportes...</Text>
+            <LoadingStatus label="Cargando reportes..." />
           ) : error ? null : (
             <Text style={styles.empty}>
               {status === "PENDING"

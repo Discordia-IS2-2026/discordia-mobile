@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   AppState,
   BackHandler,
@@ -32,6 +31,7 @@ import {
   permissionLabels,
 } from "../roles/permissionLabels";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 
 const decisions: { value: PermissionDecision; label: string }[] = [
   { value: "allow", label: "Permitir" },
@@ -283,10 +283,7 @@ export function ChannelPermissionsScreen({
           </Text>
         )}
         {(authority.isLoading || (editor.loading && !editor.snapshot)) && (
-          <View style={styles.row}>
-            <ActivityIndicator color={colors.accent} />
-            <Text style={styles.hint}>Cargando permisos…</Text>
-          </View>
+          <LoadingStatus label="Cargando permisos…" />
         )}
         {authority.error && (
           <Text accessibilityRole="alert" style={styles.error}>

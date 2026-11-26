@@ -66,6 +66,43 @@ it('shows all three charts, selects a day and reloads the period', async () => {
   ).toBeInTheDocument();
 });
 
+it('announces both pending requests and replaces their indicators when the period changes', async () => {
+  mocks.metrics.mockImplementationOnce(() => new Promise(() => {}));
+  mocks.growth.mockImplementationOnce(() => new Promise(() => {}));
+  render(<ServerActivityMetricsPanel serverId="id" serverName="Mi servidor" />);
+  expect(screen.getByRole('progressbar', { name: 'Cargando métricas...' })).toBeInTheDocument();
+  expect(screen.getByRole('progressbar', { name: 'Cargando evolución de miembros...' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Exportar métricas a CSV' })).toHaveAttribute('aria-disabled', 'true');
+  const metricsSignal = mocks.metrics.mock.calls[0][2] as AbortSignal;
+  const growthSignal = mocks.growth.mock.calls[0][2] as AbortSignal;
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ver actividad de los últimos 30 días' }));
+  await screen.findByText('Mensajes por día');
+  expect(metricsSignal.aborted).toBe(true);
+  expect(growthSignal.aborted).toBe(true);
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.getByText('Evolución de miembros')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Exportar métricas a CSV' })).not.toHaveAttribute('aria-disabled');
+});
+
+it('shows progress and disables export until sharing finishes', async () => {
+  let finish!: () => void;
+  mocks.share.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  const alert = vi.spyOn(Alert, 'alert');
+  render(<ServerActivityMetricsPanel serverId="id" serverName="Mi servidor" />);
+  await screen.findByText('Mensajes por día');
+  const button = screen.getByRole('button', { name: 'Exportar métricas a CSV' });
+  fireEvent.click(button);
+  const buttons = alert.mock.calls.at(-1)![2]!;
+  await act(async () => buttons.find((item) => item.text === 'Exportar')!.onPress!());
+  await waitFor(() => expect(mocks.share).toHaveBeenCalled());
+  expect(screen.getByRole('progressbar', { name: 'Generando CSV…' })).toBeInTheDocument();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => finish());
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(button).not.toHaveAttribute('aria-disabled');
+});
+
 it.each(['7d', '30d', '90d'])(
   'saves and shares the selected %s daily CSV after confirmation',
   async (period) => {

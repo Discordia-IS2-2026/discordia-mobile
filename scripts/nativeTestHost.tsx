@@ -224,8 +224,8 @@ export function Image({
     <img src={source.uri} alt={accessibilityLabel ?? ""} />
   ) : null;
 }
-export function ActivityIndicator() {
-  return <div role="progressbar" />;
+export function ActivityIndicator({ accessibilityLabel }: NativeProps) {
+  return <div aria-label={accessibilityLabel} role="progressbar" />;
 }
 export function RefreshControl() {
   return null;
