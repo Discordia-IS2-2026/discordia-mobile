@@ -23,6 +23,10 @@ import type {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BanMemberSheet } from "../components/BanMemberSheet";
+import {
+  MessageAttachments,
+  sentAttachments,
+} from "../components/MessageAttachments";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { useChannelNames } from "../useChannelNames";
@@ -215,8 +219,11 @@ export function ReportsScreen({ server }: ReportsScreenProps) {
                 {dateFormatter.format(new Date(item.createdAt))}
               </Text>
             </View>
-            {item.messageContent !== null && (
-              <Text style={styles.reportContent}>{item.messageContent}</Text>
+            {item.targetType === "MESSAGE" && (
+              <ReportedMessage
+                attachments={item.messageAttachments ?? []}
+                content={item.messageContent ?? ""}
+              />
             )}
             <Text style={styles.reportMeta}>
               Reportado por {displayName(item.reporterId)}
@@ -285,6 +292,34 @@ export function ReportsScreen({ server }: ReportsScreenProps) {
             void close(report, "RESOLVED", displayName(report.targetUserId));
           }}
         />
+      )}
+    </View>
+  );
+}
+
+/**
+ * Copia de lo reportado: texto y adjuntos (imágenes, videos, archivos y GIFs).
+ * Un reporte viejo de un mensaje sin texto lo dice en vez de quedar vacío.
+ */
+function ReportedMessage({
+  content,
+  attachments,
+}: {
+  content: string;
+  attachments: NonNullable<ServerReport["messageAttachments"]>;
+}) {
+  const hasText = content.trim().length > 0;
+  return (
+    <View style={styles.reportQuote}>
+      {hasText && <Text style={styles.reportContentText}>{content}</Text>}
+      {attachments.length > 0 ? (
+        <MessageAttachments attachments={sentAttachments(attachments)} />
+      ) : (
+        !hasText && (
+          <Text style={styles.reportContentMissing}>
+            Mensaje sin texto (adjunto no disponible).
+          </Text>
+        )
       )}
     </View>
   );
@@ -386,12 +421,19 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 12,
   },
-  reportContent: {
-    color: colors.text,
-    fontSize: 13,
+  reportQuote: {
     borderLeftWidth: 3,
     borderLeftColor: colors.accent,
     paddingLeft: spacing.sm,
+  },
+  reportContentText: {
+    color: colors.text,
+    fontSize: 13,
+  },
+  reportContentMissing: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontStyle: "italic",
   },
   reportMeta: {
     color: colors.textMuted,

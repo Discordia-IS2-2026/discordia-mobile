@@ -318,6 +318,49 @@ describe("Pantalla de reportes", () => {
     ).toBeVisible();
   });
 
+  it("muestra los adjuntos de un mensaje reportado sin texto", async () => {
+    vi.spyOn(serversApi, "listReports").mockResolvedValue({
+      data: [
+        report("r1", {
+          targetType: "MESSAGE",
+          messageId: "m1",
+          channelId: "c1",
+          targetUserId: MEMBER,
+          messageContent: "",
+          messageAttachments: [
+            {
+              url: "https://media.test/attachment/foto.png",
+              name: "foto.png",
+              contentType: "image/png",
+              sizeBytes: 2048,
+            },
+          ],
+        }),
+      ],
+      nextCursor: null,
+    });
+    renderApp({ name: "reports", server });
+    expect(await screen.findByLabelText("Abrir foto.png")).toBeVisible();
+  });
+
+  it("un reporte viejo de un mensaje sin texto avisa que el adjunto no está", async () => {
+    vi.spyOn(serversApi, "listReports").mockResolvedValue({
+      data: [
+        report("r1", {
+          targetType: "MESSAGE",
+          messageId: "m1",
+          targetUserId: MEMBER,
+          messageContent: "",
+        }),
+      ],
+      nextCursor: null,
+    });
+    renderApp({ name: "reports", server });
+    expect(
+      await screen.findByText("Mensaje sin texto (adjunto no disponible)."),
+    ).toBeVisible();
+  });
+
   it("no ofrece vetar al owner", async () => {
     vi.spyOn(serversApi, "listReports").mockResolvedValue({
       data: [report("r1")],
