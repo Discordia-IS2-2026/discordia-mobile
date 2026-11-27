@@ -399,21 +399,51 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     ).toBeInTheDocument();
   });
 
-  it("los canales de voz no muestran el ícono ni las opciones de notificación", async () => {
+  it("los canales de voz muestran el ícono y las opciones de notificación de su chat", async () => {
     renderWith(<ServerScreen server={servers[0]!} />, {
       servers: [],
       channels: [{ serverId: "s1", channelId: "c3", level: null, muted: true }],
     });
     const voice = await screen.findByText("🔊 charla");
-    await act(async () => {});
-    expect(screen.queryByRole("img", { name: "Silenciado" })).toBeNull();
+    // Silenciado se ve igual que en uno de texto: el ícono en la fila.
+    expect(
+      await within(voice.closest("[tabindex]") as HTMLElement).findByRole("img", {
+        name: "Silenciado",
+      }),
+    ).toBeInTheDocument();
 
-    // Sin permisos de edición, el long-press solo ofrece abrir su chat de texto.
+    // Sin permisos de edición: abrir su chat y sus notificaciones.
     fireEvent.contextMenu(voice.closest("[tabindex]")!);
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByRole("button", { name: "Abrir chat" })).toBeInTheDocument();
     expect(within(sheet).queryByRole("button", { name: "Editar permisos" })).toBeNull();
-    expect(within(sheet).queryByRole("switch", { name: "Silenciar canal" })).toBeNull();
+    expect(within(sheet).getByRole("switch", { name: "Silenciar canal" })).toBeChecked();
+    expect(within(sheet).getByText("Notificaciones")).toBeInTheDocument();
+  });
+
+  it("silencia un canal de voz y lo vuelve a activar", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    longPress(await screen.findByText("🔊 charla").then((el) => el.textContent!));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("switch", { name: "Silenciar canal" }));
+    expect(api.putChannel).toHaveBeenCalledWith("s1", "c3", { level: null, muted: true });
+    const row = screen.getByText("🔊 charla").closest("[tabindex]") as HTMLElement;
+    expect(within(row).getByRole("img", { name: "Silenciado" })).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole("switch", { name: "Silenciar canal" }));
+    await waitFor(() => expect(api.deleteChannel).toHaveBeenCalledWith("c3"));
+    expect(within(row).queryByRole("img", { name: "Silenciado" })).toBeNull();
+  });
+
+  it("elige el nivel de un canal de voz", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    longPress(await screen.findByText("🔊 charla").then((el) => el.textContent!));
+    const sheet = await screen.findByRole("dialog");
+    expect(
+      within(sheet).getByRole("radio", { name: "Usar la del servidor (Solo menciones)" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Ninguno" }));
+    expect(api.putChannel).toHaveBeenCalledWith("s1", "c3", { level: "none", muted: false });
   });
 
   it("con canManage, el canal de voz ofrece Abrir chat y Editar permisos", async () => {
@@ -428,9 +458,8 @@ describe("ServerScreen: notificaciones por canal (#64/#65)", () => {
     ).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Abrir chat" })).toBeInTheDocument();
     expect(
-      within(sheet).queryByRole("switch", { name: "Silenciar canal" }),
-    ).toBeNull();
-    expect(within(sheet).queryByText("Notificaciones")).toBeNull();
+      within(sheet).getByRole("switch", { name: "Silenciar canal" }),
+    ).toBeInTheDocument();
   });
 });
 
