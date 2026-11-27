@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 import {
   getWordFilterErrorMessage,
   loadWordFilterErrorsByStatus,
@@ -162,7 +163,7 @@ export function WordFilterScreen({ server }: WordFilterScreenProps) {
         </Text>
 
         {isLoading && (
-          <Text style={styles.empty}>Cargando palabras prohibidas...</Text>
+          <LoadingStatus label="Cargando palabras prohibidas..." />
         )}
 
         {loadError && (

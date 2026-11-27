@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   getUserErrorMessage,
   serverActivityCsv,
@@ -10,6 +10,7 @@ import type { ServerActivityMetrics, ServerActivityPeriod } from '@discordia/cor
 import { colors, radius, spacing } from '../theme';
 import { ServerMemberGrowthChart } from './ServerMemberGrowthChart';
 import { DailyMetricsChart } from './DailyMetricsChart';
+import { LoadingStatus } from './LoadingStatus';
 
 const PERIODS: { value: ServerActivityPeriod; label: string }[] = [
   { value: '7d', label: '7 días' },
@@ -117,7 +118,7 @@ export function ServerActivityMetricsPanel({
       <Pressable
         accessibilityLabel="Exportar métricas a CSV"
         accessibilityRole="button"
-        accessibilityState={{ disabled: loading || !metrics || exporting }}
+        accessibilityState={{ disabled: loading || !metrics || exporting, busy: exporting }}
         disabled={loading || !metrics || exporting}
         onPress={confirmCsvExport}
         style={[
@@ -125,6 +126,7 @@ export function ServerActivityMetricsPanel({
           (loading || !metrics || exporting) && styles.exportButtonDisabled,
         ]}
       >
+        {exporting && <ActivityIndicator accessibilityLabel="Generando CSV…" color={colors.text} size="small" />}
         <Text style={styles.exportButtonText}>{exporting ? 'Generando CSV…' : 'Exportar CSV'}</Text>
       </Pressable>
       {exportError && (
@@ -132,7 +134,7 @@ export function ServerActivityMetricsPanel({
           {exportError}
         </Text>
       )}
-      {loading && <Text style={styles.hint}>Cargando métricas...</Text>}
+      {loading && <LoadingStatus label="Cargando métricas..." />}
       {error && (
         <Text accessibilityRole="alert" style={styles.error}>
           {error}
@@ -198,6 +200,9 @@ const styles = StyleSheet.create({
   selectedPeriod: { borderColor: colors.accent },
   periodText: { color: colors.text },
   exportButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
     alignSelf: 'flex-start',
     borderColor: colors.accent,
     borderRadius: radius.md,

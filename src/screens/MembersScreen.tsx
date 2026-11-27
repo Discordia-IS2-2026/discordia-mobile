@@ -35,6 +35,7 @@ import { ServerRail } from "../components/ServerRail";
 import { ChevronDownIcon, MicOffIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { KickMemberSheet } from "../components/KickMemberSheet";
@@ -500,7 +501,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           keyExtractor={(item) => item.key}
           ListEmptyComponent={
             isLoading ? (
-              <Text style={styles.empty}>Cargando miembros...</Text>
+              <LoadingStatus label="Cargando miembros..." />
             ) : (
               <Text style={styles.empty}>
                 Este servidor no tiene miembros para mostrar.

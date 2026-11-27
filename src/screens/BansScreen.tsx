@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getBanErrorMessage, revokeBanErrorsByStatus } from "../bans";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 
 interface BansScreenProps {
   server: ServerSummary;
@@ -183,7 +184,7 @@ export function BansScreen({ server }: BansScreenProps) {
         keyExtractor={(ban) => ban.id}
         ListEmptyComponent={
           isLoading ? (
-            <Text style={styles.empty}>Cargando vetos...</Text>
+            <LoadingStatus label="Cargando vetos..." />
           ) : error ? null : (
             <Text style={styles.empty}>No hay usuarios vetados.</Text>
           )

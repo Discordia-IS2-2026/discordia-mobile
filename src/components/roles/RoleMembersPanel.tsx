@@ -11,6 +11,7 @@ import {
 import { useRoleMembers, useUserProfiles } from "@discordia/core";
 
 import { colors, radius, spacing } from "../../theme";
+import { LoadingStatus } from "../LoadingStatus";
 
 export interface RoleMembersPanelProps {
   serverId: string;
@@ -51,10 +52,7 @@ export function RoleMembersPanel({
       </View>
 
       {members.loading && members.total === null && (
-        <View accessibilityLiveRegion="polite" style={styles.statusRow}>
-          <ActivityIndicator color={colors.accent} size="small" />
-          <Text style={styles.statusText}>Cargando miembros...</Text>
-        </View>
+        <LoadingStatus label="Cargando miembros..." />
       )}
 
       {members.error && (
@@ -126,9 +124,11 @@ export function RoleMembersPanel({
             pressed && !members.loading && styles.pressed,
           ]}
         >
-          <Text style={styles.loadMoreText}>
-            {members.loading ? "Cargando..." : "Cargar más"}
-          </Text>
+          {members.loading ? (
+            <ActivityIndicator accessibilityLabel="Cargando miembros..." color={colors.accent} size="small" />
+          ) : (
+            <Text style={styles.loadMoreText}>Cargar más</Text>
+          )}
         </Pressable>
       )}
     </View>
@@ -169,16 +169,6 @@ const styles = StyleSheet.create({
     color: colors.textStrong,
     fontSize: 11,
     fontWeight: "700",
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  statusText: {
-    color: colors.textMuted,
-    fontSize: 13,
   },
   errorBox: {
     borderWidth: 1,

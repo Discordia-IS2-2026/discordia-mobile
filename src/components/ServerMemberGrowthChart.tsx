@@ -4,6 +4,7 @@ import { DailyMetricsChart } from './DailyMetricsChart';
 import { getUserErrorMessage, serversApi } from '@discordia/core';
 import type { MemberGrowth, ServerActivityPeriod } from '@discordia/core';
 import { colors } from '../theme';
+import { LoadingStatus } from './LoadingStatus';
 
 export function ServerMemberGrowthChart({ serverId, period }: { serverId: string; period: ServerActivityPeriod }) {
   const [growth, setGrowth] = useState<MemberGrowth | null>(null);
@@ -25,7 +26,7 @@ export function ServerMemberGrowthChart({ serverId, period }: { serverId: string
   }, [serverId, period]);
 
   return <>
-    {loading && <Text style={{ color: colors.textSecondary }}>Cargando evolución de miembros...</Text>}
+    {loading && <LoadingStatus label="Cargando evolución de miembros..." />}
     {error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
     {growth && !loading && <DailyMetricsChart key={`${serverId}-${period}`} title="Evolución de miembros" unit="Miembros" points={growth.points} />}
   </>;
