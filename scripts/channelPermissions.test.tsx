@@ -295,6 +295,24 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     },
   );
 
+  it("Gestionar mensajes es un override conocido de los canales de texto, junto a Fijar mensajes", async () => {
+    snapshot.availablePermissions = ["VIEW_CHANNEL", "PIN_MESSAGES", "MANAGE_MESSAGES"];
+    snapshot.data[0]!.deny = ["MANAGE_MESSAGES"];
+    start();
+    expect(
+      await screen.findByRole("radio", { name: "Gestionar mensajes: Denegar" }),
+    ).toHaveTextContent("✓ Denegar");
+    expect(
+      screen.getByRole("radio", { name: "Fijar mensajes: Heredar" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Gestionar mensajes: Permitir" }),
+    );
+    expect(
+      screen.getByRole("radio", { name: "Gestionar mensajes: Permitir" }),
+    ).toHaveTextContent("✓ Permitir");
+  });
+
   it.each(["MANAGE_ROLES", "VIEW_CHANNEL"])(
     "no habilita el editor con %s sin canManage",
     async (permission) => {

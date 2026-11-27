@@ -268,6 +268,16 @@ afterEach(() => {
 });
 
 describe("ServerScreen: información del servidor (SCRUM-53)", () => {
+  it("los permisos para todos los miembros no ofrecen los que solo se conceden con un rol", async () => {
+    renderApp(<ServerScreen server={alpha} />);
+    const dialog = await openSettings();
+    await within(dialog).findByRole("switch", {
+      name: "Permitir que los miembros mencionen roles",
+    });
+    for (const title of ["Gestionar mensajes", "Gestionar emojis"])
+      expect(within(dialog).queryByText(title)).toBeNull();
+  });
+
   it("solo aparece con canManage", async () => {
     mocks.getDefaultPermissions.mockResolvedValue({
       serverId: "s1",

@@ -46,6 +46,10 @@ export const permissionLabels: Record<ServerPermission, { title: string; descrip
     title: 'Fijar mensajes',
     description: 'Permite fijar y desfijar mensajes de cualquier miembro en los canales de texto.',
   },
+  MANAGE_MESSAGES: {
+    title: 'Gestionar mensajes',
+    description: 'Permite eliminar mensajes de cualquier miembro en los canales de texto.',
+  },
 };
 
 export function isKnownServerPermission(permission: string): permission is ServerPermission {
