@@ -15,6 +15,7 @@ import {
   insufficientPointsMessage,
   nextLevelLabel,
   pointsLabel,
+  unlockedBenefitLines,
   withdrawSuccessMessage,
 } from "@discordia/core";
 import type {
@@ -138,7 +139,7 @@ export function ServerBoostsScreen({
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text numberOfLines={1} style={styles.headerTitle}>
-          Boostear {server.name}
+          Boosts de {server.name}
         </Text>
       </View>
 
@@ -188,6 +189,22 @@ export function ServerBoostsScreen({
                 />
               </View>
               <Text style={styles.muted}>{nextLevelLabel(boosts)}</Text>
+            </View>
+
+            <View accessibilityLabel="Beneficios desbloqueados" style={styles.mine}>
+              <Text style={styles.levelTitle}>Beneficios desbloqueados</Text>
+              {unlockedBenefitLines(boosts).length > 0 ? (
+                unlockedBenefitLines(boosts).map((line) => (
+                  <Text key={line} style={styles.text}>
+                    • {line}
+                  </Text>
+                ))
+              ) : (
+                <Text style={styles.muted}>
+                  Todavía ninguno: el servidor desbloquea el nivel 1 con{" "}
+                  {boostCountLabel(boosts.levels[0]?.requiredBoosts ?? 5)}.
+                </Text>
+              )}
             </View>
 
             {boosts.levels.map((level) => {

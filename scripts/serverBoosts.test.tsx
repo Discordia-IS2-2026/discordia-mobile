@@ -103,6 +103,23 @@ describe("boosts del servidor (mobile)", () => {
     expect(screen.getByText("Falta 1 boost para el nivel 1")).toBeInTheDocument();
     expect(screen.getByText(/Hasta 250 emojis personalizados/)).toBeInTheDocument();
     expect(screen.getByText(/Cada boost cuesta 100 puntos/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Todavía ninguno: el servidor desbloquea el nivel 1 con 5 boosts/),
+    ).toBeInTheDocument();
+  });
+
+  it("US nivel CA1/CA2: lista los beneficios desbloqueados y lo que falta", async () => {
+    renderScreen({
+      get: vi.fn().mockResolvedValue({
+        ...summary(16, 2),
+        benefits: { emojiCapacity: 150, customBanner: true },
+      }),
+    });
+    const section = await screen.findByLabelText("Beneficios desbloqueados");
+    expect(section).toHaveTextContent("Hasta 150 emojis personalizados");
+    expect(section).toHaveTextContent("Banner personalizado del servidor");
+    expect(screen.getByText("16 boosts")).toBeInTheDocument();
+    expect(screen.getByText("Faltan 14 boosts para el nivel 3")).toBeInTheDocument();
   });
 
   it("CA1/CA3: confirma, gasta los puntos y avisa el nivel nuevo", async () => {
