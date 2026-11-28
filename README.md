@@ -1,5 +1,17 @@
 # discordia-mobile
 
+## Registro de auditoría de moderación (CA1)
+
+Desde **Servidor → Miembros → Registro de auditoría**, el propietario o un miembro
+con `ADMINISTRATOR` consulta baneos, expulsiones y aislamientos, incluidos sus
+levantamientos, con responsable, usuario afectado, fecha y motivo. La lista ofrece
+**Cargar más** y **Actualizar**; muestra también medidas sobre antiguos miembros.
+Si no hay perfil disponible, conserva el ID del usuario. El endpoint verifica
+permisos y la navegación abandona esta pantalla si se revoca la membresía.
+
+Pruebas: desde `discordia-web`, ejecutar
+`npm exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/auditLog.test.tsx`.
+
 App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 `@discordia/core` (mismo código de `discordia-web/packages/discordia-core`).
 

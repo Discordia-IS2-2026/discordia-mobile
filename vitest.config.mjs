@@ -155,6 +155,7 @@ export default {
       "scripts/memberTimeout.test.tsx",
       "scripts/memberTimeoutChannel.test.tsx",
       "scripts/reports.test.tsx",
+      "scripts/auditLog.test.tsx",
       "scripts/wordFilter.test.tsx",
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",

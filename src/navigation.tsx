@@ -82,6 +82,7 @@ export type Route =
   | { name: "bans"; server: ServerSummary }
   /** Reportes del servidor (solo moderadores: desde Miembros o el aviso en vivo). */
   | { name: "reports"; server: ServerSummary }
+  | { name: "audit-log"; server: ServerSummary }
   /** Palabras prohibidas del servidor (solo moderadores: desde Miembros). */
   | { name: "word-filter"; server: ServerSummary }
   | { name: "transfers"; serverId?: string; server?: ServerSummary };
@@ -98,6 +99,7 @@ export function routeServerId(route: Route): string | undefined {
     case "members":
     case "bans":
     case "reports":
+    case "audit-log":
     case "word-filter":
     case "roles":
     case "role-editor":

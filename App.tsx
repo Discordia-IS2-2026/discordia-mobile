@@ -38,6 +38,7 @@ import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
 import { BansScreen } from "./src/screens/BansScreen";
 import { ReportsScreen } from "./src/screens/ReportsScreen";
+import { AuditLogScreen } from "./src/screens/AuditLogScreen";
 import { WordFilterScreen } from "./src/screens/WordFilterScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
@@ -184,6 +185,13 @@ function AuthenticatedContent() {
       return (
         <ReportsScreen
           key={`reports:${route.server.id}`}
+          server={route.server}
+        />
+      );
+    case "audit-log":
+      return (
+        <AuditLogScreen
+          key={`audit-log:${route.server.id}`}
           server={route.server}
         />
       );
