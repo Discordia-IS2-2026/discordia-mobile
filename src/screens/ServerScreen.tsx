@@ -47,6 +47,7 @@ import {
   HashIcon,
   PlusIcon,
   ImageIcon,
+  SparklesIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
@@ -1007,6 +1008,14 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               style={styles.mediaButton}
             >
               <ImageIcon color={colors.textSecondary} size={18} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Boostear servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "server-boosts", server })}
+              style={styles.mediaButton}
+            >
+              <SparklesIcon color={colors.textSecondary} size={18} />
             </Pressable>
           </View>
         )}
