@@ -1,6 +1,9 @@
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   auditActionLabel,
+  useAuth,
+  useServerPermissions,
+  refreshServerPermissions,
   useServerAuditLog,
   useUserProfiles,
 } from "@discordia/core";
@@ -19,15 +22,65 @@ const dates = new Intl.DateTimeFormat("es-AR", {
 export function AuditLogScreen({ server }: { server: ServerSummary }) {
   const { go } = useNav();
   const insets = useSafeAreaInsets();
-  const log = useServerAuditLog(server.id);
+  const { user } = useAuth();
+  const isOwner = user?.id.toLowerCase() === server.ownerId.toLowerCase();
+  const authority = useServerPermissions(
+    user && !isOwner ? server.id : undefined,
+  );
+  const canModerate = Boolean(
+    user &&
+    (isOwner ||
+      (authority.permissions?.serverId === server.id &&
+        authority.permissions.canManage)),
+  );
+  const checking = Boolean(
+    user && !isOwner && !authority.error && !authority.permissions,
+  );
+  const log = useServerAuditLog(server.id, {}, canModerate);
   const profiles = useUserProfiles(
-    log.entries.flatMap((entry) => [
-      entry.userId,
-      ...(entry.actorId ? [entry.actorId] : []),
-    ]),
+    canModerate && !log.accessDenied
+      ? log.entries.flatMap((entry) => [
+          entry.userId,
+          ...(entry.actorId ? [entry.actorId] : []),
+        ])
+      : [],
   );
   const nameOf = (id: string | null) =>
     id ? (profiles[id]?.name ?? `Usuario ${id}`) : "No registrado";
+
+  if (!canModerate || log.accessDenied)
+    return (
+      <View style={[styles.shell, { paddingTop: insets.top }]}>
+        <View style={styles.header}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver a miembros"
+            onPress={() => go({ name: "members", server })}
+          >
+            <Text style={styles.link}>‹ Volver</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={styles.title}>
+            Registro de auditoría
+          </Text>
+          {checking ? (
+            <LoadingStatus label="Comprobando permisos..." />
+          ) : (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {authority.error ??
+                "No tenés permiso para consultar el registro de auditoría."}
+            </Text>
+          )}
+          {authority.error && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refreshServerPermissions(server.id)}
+            >
+              <Text style={styles.link}>Reintentar permisos</Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    );
 
   return (
     <View style={[styles.shell, { paddingTop: insets.top }]}>

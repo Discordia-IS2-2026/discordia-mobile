@@ -248,6 +248,11 @@ describe("Reportar a un miembro", () => {
     expect(await screen.findByText(/Enviamos tu reporte/)).toBeVisible();
     // Un miembro común no ve la entrada a los reportes.
     expect(
+      screen.queryByRole("button", {
+        name: "Ver registro de auditoría del servidor",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole("button", { name: "Ver reportes del servidor" }),
     ).not.toBeInTheDocument();
   });
