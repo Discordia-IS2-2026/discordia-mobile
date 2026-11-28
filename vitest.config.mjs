@@ -128,6 +128,7 @@ export default {
   test: {
     include: [
       "scripts/createServer.test.tsx",
+      "scripts/serverBoosts.test.tsx",
       "scripts/composerPicker.test.tsx",
       "scripts/premium.test.tsx",
       "scripts/publicPremium.test.tsx",

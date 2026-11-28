@@ -59,6 +59,8 @@ export type Route =
   | { name: "message-search"; server: ServerSummary }
   /** Galería multimedia del servidor (imágenes, videos y archivos). */
   | { name: "server-media"; server: ServerSummary; kind?: ServerMediaKind }
+  /** Boosts del servidor: nivel, beneficios, boostear y retirar (cualquier miembro). */
+  | { name: "server-boosts"; server: ServerSummary }
   | { name: "profile" }
   /** Premium returns to its entry screen, preserving revocation checks on `back`. */
   | { name: "premium"; back?: Route }
@@ -99,6 +101,7 @@ export function routeServerId(route: Route): string | undefined {
     case "thread":
     case "message-search":
     case "server-media":
+    case "server-boosts":
     case "members":
     case "bans":
     case "reports":

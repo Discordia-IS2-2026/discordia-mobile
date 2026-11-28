@@ -27,7 +27,10 @@ import {
   useServerOrderRealtime,
   useVoicePresence,
   useServerMembers,
+  useServerBoosts,
   useUnread,
+  boostLevelSummary,
+  nextLevelLabel,
 } from "@discordia/core";
 import type {
   Category,
@@ -47,6 +50,7 @@ import {
   HashIcon,
   PlusIcon,
   ImageIcon,
+  SparklesIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
@@ -736,6 +740,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const boosts = useServerBoosts(server.id);
   const access = useVisibleChannels(server.id);
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
@@ -1008,7 +1013,26 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             >
               <ImageIcon color={colors.textSecondary} size={18} />
             </Pressable>
+            <Pressable
+              accessibilityLabel="Boostear servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "server-boosts", server })}
+              style={styles.mediaButton}
+            >
+              <SparklesIcon color={colors.textSecondary} size={18} />
+            </Pressable>
           </View>
+        )}
+        {boosts && !order.editing && (
+          <Pressable
+            accessibilityLabel={`Boosts del servidor: ${boostLevelSummary(boosts)}. ${nextLevelLabel(boosts)}`}
+            accessibilityRole="button"
+            onPress={() => go({ name: "server-boosts", server })}
+            style={styles.boostStatus}
+          >
+            <Text style={styles.boostStatusTitle}>{boostLevelSummary(boosts)}</Text>
+            <Text style={styles.boostStatusHint}>{nextLevelLabel(boosts)}</Text>
+          </Pressable>
         )}
 
         {order.canManage && !order.editing && (
@@ -1418,6 +1442,24 @@ const styles = StyleSheet.create({
   searchText: {
     color: colors.textTertiary,
     fontSize: 13,
+  },
+  boostStatus: {
+    marginHorizontal: 12,
+    marginTop: 8,
+    gap: 2,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.panelElevated,
+  },
+  boostStatusTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  boostStatusHint: {
+    color: colors.textMuted,
+    fontSize: 12,
   },
   mediaButton: {
     width: 35,
