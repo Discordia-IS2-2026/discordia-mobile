@@ -33,6 +33,9 @@ import { useDirectMessages } from "../directMessages";
 import { useNav } from "../navigation";
 import { Avatar } from "../components/Avatar";
 import { CustomEmojiText, ReactionEmoji } from "../components/CustomEmoji";
+import { MarkdownPreview } from "../components/MarkdownPreview";
+import { MessageMarkdown } from "../components/MessageMarkdown";
+import { MessageEmbeds } from "../components/MessageEmbeds";
 import {
   ComposerPickerSheet,
   rememberedComposerPickerTab,
@@ -733,6 +736,7 @@ function DirectChat({
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
         />
+        <MarkdownPreview text={draft} />
         <View style={styles.inputPill}>
           <Pressable
             accessibilityLabel="Adjuntar"
@@ -1011,11 +1015,21 @@ function DirectMessageRow({
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
           <ForwardedFrame forwarded={message.forwarded} light={own}>
             {(message.content.length > 0 || !message.attachments?.length) && (
-              <Text selectable style={[styles.content, own && styles.contentOwn]}>
-                <CustomEmojiText value={message.content} />
-              </Text>
+              <MessageMarkdown
+                content={message.content}
+                renderText={(value, key) => (
+                  <CustomEmojiText
+                    key={key}
+                    linkStyle={own ? styles.linkOwn : undefined}
+                    value={value}
+                  />
+                )}
+                selectable
+                textStyle={[styles.content, own && styles.contentOwn]}
+              />
             )}
             <MessageAttachments attachments={sentAttachments(message.attachments)} />
+            <MessageEmbeds embeds={message.embeds} light={own} />
           </ForwardedFrame>
           <Text style={[styles.time, own && styles.timeOwn]}>
             {new Date(message.createdAt).toLocaleTimeString([], {
@@ -1161,6 +1175,7 @@ const styles = StyleSheet.create({
   timeOwn: { color: "rgba(255, 255, 255, 0.7)" },
   content: { color: colors.text, fontSize: 13, lineHeight: 19 },
   contentOwn: { color: colors.textStrong },
+  linkOwn: { color: colors.textStrong },
   deletedRow: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
   deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13 },
   reactions: {

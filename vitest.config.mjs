@@ -128,6 +128,7 @@ export default {
   test: {
     include: [
       "scripts/createServer.test.tsx",
+      "scripts/serverBoosts.test.tsx",
       "scripts/composerPicker.test.tsx",
       "scripts/premium.test.tsx",
       "scripts/publicPremium.test.tsx",
@@ -148,6 +149,7 @@ export default {
       "scripts/channelAccess.test.tsx",
       "scripts/directMessages.test.tsx",
       "scripts/messageSearch.test.tsx",
+      "scripts/serverMedia.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
       "scripts/avatarUpload.test.ts",
@@ -173,6 +175,9 @@ export default {
       "scripts/gifs.test.tsx",
     "scripts/customEmojis.test.tsx",
     "scripts/forward.test.tsx",
+    "scripts/linkPreviews.test.tsx",
+    "scripts/markdown.test.tsx",
+    "scripts/messageComponents.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

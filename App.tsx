@@ -43,6 +43,8 @@ import { WordFilterScreen } from "./src/screens/WordFilterScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
 import { ChannelScreen } from "./src/screens/ChannelScreen";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ServerMediaScreen } from "./src/screens/ServerMediaScreen";
+import { ServerBoostsScreen } from "./src/screens/ServerBoostsScreen";
 import { ChooseUsernameScreen } from "./src/screens/ChooseUsernameScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
@@ -265,6 +267,10 @@ function AuthenticatedContent() {
       return <NotificationsScreen initialTab={route.tab} back={route.back} />;
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
+    case "server-media":
+      return <ServerMediaScreen kind={route.kind} server={route.server} />;
+    case "server-boosts":
+      return <ServerBoostsScreen server={route.server} />;
     case "server":
       return (
         <ServerScreen

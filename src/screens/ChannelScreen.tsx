@@ -30,7 +30,9 @@ import {
   findBotMember,
   getUserErrorMessage,
   isEveryoneMentionQuery,
+  canManageMessages,
   customEmojisAsText,
+  deletedMessageText,
   emojiErrorMessage,
   memberTimedOutMessage,
   myTimeoutBlockedAttemptNotice,
@@ -125,6 +127,10 @@ import {
   UsersIcon,
 } from '../components/icons';
 import { CustomEmojiText, ReactionEmoji } from '../components/CustomEmoji';
+import { MarkdownPreview } from '../components/MarkdownPreview';
+import { MessageMarkdown } from '../components/MessageMarkdown';
+import { MessageComponents } from '../components/MessageComponents';
+import { MessageEmbeds } from '../components/MessageEmbeds';
 import { usePremium } from '../premium/PremiumProvider';
 import { useServers } from '../servers';
 import {
@@ -290,7 +296,9 @@ function MessageRow({
   if (isDeleted) {
     return (
       <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
-        <Text style={styles.deletedText}>Mensaje eliminado.</Text>
+        <Text style={styles.deletedText}>
+          {deletedMessageText({ byModerator: 'byModerator' in message && message.byModerator })}
+        </Text>
       </View>
     );
   }
@@ -445,52 +453,63 @@ function MessageRow({
         ) : (
         <ForwardedFrame forwarded={'forwarded' in message ? message.forwarded : undefined}>
         {(content.length > 0 || rowAttachments.length === 0) && (
-        <Text
-          style={[
+        <MessageMarkdown
+          content={content}
+          renderText={(value, key) =>
+            splitMessageContent(
+              value,
+              mentionIds,
+              authorId,
+              mentionedRoleIds,
+              mentionsEveryone,
+            ).map((segment, index) => {
+              if (segment.type === 'mention') {
+                return (
+                  <Text
+                    key={`${key}-mention-${index}`}
+                    style={[
+                      styles.mention,
+                      segment.userId === currentUserId && styles.mentionOwn,
+                    ]}
+                  >
+                    @{mentionLabel(segment.userId, mentionedUsers)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'role') {
+                return (
+                  <Text key={`${key}-role-${index}`} style={styles.mentionRole}>
+                    @{roleMentionLabel(segment.roleId, roleNames)}
+                  </Text>
+                );
+              }
+              if (segment.type === 'everyone') {
+                return (
+                  <Text key={`${key}-everyone-${index}`} style={styles.mentionEveryone}>
+                    @everyone
+                  </Text>
+                );
+              }
+              return <CustomEmojiText key={`${key}-text-${index}`} value={segment.value} />;
+            })
+          }
+          textStyle={[
             styles.content,
             mentionsMe && styles.contentMentioned,
             failed && styles.contentFailed,
           ]}
-        >
-          {splitMessageContent(
-            content,
-            mentionIds,
-            authorId,
-            mentionedRoleIds,
-            mentionsEveryone,
-          ).map((segment, index) => {
-            if (segment.type === 'mention') {
-              return (
-                <Text
-                  key={`mention-${index}`}
-                  style={[
-                    styles.mention,
-                    segment.userId === currentUserId && styles.mentionOwn,
-                  ]}
-                >
-                  @{mentionLabel(segment.userId, mentionedUsers)}
-                </Text>
-              );
-            }
-            if (segment.type === 'role') {
-              return (
-                <Text key={`role-${index}`} style={styles.mentionRole}>
-                  @{roleMentionLabel(segment.roleId, roleNames)}
-                </Text>
-              );
-            }
-            if (segment.type === 'everyone') {
-              return (
-                <Text key={`everyone-${index}`} style={styles.mentionEveryone}>
-                  @everyone
-                </Text>
-              );
-            }
-            return <CustomEmojiText key={`text-${index}`} value={segment.value} />;
-          })}
-        </Text>
+        />
         )}
         <MessageAttachments attachments={rowAttachments} pending={isPending} />
+        <MessageEmbeds embeds={'embeds' in message ? message.embeds : undefined} />
+        {'channelId' in message && messageId && (
+          <MessageComponents
+            channelId={message.channelId}
+            components={'components' in message ? message.components : undefined}
+            disabledReason={reactionsLocked}
+            messageId={messageId}
+          />
+        )}
         </ForwardedFrame>
         )}
         {detailEntries.length > 0 && (
@@ -1333,16 +1352,20 @@ function AuthorizedChannelScreen({
     ? fullAuthorName(replyTarget.authorId, user?.id ?? null, profiles[replyTarget.authorId]?.name)
     : '';
 
-  // Acciones sobre el mensaje propio (como la web): messaging vuelve a validar la autoría.
-  // Se busca en la lista para reflejar lo que llega en vivo con la hoja abierta.
-  const ownTarget = reactionTarget
+  // Editar y eliminar (como la web): messaging vuelve a validar todo. Se busca en la lista
+  // para reflejar lo que llega en vivo con la hoja abierta.
+  const liveTarget = reactionTarget
     ? messages.find(
-        (message) =>
-          message.messageId === reactionTarget.messageId &&
-          !message.deleted &&
-          message.authorId === user?.id,
+        (message) => message.messageId === reactionTarget.messageId && !message.deleted,
       )
     : undefined;
+  const ownTarget = liveTarget && liveTarget.authorId === user?.id ? liveTarget : undefined;
+  // Con MANAGE_MESSAGES también los de otros, aun aislado. Editar es solo del autor.
+  const deleteTarget =
+    ownTarget ??
+    (canManageMessages(threadDetail?.effectivePermissions ?? channel.effectivePermissions)
+      ? liveTarget
+      : undefined);
   // Las encuestas y los reenviados no se editan; un aislado tampoco puede (borrar, sí).
   const canEditTarget = Boolean(
     ownTarget && !timeoutNotice && !ownTarget.poll && !ownTarget.forwarded,
@@ -1396,25 +1419,33 @@ function AuthorizedChannelScreen({
     }
   }
 
-  const askDelete = (messageId: string) => {
+  const askDelete = ({ messageId, authorId }: Message) => {
     closeReactions();
-    Alert.alert('Eliminar mensaje', 'El mensaje va a quedar como eliminado para todos.', [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await remove(messageId);
-          } catch (caught) {
-            Alert.alert(
-              'No se pudo eliminar el mensaje',
-              getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
-            );
-          }
+    const isOwn = authorId === user?.id;
+    const authorName = fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name);
+    Alert.alert(
+      isOwn ? 'Eliminar mensaje' : 'Eliminar el mensaje de otra persona',
+      isOwn
+        ? 'El mensaje va a quedar como eliminado para todos.'
+        : `Es un mensaje de ${authorName}. Va a quedar como eliminado por un moderador para todos.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await remove(messageId);
+            } catch (caught) {
+              Alert.alert(
+                'No se pudo eliminar el mensaje',
+                getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.'),
+              );
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
   };
 
   const startReply = (messageId: string) => {
@@ -2153,10 +2184,10 @@ function AuthorizedChannelScreen({
               </Pressable>
             )}
 
-            {ownTarget && (
+            {deleteTarget && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => askDelete(ownTarget.messageId)}
+                onPress={() => askDelete(deleteTarget)}
                 style={styles.sheetCancel}
               >
                 <Text style={styles.reportMessageText}>Eliminar</Text>
@@ -2327,6 +2358,7 @@ function AuthorizedChannelScreen({
           attachments={attachmentDraft.attachments}
           onRemove={attachmentDraft.remove}
         />
+        <MarkdownPreview text={draft.text} />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}

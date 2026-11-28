@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  boostsApi,
   ApiError,
   AuthContext,
   NotificationSettingsProvider,
@@ -268,6 +269,16 @@ afterEach(() => {
 });
 
 describe("ServerScreen: información del servidor (SCRUM-53)", () => {
+  it("los permisos para todos los miembros no ofrecen los que solo se conceden con un rol", async () => {
+    renderApp(<ServerScreen server={alpha} />);
+    const dialog = await openSettings();
+    await within(dialog).findByRole("switch", {
+      name: "Permitir que los miembros mencionen roles",
+    });
+    for (const title of ["Gestionar mensajes", "Gestionar emojis"])
+      expect(within(dialog).queryByText(title)).toBeNull();
+  });
+
   it("solo aparece con canManage", async () => {
     mocks.getDefaultPermissions.mockResolvedValue({
       serverId: "s1",
@@ -563,6 +574,38 @@ describe("ServerScreen: información del servidor (SCRUM-53)", () => {
       { iconUrl: `${MEDIA}/server_icon/new.webp` },
       { iconUrl: `${MEDIA}/server_icon/new.webp` },
     ]);
+  });
+});
+
+describe("ServerScreen: nivel de boost (US ver nivel)", () => {
+  it("muestra nivel, boosts acumulados y lo que falta, y abre el detalle", async () => {
+    vi.spyOn(boostsApi, "get").mockResolvedValue({
+      serverId: "s1",
+      boostCount: 7,
+      level: 1,
+      benefits: { emojiCapacity: 100, customBanner: false },
+      nextLevel: {
+        level: 2,
+        requiredBoosts: 15,
+        benefits: { emojiCapacity: 150, customBanner: true },
+        missingBoosts: 8,
+      },
+      levels: [],
+      myBoosts: [],
+    });
+    renderApp(<ServerScreen server={alpha} />);
+    expect(await screen.findByText("Nivel 1 · 7 boosts")).toBeInTheDocument();
+    expect(screen.getByText("Faltan 8 boosts para el nivel 2")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Boosts del servidor: Nivel 1/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("si no se pueden cargar los boosts la pantalla sigue igual", async () => {
+    vi.spyOn(boostsApi, "get").mockRejectedValue(new Error("down"));
+    renderApp(<ServerScreen server={alpha} />);
+    await screen.findByText("# general");
+    expect(screen.queryByRole("button", { name: /^Boosts del servidor:/ })).toBeNull();
   });
 });
 
