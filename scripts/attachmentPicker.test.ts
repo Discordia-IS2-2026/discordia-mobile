@@ -61,7 +61,7 @@ describe('pickImageAttachments', () => {
 
     expect(result.files).toEqual([]);
     expect(result.problem).toBe(
-      'No se puede adjuntar "b.heic": solo se permiten imágenes JPG, PNG o WebP, videos MP4, WebM o MOV y archivos PDF.',
+      'No se puede adjuntar "b.heic": solo se permiten imágenes JPG, PNG, WebP o GIF, videos MP4, WebM o MOV, y archivos PDF, TXT, ZIP, DOCX o XLSX.',
     );
   });
 
@@ -91,7 +91,7 @@ describe('pickImageAttachments', () => {
     const result = await pickImageAttachments(0);
 
     expect(result.files).toEqual([]);
-    expect(result.problem).toBe('"largo.mp4" pesa 12 MB: el máximo es 10 MB por archivo.');
+    expect(result.problem).toBe('"largo.mp4" pesa 12 MB: el máximo es 10 MB por archivo. Con Premium podés subir archivos de hasta 50 MB.');
   });
 
   it('sin permiso no abre la galería', async () => {
@@ -116,9 +116,67 @@ describe('pickDocumentAttachments', () => {
 
     const result = await pickDocumentAttachments(0);
 
-    expect(result.problem).toBe('"grande.pdf" pesa 11 MB: el máximo es 10 MB por archivo.');
+    expect(result.problem).toBe('"grande.pdf" pesa 11 MB: el máximo es 10 MB por archivo. Con Premium podés subir archivos de hasta 50 MB.');
     expect(result.files.map((file) => file.name)).toEqual(['chico.pdf']);
     expect(result.files[0]!.previewUrl).toBeUndefined();
+  });
+
+  it('CA3 Premium: un archivo de 20 MB entra con Premium y se rechaza sin él', async () => {
+    sizes['file:///medio.pdf'] = 20 * MB;
+    pickers.getDocumentAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///medio.pdf', name: 'medio.pdf', mimeType: 'application/pdf' }],
+    });
+
+    const free = await pickDocumentAttachments(0, false);
+    expect(free.files).toHaveLength(0);
+    expect(free.problem).toContain('Premium');
+
+    const premium = await pickDocumentAttachments(0, true);
+    expect(premium.problem).toBeNull();
+    expect(premium.files.map((file) => file.name)).toEqual(['medio.pdf']);
+  });
+
+  it('CA3 Premium: más de 50 MB se rechaza incluso con Premium', async () => {
+    sizes['file:///enorme.zip'] = 51 * MB;
+    pickers.getDocumentAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///enorme.zip', name: 'enorme.zip', mimeType: 'application/zip' }],
+    });
+
+    const result = await pickDocumentAttachments(0, true);
+
+    expect(result.files).toHaveLength(0);
+    expect(result.problem).toContain('el máximo es 50 MB');
+  });
+
+  it('acepta los formatos extra por MIME o por extensión', async () => {
+    pickers.getDocumentAsync.mockResolvedValue({
+      canceled: false,
+      assets: [
+        { uri: 'file:///a.txt', name: 'a.txt', mimeType: null },
+        { uri: 'file:///b.docx', name: 'b.docx', mimeType: null },
+        { uri: 'file:///c.xlsx', name: 'c.xlsx', mimeType: null },
+        { uri: 'file:///d.zip', name: 'd.zip', mimeType: 'application/zip' },
+      ],
+    });
+
+    const result = await pickDocumentAttachments(0);
+
+    expect(result.problem).toBeNull();
+    expect(result.files).toHaveLength(4);
+  });
+
+  it('CA2: un .exe se rechaza con el listado de formatos', async () => {
+    pickers.getDocumentAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///v.exe', name: 'v.exe', mimeType: 'application/x-msdownload' }],
+    });
+
+    const result = await pickDocumentAttachments(0);
+
+    expect(result.files).toHaveLength(0);
+    expect(result.problem).toContain('No se puede adjuntar "v.exe"');
   });
 
   it('sin MIME deduce el tipo por la extensión', async () => {

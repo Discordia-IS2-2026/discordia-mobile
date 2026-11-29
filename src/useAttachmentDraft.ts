@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 
 import type { AttachmentFile } from '@discordia/core';
 
+import { usePremium } from './premium/PremiumProvider';
 import { pickDocumentAttachments, pickImageAttachments } from './attachmentPicker';
 import type { PickAttachmentsResult } from './attachmentPicker';
 
@@ -11,6 +12,7 @@ import type { PickAttachmentsResult } from './attachmentPicker';
  * archivo; lo que no sirve (CA2 formato, CA3 tamaño) se avisa con el motivo.
  */
 export function useAttachmentDraft() {
+  const isPremium = usePremium()?.isPremium ?? false;
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
@@ -25,23 +27,25 @@ export function useAttachmentDraft() {
   }, []);
 
   const run = useCallback(
-    async (picker: (alreadyPicked: number) => Promise<PickAttachmentsResult>) => {
+    async (picker: (alreadyPicked: number, isPremium: boolean) => Promise<PickAttachmentsResult>) => {
       try {
-        apply(await picker(attachmentsRef.current.length));
+        apply(await picker(attachmentsRef.current.length, isPremium));
       } catch {
         Alert.alert('No se pudo adjuntar', 'No pudimos leer el archivo. Intentá de nuevo.');
       }
     },
-    [apply],
+    [apply, isPremium],
   );
 
   const pick = useCallback(() => {
-    Alert.alert('Adjuntar', 'Imágenes, videos (MP4, WebM o MOV) o PDF de hasta 10 MB.', [
+    Alert.alert('Adjuntar', isPremium
+        ? 'Imágenes, videos, PDF, TXT, ZIP, DOCX o XLSX de hasta 50 MB (Premium).'
+        : 'Imágenes, videos, PDF, TXT, ZIP, DOCX o XLSX de hasta 10 MB. Con Premium, hasta 50 MB.', [
       { text: 'Foto o video', onPress: () => void run(pickImageAttachments) },
       { text: 'Archivo', onPress: () => void run(pickDocumentAttachments) },
       { text: 'Cancelar', style: 'cancel' },
     ]);
-  }, [run]);
+  }, [run, isPremium]);
 
   const remove = useCallback((id: string) => {
     setAttachments((current) => current.filter((item) => item.id !== id));
