@@ -131,7 +131,12 @@ export interface VoiceContextValue {
   /** Aviso del final de una llamada ("rechazo la llamada", "no respondio"...). No es un error. */
   callNotice: string | null;
   /** Inicia una llamada al otro usuario de una conversacion directa. */
-  startCall: (conversationId: string, peer: CallPeer) => Promise<void>;
+  /** `video: true` es una videollamada: se inicia la llamada y se enciende la cámara apenas conecta. */
+  startCall: (
+    conversationId: string,
+    peer: CallPeer,
+    options?: { video?: boolean },
+  ) => Promise<void>;
   /** Atiende la llamada entrante: se conecta al audio. */
   acceptCall: () => Promise<void>;
   /** Rechaza la llamada entrante. */
