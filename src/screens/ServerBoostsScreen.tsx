@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   BOOST_LEVEL_NAMES,
@@ -13,6 +20,7 @@ import {
   getUserErrorMessage,
   insufficientPointsFrom,
   insufficientPointsMessage,
+  maxAffordableBoosts,
   nextLevelLabel,
   pointsLabel,
   unlockedBenefitLines,
@@ -42,7 +50,10 @@ interface ServerBoostsScreenProps {
   api?: ServerBoostsApi;
 }
 
-type Pending = { kind: "boost" } | { kind: "withdraw"; boostId: string } | null;
+type Pending =
+  | { kind: "boost"; count: number }
+  | { kind: "withdraw"; boostId: string }
+  | null;
 
 /**
  * Boosts del servidor (equivale al diálogo de web): nivel, beneficios, boostear
@@ -61,6 +72,12 @@ export function ServerBoostsScreen({
   const [notice, setNotice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
+  const [count, setCount] = useState(1);
+  /** Progreso de una tanda de boosts: cuántos van de cuántos. */
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -94,19 +111,42 @@ export function ServerBoostsScreen({
     setBusy(true);
     setError(null);
     setNotice(null);
+    let done = 0;
+    let last: BoostMutation | null = null;
+    const startLevel = boosts?.level;
     try {
-      const result =
+      if (action.kind === "boost") {
+        // Uno por uno: cada boost es un cobro idempotente en billing. Si uno
+        // falla, los anteriores ya quedaron cobrados y activos.
+        setProgress({ done: 0, total: action.count });
+        while (done < action.count) {
+          last = await api.boost(server.id);
+          done += 1;
+          setBoosts(last);
+          setProgress({ done, total: action.count });
+        }
+      } else {
+        last = await api.withdraw(server.id, action.boostId);
+        setBoosts(last);
+      }
+      const result = last as BoostMutation;
+      const summary =
         action.kind === "boost"
-          ? await api.boost(server.id)
-          : await api.withdraw(server.id, action.boostId);
-      setBoosts(result);
+          ? { ...result, levelChanged: result.level !== startLevel }
+          : result;
       setNotice(
         action.kind === "boost"
-          ? boostSuccessMessage(result)
-          : withdrawSuccessMessage(result),
+          ? boostSuccessMessage(summary, done)
+          : withdrawSuccessMessage(summary),
       );
+      setCount(1);
       setQuote(await api.quote().catch(() => quote));
     } catch (caught) {
+      if (last && done > 0) {
+        const total = action.kind === "boost" ? action.count : 1;
+        setNotice(`Se aplicaron ${done} de ${total} boosts.`);
+        setQuote(await api.quote().catch(() => quote));
+      }
       const missing = insufficientPointsFrom(caught);
       if (missing !== null && quote)
         setQuote({ ...quote, missingPoints: String(missing) });
@@ -120,12 +160,16 @@ export function ServerBoostsScreen({
       );
     } finally {
       setBusy(false);
+      setProgress(null);
       setConfirming(null);
     }
   };
 
   const affordable = canAffordBoost(quote);
-  const progress = boosts ? boostProgress(boosts) : 0;
+  const levelProgress = boosts ? boostProgress(boosts) : 0;
+  const maxCount = Math.max(1, maxAffordableBoosts(quote));
+  const batch = Math.min(count, maxCount);
+  const batchPrice = quote ? Number(quote.pricePoints) * batch : null;
 
   return (
     <View style={styles.container}>
@@ -180,12 +224,12 @@ export function ServerBoostsScreen({
                 accessibilityValue={{
                   min: 0,
                   max: 100,
-                  now: Math.round(progress * 100),
+                  now: Math.round(levelProgress * 100),
                 }}
                 style={styles.track}
               >
                 <View
-                  style={[styles.fill, { width: `${progress * 100}%` }]}
+                  style={[styles.fill, { width: `${levelProgress * 100}%` }]}
                 />
               </View>
               <Text style={styles.muted}>{nextLevelLabel(boosts)}</Text>
@@ -255,9 +299,13 @@ export function ServerBoostsScreen({
             {confirming?.kind === "boost" ? (
               <View style={styles.card}>
                 <Text style={styles.text}>
-                  ¿Gastar {quote ? pointsLabel(quote.pricePoints) : "puntos"} para
-                  boostear {server.name}? Si después retirás el boost, los puntos no
-                  se devuelven.
+                  ¿Gastar {batchPrice !== null ? pointsLabel(batchPrice) : "puntos"}{" "}
+                  para{" "}
+                  {confirming.count > 1
+                    ? `sumar ${confirming.count} boosts a`
+                    : "boostear"}{" "}
+                  {server.name}? Si después retirás un boost, los puntos no se
+                  devuelven.
                 </Text>
                 <View style={styles.actions}>
                   <Pressable
@@ -271,28 +319,104 @@ export function ServerBoostsScreen({
                   <Pressable
                     accessibilityRole="button"
                     disabled={busy}
-                    onPress={() => void run({ kind: "boost" })}
+                    onPress={() => void run(confirming)}
                     style={[styles.primaryButton, busy && styles.disabled]}
                   >
                     <Text style={styles.primaryButtonText}>
-                      {busy ? "Boosteando..." : "Confirmar boost"}
+                      {busy
+                        ? progress && progress.total > 1
+                          ? `Boosteando ${progress.done}/${progress.total}...`
+                          : "Boosteando..."
+                        : confirming.count > 1
+                          ? `Confirmar ${confirming.count} boosts`
+                          : "Confirmar boost"}
                     </Text>
                   </Pressable>
                 </View>
               </View>
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy || !affordable }}
-                disabled={busy || !affordable}
-                onPress={() => setConfirming({ kind: "boost" })}
-                style={[
-                  styles.primaryButton,
-                  (busy || !affordable) && styles.disabled,
-                ]}
-              >
-                <Text style={styles.primaryButtonText}>Boostear servidor</Text>
-              </Pressable>
+              <>
+                {affordable && maxCount > 1 && (
+                  <View
+                    accessibilityLabel="Cantidad de boosts"
+                    style={styles.stepper}
+                  >
+                    <Pressable
+                      accessibilityLabel="Un boost menos"
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: busy || batch <= 1 }}
+                      disabled={busy || batch <= 1}
+                      onPress={() => setCount(batch - 1)}
+                      style={[
+                        styles.stepButton,
+                        (busy || batch <= 1) && styles.disabled,
+                      ]}
+                    >
+                      <Text style={styles.stepText}>−</Text>
+                    </Pressable>
+                    <TextInput
+                      accessibilityLabel="Boosts a sumar"
+                      editable={!busy}
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      onChangeText={(text) => {
+                        const value = Number.parseInt(text, 10);
+                        setCount(
+                          Number.isFinite(value)
+                            ? Math.min(maxCount, Math.max(1, value))
+                            : 1,
+                        );
+                      }}
+                      style={styles.stepInput}
+                      value={String(batch)}
+                    />
+                    <Pressable
+                      accessibilityLabel="Un boost más"
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: busy || batch >= maxCount }}
+                      disabled={busy || batch >= maxCount}
+                      onPress={() => setCount(batch + 1)}
+                      style={[
+                        styles.stepButton,
+                        (busy || batch >= maxCount) && styles.disabled,
+                      ]}
+                    >
+                      <Text style={styles.stepText}>+</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: busy || batch >= maxCount }}
+                      disabled={busy || batch >= maxCount}
+                      onPress={() => setCount(maxCount)}
+                      style={[
+                        styles.smallButton,
+                        (busy || batch >= maxCount) && styles.disabled,
+                      ]}
+                    >
+                      <Text style={styles.secondaryButtonText}>
+                        Máx ({maxCount})
+                      </Text>
+                    </Pressable>
+                    {batch > 1 && batchPrice !== null && (
+                      <Text style={styles.muted}>{pointsLabel(batchPrice)}</Text>
+                    )}
+                  </View>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy || !affordable }}
+                  disabled={busy || !affordable}
+                  onPress={() => setConfirming({ kind: "boost", count: batch })}
+                  style={[
+                    styles.primaryButton,
+                    (busy || !affordable) && styles.disabled,
+                  ]}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {batch > 1 ? `Boostear ×${batch}` : "Boostear servidor"}
+                  </Text>
+                </Pressable>
+              </>
             )}
 
             {boosts.myBoosts.length > 0 && (
@@ -450,6 +574,32 @@ const styles = StyleSheet.create({
   dangerButton: { backgroundColor: colors.danger },
   dangerText: { color: colors.danger, fontWeight: "700" },
   disabled: { opacity: 0.5 },
+  stepper: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  stepButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+  },
+  stepText: { color: colors.text, fontSize: 20, fontWeight: "700" },
+  stepInput: {
+    minWidth: 48,
+    height: 40,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   mine: { gap: spacing.sm },
   mineRow: {
     flexDirection: "row",
