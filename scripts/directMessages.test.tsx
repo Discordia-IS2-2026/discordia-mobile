@@ -506,6 +506,19 @@ describe("Mobile direct messages", () => {
     );
   });
 
+  it("Videollamada inicia la llamada con la cámara encendida", async () => {
+    voiceMock.value.startCall.mockClear();
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(screen.getByRole("button", { name: "Videollamada" }));
+    expect(voiceMock.value.startCall).toHaveBeenCalledWith(
+      CHAT,
+      expect.objectContaining({ id: B }),
+      { video: true },
+    );
+  });
+
   it("con una llamada en curso, Llamar queda deshabilitado", async () => {
     voiceMock.value.activeCall = { conversationId: CHAT };
     open();

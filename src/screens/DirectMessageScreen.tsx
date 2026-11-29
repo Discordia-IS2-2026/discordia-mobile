@@ -51,7 +51,7 @@ import {
 import { ServerRail } from "../components/ServerRail";
 import { ForwardMessageSheet } from "../components/ForwardMessageSheet";
 import { ForwardedFrame } from "../components/ForwardedFrame";
-import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon, SmileIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon, SmileIcon, VideoIcon } from "../components/icons";
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
@@ -261,17 +261,16 @@ function DirectChat({
     block.canSend === false ||
     voice.activeCall !== null ||
     voice.status === "connecting";
-  const startCall = () => {
+  const startCall = (video = false) => {
     if (!conversationId) {
-      Alert.alert("Llamar", NO_CONVERSATION_HINT);
+      Alert.alert(video ? "Videollamada" : "Llamar", NO_CONVERSATION_HINT);
       return;
     }
     if (callDisabled) return;
-    void voice.startCall(conversationId, {
-      id: recipientId,
-      name,
-      avatarUrl: peer?.avatar_url ?? null,
-    });
+    const callPeer = { id: recipientId, name, avatarUrl: peer?.avatar_url ?? null };
+    void (video
+      ? voice.startCall(conversationId, callPeer, { video: true })
+      : voice.startCall(conversationId, callPeer));
   };
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -504,10 +503,22 @@ function DirectChat({
           accessibilityState={{ disabled: callDisabled }}
           disabled={callDisabled}
           hitSlop={8}
-          onPress={startCall}
+          onPress={() => startCall()}
           style={callDisabled || noConversation ? styles.callDisabled : undefined}
         >
           <PhoneIcon size={18} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Videollamada"
+          accessibilityHint={noConversation ? NO_CONVERSATION_HINT : undefined}
+          accessibilityState={{ disabled: callDisabled }}
+          disabled={callDisabled}
+          hitSlop={8}
+          onPress={() => startCall(true)}
+          style={callDisabled || noConversation ? styles.callDisabled : undefined}
+        >
+          <VideoIcon size={18} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
