@@ -1,4 +1,4 @@
-import { ApiError, getUserErrorMessage, serversApi } from '@discordia/core';
+import { ApiError, getThreadCached, getUserErrorMessage, serversApi } from '@discordia/core';
 import type { Channel, ServerSummary } from '@discordia/core';
 
 /**
@@ -11,7 +11,8 @@ import type { Channel, ServerSummary } from '@discordia/core';
  * - `network`: no se pudo consultar; se puede reintentar.
  */
 export type ChannelLinkResult =
-  | { ok: true; server: ServerSummary; channel: Channel }
+  /** `parent`: el canal es un hilo (no está en la lista) y este es su canal padre. */
+  | { ok: true; server: ServerSummary; channel: Channel; parent?: Channel }
   | {
       ok: false;
       reason: 'server' | 'suspended' | 'channel' | 'network';
@@ -70,8 +71,12 @@ export async function resolveChannelLink(
     };
   }
   const channel = channels.find((candidate) => candidate.id === channelId);
-  if (!channel) {
-    return { ok: false, reason: 'channel', message: 'Este canal ya no existe o no tenés acceso.', server };
-  }
-  return { ok: true, server, channel };
+  if (channel) return { ok: true, server, channel };
+
+  // Los hilos no están en la lista: getThread (fresco, para abrirlo con sus datos al
+  // día) y su canal padre, que sí tiene que estar.
+  const thread = await getThreadCached(serverId, channelId, { refresh: true });
+  const parent = thread && channels.find((candidate) => candidate.id === thread.parentChannelId);
+  if (thread && parent) return { ok: true, server, channel: thread, parent };
+  return { ok: false, reason: 'channel', message: 'Este canal ya no existe o no tenés acceso.', server };
 }

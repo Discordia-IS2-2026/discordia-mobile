@@ -11,8 +11,10 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ApiError,
   AuthContext,
   UnreadContext,
+  clearThreadCache,
   UnreadProvider,
   configureDiscordia,
   createMemoryStorage,
@@ -23,14 +25,18 @@ import type {
   Channel,
   NotificationsSocket,
   ReadStatesResponse,
+  MentionNotification,
   ServerSummary,
+  ThreadChannel,
   UnreadContextValue,
 } from '@discordia/core';
 
 import { setAppState } from './nativeTestHost';
 import { MentionBadge } from '../src/components/MentionBadge';
 import { formatMentionCount, mentionCountLabel } from '../src/mentionCount';
-import { NavigationProvider } from '../src/navigation';
+import { MessageThreadCard } from '../src/components/ThreadNotices';
+import { ThreadsSheet } from '../src/components/ThreadsSheet';
+import { NavigationProvider, useNav } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { ServersProvider } from '../src/servers';
@@ -61,11 +67,20 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   listChannels: vi.fn(),
   listCategories: vi.fn(),
+  getThread: vi.fn(),
   lastMessageId: 'm1' as string | null,
+  mentions: [] as MentionNotification[],
+  dismissMention: vi.fn(),
+  dismissAllMentions: vi.fn(),
 }));
 // Core real (UnreadContext, UnreadProvider, reducer); solo red y sockets falsos.
 vi.mock('@discordia/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@discordia/core')>();
+  // Lugares (canal o hilo) con la API falsa: core los resuelve por dentro.
+  const placesApi = {
+    listChannels: (...args: Parameters<typeof actual.serversApi.listChannels>) => mocks.listChannels(...args),
+    getThread: (...args: Parameters<typeof actual.serversApi.getThread>) => mocks.getThread(...args),
+  };
   return {
     ...actual,
     serversApi: {
@@ -77,7 +92,13 @@ vi.mock('@discordia/core', async (importOriginal) => {
     useServerOrderRealtime: () => undefined,
     useUserProfiles: () => ({}),
     useVoicePresence: () => ({ presence: {} }),
-    useMentionNotifications: () => ({ mentions: [], dismissAll: vi.fn() }),
+    useMentionNotifications: () => ({
+      mentions: mocks.mentions,
+      dismiss: mocks.dismissMention,
+      dismissAll: mocks.dismissAllMentions,
+    }),
+    useChannelPlaces: (...[items, known]: Parameters<typeof actual.useChannelPlaces>) =>
+      actual.useChannelPlaces(items, known, { api: placesApi }),
     useServerMembers: () => ({ members: [] }),
     useServerRoles: () => ({ roles: [] }),
     useServerPermissions: () => ({ permissions: null }),
@@ -187,6 +208,9 @@ beforeEach(() => {
   mocks.listChannels.mockResolvedValue(channels);
   mocks.listCategories.mockResolvedValue([]);
   mocks.lastMessageId = 'm1';
+  mocks.mentions = [];
+  mocks.getThread.mockRejectedValue(new ApiError('thread not found', 404, null));
+  clearThreadCache();
   setAppState('active');
 });
 
@@ -537,5 +561,128 @@ describe('ChannelScreen (32 CA1)', () => {
 
     act(() => vi.advanceTimersByTime(2000));
     expect(unread.markChannelRead).not.toHaveBeenCalled();
+  });
+});
+
+/** Muestra la ruta actual (a dónde navegó la pantalla). */
+function RouteProbe() {
+  const { route } = useNav();
+  return <p data-testid="route">{JSON.stringify(route)}</p>;
+}
+
+describe('Banner de mención en vivo', () => {
+  const thread = {
+    ...channel('t1', 'Plan de release'),
+    type: 'THREAD',
+    parentChannelId: 'c1',
+  } as unknown as ThreadChannel;
+  const mentionIn = (channelId: string): MentionNotification => ({
+    serverId: 's1',
+    channelId,
+    messageId: 'mt',
+    authorId: 'bruno',
+    createdAt: '2026-10-21T10:00:00.000Z',
+  });
+
+  it('dice "Hilo · #padre" y navega como el centro y el push (channel-link con el mensaje)', async () => {
+    mocks.getThread.mockResolvedValue(thread);
+    mocks.mentions = [mentionIn('t1')];
+    render(
+      providers(
+        <>
+          <ChannelScreen channel={channels[1]!} server={servers[0]!} />
+          <RouteProbe />
+        </>,
+        unreadValue(),
+      ),
+    );
+
+    const banner = await screen.findByRole('button', {
+      name: /Te mencionó bruno en Plan de release · #general/,
+    });
+    fireEvent.click(banner);
+    expect(mocks.dismissMention).toHaveBeenCalledWith('mt');
+    const route = JSON.parse(screen.getByTestId('route').textContent ?? '{}');
+    expect(route).toMatchObject({
+      name: 'channel-link',
+      serverId: 's1',
+      channelId: 't1',
+      messageId: 'mt',
+      back: { name: 'channel', channel: { id: 'c2' } },
+    });
+  });
+
+  it('en un canal dice "#canal"; un hilo que no se puede resolver, "un hilo"', async () => {
+    mocks.mentions = [mentionIn('c1')];
+    const { unmount } = render(
+      providers(<ChannelScreen channel={channels[1]!} server={servers[0]!} />, unreadValue()),
+    );
+    expect(await screen.findByRole('button', { name: /Te mencionó bruno en #general/ })).toBeInTheDocument();
+    unmount();
+
+    mocks.mentions = [mentionIn('t-borrado')];
+    render(providers(<ChannelScreen channel={channels[1]!} server={servers[0]!} />, unreadValue()));
+    expect(await screen.findByRole('button', { name: /Te mencionó bruno en un hilo/ })).toBeInTheDocument();
+  });
+});
+
+describe('Hilos: indicador de no leídos (como los canales)', () => {
+  const thread = (id: string, name: string) =>
+    ({
+      ...channel(id, name),
+      type: 'THREAD',
+      parentChannelId: 'c1',
+      archived: false,
+      resolved: false,
+    }) as unknown as ThreadChannel;
+  /** Menciones por hilo; ausente = leído (o abierto: isChannelUnread da false). */
+  const unreadOf = (state: Record<string, number>) =>
+    unreadValue({
+      isChannelUnread: (id) => id in state,
+      channelMentionCount: (id) => state[id] ?? 0,
+    });
+
+  it('la tarjeta del hilo en el chat: contador con menciones, punto sin menciones, nada leído; en vivo', () => {
+    const card = (state: Record<string, number>) =>
+      providers(
+        <MessageThreadCard archived={false} name="Plan" onOpen={vi.fn()} threadId="t1" />,
+        unreadOf(state),
+      );
+    const { rerender } = render(card({ t1: 2 }));
+    const button = screen.getByRole('button', { name: 'Abrir el hilo Plan, 2 menciones' });
+    expect(within(button).getByRole('img', { name: '2 menciones' })).toHaveTextContent('2');
+
+    rerender(card({ t1: 0 }));
+    expect(
+      within(screen.getByRole('button', { name: 'Abrir el hilo Plan, tiene mensajes sin leer' })).getByRole(
+        'img',
+        { name: 'tiene mensajes sin leer' },
+      ),
+    ).toBeInTheDocument();
+
+    rerender(card({}));
+    expect(within(screen.getByRole('button', { name: 'Abrir el hilo Plan' })).queryByRole('img')).toBeNull();
+  });
+
+  it('la lista de hilos del canal muestra el estado de cada uno', () => {
+    render(
+      providers(
+        <ThreadsSheet
+          error={null}
+          loading={false}
+          onClose={vi.fn()}
+          onRetry={vi.fn()}
+          onSelect={vi.fn()}
+          threads={[thread('t1', 'Con mención'), thread('t2', 'Sin mención'), thread('t3', 'Leído')]}
+          visible
+        />,
+        unreadOf({ t1: 1, t2: 0 }),
+      ),
+    );
+    expect(
+      within(screen.getByRole('button', { name: 'Con mención, 1 mención' })).getByRole('img', { name: '1 mención' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sin mención, tiene mensajes sin leer' })).toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: 'Leído' })).queryByRole('img')).toBeNull();
   });
 });

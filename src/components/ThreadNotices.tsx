@@ -1,8 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useThreadUnread } from '@discordia/core';
 import type { Message } from '@discordia/core';
 
 import { CheckIcon, MessageSquareIcon, PencilIcon } from './icons';
+import { ThreadUnreadIndicator, threadUnreadLabel } from './ThreadUnread';
 import { colors, radius, spacing } from '../theme';
 
 /**
@@ -143,20 +145,24 @@ export function ThreadNotice({
 
 /** Tarjeta del hilo que nació de un mensaje, debajo del mensaje original. */
 export function MessageThreadCard({
+  threadId,
   name,
   archived,
   resolved = false,
   onOpen,
 }: {
+  /** Id del hilo: su estado de no leídos. */
+  threadId: string;
   name: string;
   archived: boolean;
   /** Hilo resuelto (estilo Stack Overflow). */
   resolved?: boolean;
   onOpen: () => void;
 }) {
+  const unread = useThreadUnread(threadId);
   return (
     <Pressable
-      accessibilityLabel={`Abrir el hilo ${name}`}
+      accessibilityLabel={`Abrir el hilo ${name}${threadUnreadLabel(unread)}`}
       accessibilityRole="button"
       onPress={onOpen}
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
@@ -165,7 +171,7 @@ export function MessageThreadCard({
         <MessageSquareIcon color={colors.accentHover} size={16} />
       </View>
       <View style={styles.cardText}>
-        <Text numberOfLines={1} style={styles.cardTitle}>
+        <Text numberOfLines={1} style={[styles.cardTitle, unread.unread && styles.cardTitleUnread]}>
           {name}
         </Text>
         <Text style={styles.cardMeta}>
@@ -173,6 +179,7 @@ export function MessageThreadCard({
           {resolved && <Text style={styles.cardResolved}> · Resuelto</Text>}
         </Text>
       </View>
+      <ThreadUnreadIndicator threadId={threadId} />
     </Pressable>
   );
 }
@@ -217,6 +224,7 @@ const styles = StyleSheet.create({
   },
   cardText: { flexShrink: 1 },
   cardTitle: { color: colors.textStrong, fontSize: 14, fontWeight: '600' },
+  cardTitleUnread: { fontWeight: '800' },
   cardMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 1 },
   cardResolved: {
     color: colors.green,
