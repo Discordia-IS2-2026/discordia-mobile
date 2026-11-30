@@ -1193,11 +1193,10 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
         isUnread={(item) =>
           item.kind === "channel" && isChannelUnread(item.channel.id)
         }
-        // Solo si ESTE canal de texto está silenciado: el servidor silenciado se ve en el
-        // inicio (HomeScreen), no en cada canal.
+        // Solo si ESTE canal está silenciado (también uno de voz, por su chat): el
+        // servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
         isMuted={(item) =>
           item.kind === "channel" &&
-          item.channel.type === "TEXT" &&
           Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
         }
         trailing={(item) => {
@@ -1253,28 +1252,27 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
                 <Text style={styles.secondaryButtonText}>Editar permisos</Text>
               </Pressable>
             )}
-            {optionsChannel.type === "TEXT" && (
-              <NotificationSettingsOptions
-                muteLabel="Silenciar canal"
-                setting={
-                  notificationSettings.channelSetting(optionsChannel.id) ?? {
-                    level: null,
-                    muted: false,
-                  }
+            {/* También en los de voz: su chat de texto avisa igual que un canal de texto. */}
+            <NotificationSettingsOptions
+              muteLabel="Silenciar canal"
+              setting={
+                notificationSettings.channelSetting(optionsChannel.id) ?? {
+                  level: null,
+                  muted: false,
                 }
-                inherit={{
-                  label: "Usar la del servidor",
-                  level: notificationSettings.effectiveLevel(server.id).level,
-                }}
-                onChange={(setting) =>
-                  notificationSettings.updateChannel(
-                    server.id,
-                    optionsChannel.id,
-                    setting,
-                  )
-                }
-              />
-            )}
+              }
+              inherit={{
+                label: "Usar la del servidor",
+                level: notificationSettings.effectiveLevel(server.id).level,
+              }}
+              onChange={(setting) =>
+                notificationSettings.updateChannel(
+                  server.id,
+                  optionsChannel.id,
+                  setting,
+                )
+              }
+            />
             <Pressable
               accessibilityRole="button"
               onPress={() => setOptionsChannel(null)}
