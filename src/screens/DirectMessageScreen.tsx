@@ -59,6 +59,7 @@ import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
+import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
@@ -309,15 +310,18 @@ function DirectChat({
   const sendingUnavailable = block.blocked === true || block.canSend === false;
   const attachmentDraft = useAttachmentDraft();
   // Con adjuntos el texto puede ir vacío.
+  // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
+  const draftLength = draft.trim().length;
+  const tooLong = isMessageTooLong(draftLength);
   const canSend =
     inputEnabled &&
     !sending &&
     (Boolean(draft.trim()) || attachmentDraft.attachments.length > 0) &&
-    draft.trim().length <= 2000;
+    !tooLong;
 
   async function send() {
     const content = draft.trim();
-    if (!canSend || sendingRef.current || content.length > 2000) return;
+    if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
     setSending(true);
     setDraft("");
@@ -748,6 +752,7 @@ function DirectChat({
           onRemove={attachmentDraft.remove}
         />
         <MarkdownPreview text={draft} />
+        <MessageLengthCounter length={draftLength} />
         <View style={styles.inputPill}>
           <Pressable
             accessibilityLabel="Adjuntar"
@@ -774,7 +779,6 @@ function DirectChat({
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
-            maxLength={2000}
             multiline
             onChangeText={(text) => {
               setDraft(text);
@@ -789,12 +793,15 @@ function DirectChat({
             style={styles.input}
             value={draft}
           />
-          {!sendingUnavailable && canSend ? (
+          {!sendingUnavailable && (canSend || (tooLong && inputEnabled)) ? (
+            // Pasado del límite se ve deshabilitado (no desaparece): el contador dice por qué.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
               onPress={() => void send()}
-              style={styles.send}
+              style={[styles.send, !canSend && styles.disabled]}
             >
               <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
             </Pressable>

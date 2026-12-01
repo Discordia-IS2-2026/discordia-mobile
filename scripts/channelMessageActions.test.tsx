@@ -522,3 +522,42 @@ describe('aislado', () => {
     expect(editor()).toHaveValue('corregido');
   });
 });
+
+describe('composer del canal: límite de 2000 caracteres (CA4)', () => {
+  const composer = () => screen.getByRole('textbox', { name: 'Mensaje para #general' });
+  const write = (value: string) => fireEvent.change(composer(), { target: { value } });
+  const sendButton = () => screen.getByRole('button', { name: 'Enviar' });
+
+  it('sin el 80 % no hay contador; desde el 80 % aparece, y se puede enviar', async () => {
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    write('a'.repeat(1599));
+    expect(screen.queryByText(/\/2000$/)).not.toBeInTheDocument();
+    write('a'.repeat(1600));
+    expect(screen.getByRole('img', { name: '1600 de 2000 caracteres' })).toHaveTextContent(
+      '1600/2000',
+    );
+    expect(sendButton()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('pegar 2500 no se trunca: el contador en rojo y no se puede enviar', async () => {
+    const send = vi.spyOn(messagesApi, 'send');
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    expect(composer()).not.toHaveAttribute('maxlength');
+
+    write('a'.repeat(2500));
+    expect(composer()).toHaveValue('a'.repeat(2500));
+    expect(
+      screen.getByRole('img', { name: '2500 de 2000 caracteres: el mensaje es demasiado largo' }),
+    ).toHaveTextContent('2500/2000');
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(sendButton());
+    expect(send).not.toHaveBeenCalled();
+    // Pasado del límite no aparece el botón de emojis (que es del campo vacío).
+    expect(screen.queryByRole('button', { name: 'Emojis y GIFs' })).toBeNull();
+
+    write('a'.repeat(2000));
+    expect(sendButton()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
