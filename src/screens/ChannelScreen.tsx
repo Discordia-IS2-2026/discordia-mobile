@@ -88,6 +88,7 @@ import { Avatar, avatarColor } from '../components/Avatar';
 import { ActionSheet } from '../components/ActionSheet';
 import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EditMessageSheet, MESSAGE_MAX_LENGTH } from '../components/EditMessageSheet';
+import { isMessageTooLong, MessageLengthCounter } from '../components/MessageLengthCounter';
 import { EmojiPicker } from '../components/EmojiPicker';
 import {
   ComposerPickerSheet,
@@ -1013,7 +1014,10 @@ function AuthorizedChannelScreen({
   const hasAttachments = attachmentDraft.attachments.length > 0;
   // Mientras carga el historial también se puede enviar: el core lo encola y lo
   // manda al terminar (useChannelConversation). Con adjuntos el texto puede ir vacío.
-  const canSend = (wireContent.length > 0 || hasAttachments) && sendingAllowed && !error;
+  // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
+  const tooLong = isMessageTooLong(wireContent.length);
+  const canSend =
+    (wireContent.length > 0 || hasAttachments) && !tooLong && sendingAllowed && !error;
   const canSendNow = () =>
     sendingAllowed &&
     access.isReady() &&
@@ -2388,6 +2392,7 @@ function AuthorizedChannelScreen({
           onRemove={attachmentDraft.remove}
         />
         <MarkdownPreview text={draft.text} />
+        <MessageLengthCounter length={wireContent.length} />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}
@@ -2437,7 +2442,6 @@ function AuthorizedChannelScreen({
               }
               accessibilityState={{ disabled: !sendingAllowed }}
               editable={sendingAllowed}
-              maxLength={2000}
               multiline
               onChangeText={(text) => {
                 setDraft((current) => updateMentionDraft(current, text));
@@ -2474,7 +2478,7 @@ function AuthorizedChannelScreen({
             <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
           </Pressable>
           {/* Emojis y GIFs: con el campo vacío. Aislado, se ve deshabilitado y avisa por qué. */}
-          {((!canSend && sendingAllowed) || timeoutBlocked) && (
+          {((!canSend && !tooLong && sendingAllowed) || timeoutBlocked) && (
             <>
               <Pressable
                 accessibilityHint={timeoutBlockedText ?? undefined}

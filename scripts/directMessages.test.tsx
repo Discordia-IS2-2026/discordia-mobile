@@ -795,6 +795,38 @@ describe("Mobile direct messages", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(messages).toHaveLength(1);
   });
+  it("CA4: the 2000-character limit is shown from 80 %, turns red past it and blocks sending, without truncating", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    // El campo no corta: sin maxLength, lo pegado queda entero.
+    expect(input).not.toHaveAttribute("maxlength");
+
+    fireEvent.change(input, { target: { value: "a".repeat(1599) } });
+    expect(screen.queryByText(/\/2000$/)).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "a".repeat(1600) } });
+    expect(screen.getByRole("img", { name: "1600 de 2000 caracteres" })).toHaveTextContent("1600/2000");
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeEnabled();
+
+    // Pegar 2500: no se trunca, el contador se pone rojo y no se puede enviar.
+    fireEvent.change(input, { target: { value: "a".repeat(2500) } });
+    expect(input).toHaveValue("a".repeat(2500));
+    expect(
+      screen.getByRole("img", { name: "2500 de 2000 caracteres: el mensaje es demasiado largo" }),
+    ).toHaveTextContent("2500/2000");
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+
+    // Al volver a 2000 se puede enviar otra vez.
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
   it("retains the confirmed block state when the mutation fails", async () => {
     failBlockChange = true;
     const user = userEvent.setup();
