@@ -99,6 +99,9 @@ vi.mock('@discordia/core', async (importOriginal) => {
     }),
     useChannelPlaces: (...[items, known]: Parameters<typeof actual.useChannelPlaces>) =>
       actual.useChannelPlaces(items, known, { api: placesApi }),
+    useChannelUnreadWithThreads: (
+      ...[serverId, known]: Parameters<typeof actual.useChannelUnreadWithThreads>
+    ) => actual.useChannelUnreadWithThreads(serverId, known, { api: placesApi }),
     useServerMembers: () => ({ members: [] }),
     useServerRoles: () => ({ roles: [] }),
     useServerPermissions: () => ({ permissions: null }),
@@ -305,6 +308,42 @@ describe('HomeScreen (servers)', () => {
 describe('ServerScreen (channels)', () => {
   const renderServer = (unread?: UnreadContextValue) =>
     render(providers(<ServerScreen server={servers[0]!} />, unread));
+
+  it('a channel adds its threads: counter with their mentions, unread mark without them', async () => {
+    mocks.getThread.mockImplementation(async (_serverId: string, id: string) => {
+      if (id === 't1' || id === 't2') return { ...channel(id, `hilo ${id}`), type: 'THREAD', parentChannelId: id === 't1' ? 'c1' : 'c2' };
+      throw new ApiError('thread not found', 404, null);
+    });
+    // Los hilos tienen su propia entrada (por id); c1 y c2 están leídos.
+    const entries: Record<string, number> = { t1: 3, t2: 0, oculto: 4 };
+    renderServer(
+      unreadValue({
+        unreadByServer: [
+          {
+            serverId: 's1',
+            channels: Object.entries(entries).map(([channelId, mentionCount]) => ({
+              channelId,
+              lastMessageId: 'm',
+              lastMessageAt: '2026-11-30T10:00:00.000Z',
+              mentionCount,
+            })),
+          },
+        ],
+        isChannelUnread: (id) => id in entries,
+        channelMentionCount: (id) => entries[id] ?? 0,
+      }),
+    );
+
+    const general = await screen.findByRole('button', {
+      name: '# general, tiene mensajes sin leer, 3 menciones',
+    });
+    expect(within(general).getByRole('img', { name: '3 menciones' })).toHaveTextContent('3');
+    const random = await screen.findByRole('button', { name: '# random, tiene mensajes sin leer' });
+    expect(within(random).queryByRole('img', { name: /menci/ })).toBeNull();
+    // Un id que no es un hilo no se suma a nadie.
+    expect(within(screen.getByRole('button', { name: /tranquilo/ })).queryByRole('img')).toBeNull();
+    expect(mocks.getThread).toHaveBeenCalledTimes(3);
+  });
 
   it('31 CA1 + CA3: unread mark per channel, red badge on channels with mentions (voice chat too)', async () => {
     const unread = new Set(['c1', 'c2', 'c3']);

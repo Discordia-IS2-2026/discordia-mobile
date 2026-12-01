@@ -28,7 +28,7 @@ import {
   useVoicePresence,
   useServerMembers,
   useServerBoosts,
-  useUnread,
+  useChannelUnreadWithThreads,
   boostLevelSummary,
   nextLevelLabel,
 } from "@discordia/core";
@@ -894,7 +894,8 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
 
   const isOwner = canReorder(ownerId, user?.id);
   const { members } = useServerMembers(server.id);
-  const { isChannelUnread, channelMentionCount } = useUnread();
+  // Cada canal suma lo de sus hilos (un getThread por hilo con no leídos, con caché).
+  const channelUnread = useChannelUnreadWithThreads(server.id, channels);
   const notificationSettings = useNotificationSettings();
 
   const confirmLeave = () => {
@@ -1191,7 +1192,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
           go({ name: "channel", channel: item.channel, server });
         }}
         isUnread={(item) =>
-          item.kind === "channel" && isChannelUnread(item.channel.id)
+          item.kind === "channel" && channelUnread(item.channel.id).unread
         }
         // Solo si ESTE canal está silenciado (también uno de voz, por su chat): el
         // servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
@@ -1200,9 +1201,9 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
           Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
         }
         trailing={(item) => {
-          // También los de voz, por su chat. channelMentionCount ya da 0 para el canal abierto.
+          // También los de voz, por su chat; con las menciones de sus hilos.
           if (item.kind !== "channel") return null;
-          const mentions = channelMentionCount(item.channel.id);
+          const { mentions } = channelUnread(item.channel.id);
           return mentions > 0
             ? {
                 element: <MentionBadge count={mentions} />,
