@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, AuthContext, UnreadContext } from '@discordia/core';
+import { ApiError, AuthContext, UnreadContext, clearThreadCache } from '@discordia/core';
 import type {
   AuthContextValue,
   Channel,
@@ -46,6 +46,7 @@ const PEOPLE: Record<string, { id: string; name: string; avatar_url: null }> = {
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   listChannels: vi.fn(),
+  getThread: vi.fn(),
   getConversation: vi.fn(),
   history: vi.fn(),
   dmMessages: [] as Message[],
@@ -59,9 +60,24 @@ vi.mock('@discordia/core', async (importOriginal) => {
   const historyApi = {
     history: (...args: Parameters<typeof actual.readStatesApi.history>) => mocks.history(...args),
   };
+  // Lugares (canal o hilo) y la caché de getThread, con la API falsa: core también los
+  // importa por dentro.
+  const placesApi = {
+    listChannels: (...args: Parameters<typeof actual.serversApi.listChannels>) => mocks.listChannels(...args),
+    getThread: (...args: Parameters<typeof actual.serversApi.getThread>) => mocks.getThread(...args),
+  };
   return {
     ...actual,
-    serversApi: { ...actual.serversApi, list: mocks.list, listChannels: mocks.listChannels },
+    serversApi: {
+      ...actual.serversApi,
+      list: mocks.list,
+      listChannels: mocks.listChannels,
+      getThread: mocks.getThread,
+    },
+    useChannelPlaces: (...[items, known]: Parameters<typeof actual.useChannelPlaces>) =>
+      actual.useChannelPlaces(items, known, { api: placesApi }),
+    getThreadCached: (...[serverId, threadId, options]: Parameters<typeof actual.getThreadCached>) =>
+      actual.getThreadCached(serverId, threadId, { ...options, api: placesApi }),
     directMessagesApi: { ...actual.directMessagesApi, getConversation: mocks.getConversation },
     // El hook real, con la API de historial falsa (core la importa por dentro, no del índice).
     useNotificationHistory: (options: { limit?: number } = {}) =>
@@ -180,13 +196,22 @@ function Router({ initial }: { initial: Route }) {
       // Si se llegó desde Notificaciones, a dónde vuelve Notificaciones después.
       const origin = route.back?.name === 'notifications' ? route.back.back?.name : undefined;
       return initial.name === 'channel-link' ? (
-        <ChannelLinkScreen back={route.back} channelId={route.channelId} serverId={route.serverId} />
+        <ChannelLinkScreen
+          back={route.back}
+          channelId={route.channelId}
+          messageId={route.messageId}
+          serverId={route.serverId}
+        />
       ) : (
-        <p>{`link ${route.serverId}/${route.channelId} desde ${route.back?.name}${origin ? ` (origen ${origin})` : ''}`}</p>
+        <p>{`link ${route.serverId}/${route.channelId}${route.messageId ? ` mensaje ${route.messageId}` : ''} desde ${route.back?.name}${origin ? ` (origen ${origin})` : ''}`}</p>
       );
     }
     case 'channel':
       return <p>{`canal ${route.channel.name} en ${route.server.name}`}</p>;
+    case 'thread':
+      return (
+        <p>{`hilo ${route.thread.name} de #${route.parent.name} en ${route.server.name}, mensaje ${route.messageId ?? '-'}`}</p>
+      );
     case 'server':
       return <p>{`servidor ${route.server.name}`}</p>;
     case 'direct-message':
@@ -223,6 +248,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.list.mockResolvedValue(servers);
   mocks.listChannels.mockResolvedValue(channels);
+  mocks.getThread.mockRejectedValue(new ApiError('thread not found', 404, null));
+  clearThreadCache();
   mocks.getConversation.mockImplementation(async (conversationId: string) => ({
     conversationId,
     participantIds: ['me', 'bruno'],
@@ -448,7 +475,7 @@ describe('NotificationsScreen: historial (82)', () => {
     openHistory();
 
     fireEvent.click(await screen.findByRole('button', { name: /Bruno te mencionó/ }));
-    expect(await screen.findByText('link s1/c1 desde notifications')).toBeInTheDocument();
+    expect(await screen.findByText('link s1/c1 mensaje m3 desde notifications')).toBeInTheDocument();
     cleanup();
 
     openHistory();
@@ -524,7 +551,7 @@ describe('NotificationsScreen: volver', () => {
       ),
     );
     fireEvent.click(await screen.findByRole('button', { name: /Bruno te mencionó/ }));
-    expect(await screen.findByText('link s1/c1 desde notifications (origen server)')).toBeInTheDocument();
+    expect(await screen.findByText('link s1/c1 mensaje m1 desde notifications (origen server)')).toBeInTheDocument();
   });
 });
 
@@ -623,5 +650,81 @@ describe('PushPreferencesCard (81 CA2)', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByRole('switch', { name: label })).toBeChecked();
+  });
+});
+
+describe('menciones en hilos', () => {
+  const thread = {
+    ...channel('t1', 'Plan de release'),
+    type: 'THREAD' as const,
+    parentChannelId: 'c1',
+  };
+  const threadMention: NotificationHistoryItem = {
+    id: 'mention:mt',
+    type: 'mention',
+    createdAt: '2026-10-21T10:00:00.000Z',
+    read: false,
+    serverId: 's1',
+    channelId: 't1',
+    messageId: 'mt',
+    authorId: 'bruno',
+  };
+
+  it('el historial dice "Hilo · #padre" y al tocarla pasa el mensaje', async () => {
+    mocks.getThread.mockResolvedValue(thread);
+    mocks.history.mockResolvedValue({ items: [threadMention], nextCursor: null });
+    render(providers(<Router initial={{ name: 'notifications', tab: 'history' }} />));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Bruno te mencionó en Plan de release · #general/ }),
+    );
+    expect(await screen.findByText('link s1/t1 mensaje mt desde notifications')).toBeInTheDocument();
+    expect(mocks.getThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('un hilo que no se puede resolver dice "un hilo"', async () => {
+    mocks.history.mockResolvedValue({ items: [threadMention], nextCursor: null });
+    render(providers(<Router initial={{ name: 'notifications', tab: 'history' }} />));
+    expect(await screen.findByRole('button', { name: /Bruno te mencionó en un hilo/ })).toBeInTheDocument();
+  });
+
+  it('no leídos: un hilo se lista como "Hilo · #padre"', async () => {
+    mocks.getThread.mockResolvedValue(thread);
+    const unread = unreadValue({
+      unreadByServer: [
+        {
+          serverId: 's1',
+          channels: [{ channelId: 't1', lastMessageId: 'm9', lastMessageAt: '2026-10-21T10:00:00.000Z', mentionCount: 1 }],
+        },
+      ],
+    });
+    render(providers(<Router initial={{ name: 'notifications' }} />, unread));
+    expect(
+      await screen.findByRole('button', { name: 'Plan de release · #general, 1 mención' }),
+    ).toBeInTheDocument();
+  });
+
+  it('ChannelLinkScreen abre el hilo desde su canal padre, con scroll al mensaje', async () => {
+    mocks.getThread.mockResolvedValue(thread);
+    render(
+      providers(
+        <Router
+          initial={{ name: 'channel-link', serverId: 's1', channelId: 't1', messageId: 'mt', back: { name: 'home' } }}
+        />,
+      ),
+    );
+    expect(
+      await screen.findByText('hilo Plan de release de #general en Alpha, mensaje mt'),
+    ).toBeInTheDocument();
+  });
+
+  it('ChannelLinkScreen: un hilo cuyo padre no ves, o que ya no existe, es el error de siempre', async () => {
+    mocks.getThread.mockResolvedValue({ ...thread, parentChannelId: 'oculto' });
+    render(
+      providers(
+        <Router initial={{ name: 'channel-link', serverId: 's1', channelId: 't1', back: { name: 'home' } }} />,
+      ),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este canal ya no existe o no tenés acceso.');
   });
 });

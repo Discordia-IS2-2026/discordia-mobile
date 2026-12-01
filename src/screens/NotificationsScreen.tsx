@@ -14,14 +14,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   directMessagesApi,
+  formatChannelPlace,
   getUserErrorMessage,
   serversApi,
   useAuth,
+  useChannelPlaces,
   useNotificationHistory,
   useUnread,
   useUserProfiles,
 } from '@discordia/core';
-import type { NotificationHistoryItem, ServerSummary } from '@discordia/core';
+import type { ChannelPlace, NotificationHistoryItem, ServerSummary } from '@discordia/core';
 
 import { MentionBadge } from '../components/MentionBadge';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
@@ -29,7 +31,6 @@ import { useNav } from '../navigation';
 import type { NotificationsTab, Route } from '../navigation';
 import { formatRelativeTime } from '../relativeTime';
 import { colors, radius, spacing } from '../theme';
-import { useChannelNames } from '../useChannelNames';
 
 const TABS: ReadonlyArray<{ id: NotificationsTab; label: string }> = [
   { id: 'unread', label: 'No leídos' },
@@ -143,7 +144,8 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
       ),
     [unreadByServer],
   );
-  const channelName = useChannelNames(unreadChannels);
+  // Los hilos no están en la lista de canales: "Hilo · #padre" (getThread con caché).
+  const placeOf = useChannelPlaces(unreadChannels);
 
   // Participantes de las conversaciones sin leer: el read-state solo trae el id.
   const missingConversationIds = unreadDirects
@@ -227,13 +229,13 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
             <View key={server.serverId} style={styles.section}>
               <Text style={styles.sectionTitle}>{serverName(server.serverId)}</Text>
               {server.channels.map((channel) => {
-                const name = channelName(channel.channelId) ?? 'canal';
+                const name = unreadChannelLabel(placeOf(channel.channelId));
                 return (
                   <Pressable
                     accessibilityLabel={
                       channel.mentionCount > 0
-                        ? `# ${name}, ${mentionCountLabel(channel.mentionCount)}`
-                        : `# ${name}, tiene mensajes sin leer`
+                        ? `${name}, ${mentionCountLabel(channel.mentionCount)}`
+                        : `${name}, tiene mensajes sin leer`
                     }
                     accessibilityRole="button"
                     key={channel.channelId}
@@ -243,7 +245,7 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
                     style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                   >
                     <Text numberOfLines={1} style={styles.rowTitle}>
-                      # {name}
+                      {name}
                     </Text>
                     <MentionBadge count={channel.mentionCount} />
                     <Text style={styles.time}>{formatRelativeTime(channel.lastMessageAt)}</Text>
@@ -278,12 +280,12 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
     () => items.flatMap((item) => (item.type === 'mention' ? [item] : [])),
     [items],
   );
-  const channelName = useChannelNames(mentionChannels);
+  const placeOf = useChannelPlaces(mentionChannels);
 
   const describe = (item: NotificationHistoryItem): string => {
     if (item.type === 'mention') {
       const author = profiles[item.authorId]?.name ?? 'Alguien';
-      return `${author} te mencionó en #${channelName(item.channelId) ?? 'canal'}`;
+      return `${author} te mencionó en ${formatChannelPlace(placeOf(item.channelId))}`;
     }
     return `${profiles[item.senderId]?.name ?? 'Alguien'} te mandó un mensaje directo`;
   };
@@ -295,6 +297,8 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
             name: 'channel-link',
             serverId: item.serverId,
             channelId: item.channelId,
+            // En un hilo, ChannelLinkScreen abre el hilo con scroll a este mensaje.
+            messageId: item.messageId,
             back: { name: 'notifications', tab: 'history', back: origin },
           }
         : { name: 'direct-message', conversationId: item.conversationId },
@@ -366,6 +370,13 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
       }}
     />
   );
+}
+
+/** "# canal" o, en un hilo, "Hilo · #padre" (como el historial). */
+function unreadChannelLabel(place: ChannelPlace | undefined): string {
+  if (place?.kind === 'channel') return `# ${place.channelName}`;
+  if (place) return formatChannelPlace(place);
+  return '# canal';
 }
 
 const styles = StyleSheet.create({

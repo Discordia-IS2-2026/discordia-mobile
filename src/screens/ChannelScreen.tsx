@@ -53,6 +53,8 @@ import {
   useAuth,
   useChannelRealtime,
   useMentionNotifications,
+  formatChannelPlace,
+  useChannelPlaces,
   useMyMemberTimeout,
   useServerMembers,
   useServerEmojiLists,
@@ -1270,7 +1272,7 @@ function AuthorizedChannelScreen({
     ...threadNotices.map((notice) => notice.actorId),
   ];
 
-  const { mentions, dismissAll } = useMentionNotifications();
+  const { mentions, dismiss: dismissMention, dismissAll } = useMentionNotifications();
   const { members } = useServerMembers(server.id);
   const { roles } = useServerRoles(server.id);
   const { permissions } = useServerPermissions(server.id);
@@ -1342,6 +1344,25 @@ function AuthorizedChannelScreen({
     ? (profiles[latestMention.authorId]?.name ??
       latestMention.authorId.slice(0, 8))
     : '';
+  // Dónde fue: "#general" o, en un hilo, "Hilo · #general" (como el centro).
+  const mentionPlaceOf = useChannelPlaces(latestMention ? [latestMention] : []);
+  const latestMentionPlace = latestMention ? mentionPlaceOf(latestMention.channelId) : undefined;
+  // Tocarlo navega como el centro y el push: ChannelLinkScreen abre el canal, o el
+  // hilo (desde su padre) con scroll al mensaje. "‹" vuelve a esta pantalla.
+  const openLatestMention = () => {
+    if (!latestMention) return;
+    dismissMention(latestMention.messageId);
+    go({
+      name: 'channel-link',
+      serverId: latestMention.serverId,
+      channelId: latestMention.channelId,
+      messageId: latestMention.messageId,
+      back:
+        isThread && parentChannel
+          ? { name: 'thread', thread: channel, parent: parentChannel, server }
+          : { name: 'channel', channel, server },
+    });
+  };
 
   // Si el original se borra (o deja de estar cargado), la respuesta se descarta.
   const replyTarget = replying
@@ -1746,10 +1767,17 @@ function AuthorizedChannelScreen({
 
       {latestMention && (
         <View style={styles.mentionBanner}>
-          <Text style={styles.mentionBannerText}>
-            Te mencionó {latestMentionAuthor}
-            {mentions.length > 1 ? ` (y ${mentions.length - 1} más)` : ''}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={openLatestMention}
+            style={styles.mentionBannerOpen}
+          >
+            <Text style={styles.mentionBannerText}>
+              Te mencionó {latestMentionAuthor}
+              {latestMentionPlace ? ` en ${formatChannelPlace(latestMentionPlace)}` : ''}
+              {mentions.length > 1 ? ` (y ${mentions.length - 1} más)` : ''}
+            </Text>
+          </Pressable>
           <Pressable onPress={dismissAll}>
             <Text style={styles.mentionBannerDismiss}>Descartar</Text>
           </Pressable>
@@ -1949,6 +1977,7 @@ function AuthorizedChannelScreen({
               />
               {sourceThread && (
                 <MessageThreadCard
+                  threadId={sourceThread.id}
                   archived={sourceThread.archived}
                   name={sourceThread.name}
                   resolved={sourceThread.resolved}
@@ -3015,6 +3044,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
+  mentionBannerOpen: { flex: 1 },
   mentionBannerText: {
     flex: 1,
     color: colors.text,
