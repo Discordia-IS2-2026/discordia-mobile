@@ -60,6 +60,7 @@ import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
+import { MessageTooLongNotice, useTooLongNotice } from "../components/MessageTooLongNotice";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
@@ -318,9 +319,16 @@ function DirectChat({
     !sending &&
     (Boolean(draft.trim()) || attachmentDraft.attachments.length > 0) &&
     !tooLong;
+  // Pasado del máximo, Enviar se ve deshabilitado pero avisa por qué (CA4).
+  const tooLongBlocked = tooLong && inputEnabled && !sendingUnavailable;
+  const tooLongNotice = useTooLongNotice(tooLongBlocked);
 
   async function send() {
     const content = draft.trim();
+    if (tooLongBlocked) {
+      tooLongNotice.show();
+      return;
+    }
     if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
     setSending(true);
@@ -752,6 +760,7 @@ function DirectChat({
           onRemove={attachmentDraft.remove}
         />
         <MarkdownPreview text={draft} />
+        <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={draftLength} />
         <View style={styles.inputPill}>
           <Pressable
@@ -794,12 +803,12 @@ function DirectChat({
             value={draft}
           />
           {!sendingUnavailable && (canSend || (tooLong && inputEnabled)) ? (
-            // Pasado del límite se ve deshabilitado (no desaparece): el contador dice por qué.
+            // Pasado del límite se ve deshabilitado (no desaparece) pero es tocable: avisa por qué.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
               accessibilityState={{ disabled: !canSend }}
-              disabled={!canSend}
+              disabled={!canSend && !tooLongBlocked}
               onPress={() => void send()}
               style={[styles.send, !canSend && styles.disabled]}
             >

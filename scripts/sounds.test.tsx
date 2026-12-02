@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,6 +149,20 @@ describe('soundPlayer (mobile)', () => {
   });
 });
 
+/**
+ * El botón con ese nombre (aria-label), como getByRole('button', { name }) pero sin
+ * calcular el árbol de accesibilidad de toda la pantalla: en jsdom eso tarda ~0,5 s la
+ * primera vez y ~50 ms cada consulta, y con la suite en paralelo el test se pasaba de 5 s.
+ */
+const button = (name: string): HTMLButtonElement => {
+  // Nombre accesible de estos botones: aria-label o, si no tiene, su texto.
+  const matches = [...document.querySelectorAll('button')].filter(
+    (element) => (element.getAttribute('aria-label') ?? element.textContent?.trim()) === name,
+  );
+  expect(matches, `un solo botón "${name}"`).toHaveLength(1);
+  return matches[0]!;
+};
+
 describe('SoundsScreen', () => {
   const renderScreen = (
     preferences: SoundPreferences = {
@@ -169,15 +183,15 @@ describe('SoundsScreen', () => {
   it('muestra lo guardado y guarda canción, inicio y sonido de mensaje', async () => {
     const save = renderScreen({ call_ringtone: 'ride', call_ringtone_start: 30, message_sound: 'spin' });
     expect(screen.getByText('Suena de 0:30 a 1:00')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Guardar sonidos' })).toBeDisabled();
+    expect(button('Guardar sonidos')).toBeDisabled();
 
     fireEvent.click(screen.getByText('Back In Black'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cinco segundos después' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cinco segundos después' }));
+    fireEvent.click(button('Cinco segundos después'));
+    fireEvent.click(button('Cinco segundos después'));
     expect(screen.getByText('Suena de 0:10 a 0:40')).toBeInTheDocument();
     fireEvent.click(screen.getAllByText('Pikmin')[0]!);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar sonidos' }));
-    await flush();
+    fireEvent.click(button('Guardar sonidos'));
+    await act(flush);
 
     expect(save).toHaveBeenCalledWith({
       call_ringtone: 'back-in-black',
@@ -189,9 +203,9 @@ describe('SoundsScreen', () => {
 
   it('el inicio no baja de 0 y volver lleva al perfil', () => {
     renderScreen();
-    fireEvent.click(screen.getByRole('button', { name: 'Cinco segundos antes' }));
+    fireEvent.click(button('Cinco segundos antes'));
     expect(screen.getByText('Suena de 0:00 a 0:30')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al perfil' }));
+    fireEvent.click(button('Volver al perfil'));
     expect(nav.go).toHaveBeenCalledWith({ name: 'profile' });
   });
 });
