@@ -14,6 +14,7 @@ import { Linking } from "react-native";
 
 import { NavigationProvider, useNav } from "../src/navigation";
 import { ServerMediaScreen } from "../src/screens/ServerMediaScreen";
+import { findByRoleName, getAllByRoleName, getByRoleName } from "./fastQueries";
 import { pressHardwareBack } from "./nativeTestHost";
 
 vi.mock("react-native", async () => await import("./nativeTestHost"));
@@ -81,9 +82,9 @@ describe("Galería multimedia (mobile)", () => {
     const open = vi.spyOn(Linking, "openURL");
     renderScreen();
 
-    const tile = await screen.findByRole("button", { name: "Ver foto.png, de Ana" });
-    expect(screen.getByRole("tab", { name: "Imágenes" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getAllByRole("button", { name: /^Ver .*, de Ana$/ })).toHaveLength(2);
+    const tile = await findByRoleName("button", "Ver foto.png, de Ana");
+    expect(getByRoleName("tab", "Imágenes")).toHaveAttribute("aria-selected", "true");
+    expect(getAllByRoleName("button", /^Ver .*, de Ana$/)).toHaveLength(2);
     expect(list).toHaveBeenCalledWith("server", { kind: "image", cursor: undefined }, expect.any(AbortSignal));
 
     fireEvent.click(tile);
@@ -92,7 +93,7 @@ describe("Galería multimedia (mobile)", () => {
 
   it("mantener apretada una imagen lleva a su mensaje", async () => {
     renderScreen();
-    const tile = await screen.findByRole("button", { name: "Ver foto.png, de Ana" });
+    const tile = await findByRoleName("button", "Ver foto.png, de Ana");
     await waitFor(() => expect(serversApi.listChannels).toHaveBeenCalled());
     await Promise.resolve();
 
@@ -106,7 +107,7 @@ describe("Galería multimedia (mobile)", () => {
   it("cambia de pestaña: videos con reproducir, sin precargar", async () => {
     const open = vi.spyOn(Linking, "openURL");
     renderScreen();
-    await screen.findByRole("button", { name: "Ver foto.png, de Ana" });
+    await findByRoleName("button", "Ver foto.png, de Ana");
 
     fireEvent.click(screen.getByRole("tab", { name: "Videos" }));
 
@@ -161,7 +162,7 @@ describe("Galería multimedia (mobile)", () => {
 
   it("atrás (flecha o botón de Android) vuelve al servidor", async () => {
     renderScreen();
-    await screen.findByRole("button", { name: "Ver foto.png, de Ana" });
+    await findByRoleName("button", "Ver foto.png, de Ana");
 
     let handled = false;
     act(() => {

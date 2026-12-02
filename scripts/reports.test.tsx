@@ -303,8 +303,11 @@ describe("Pantalla de reportes", () => {
       .mockResolvedValue(report("r1", { status: "RESOLVED" }));
     renderApp({ name: "reports", server });
 
+    // El aviso nombra al vetado: esperar a que carguen los perfiles (si no, dice
+    // "Vetaste a 22222222", el respaldo mientras no llega el nombre).
+    expect(await screen.findByText("Usuario Mario")).toBeVisible();
     fireEvent.click(
-      await screen.findByRole("button", { name: /^Vetar y resolver/ }),
+      screen.getByRole("button", { name: /^Vetar y resolver/ }),
     );
     expect(screen.getByLabelText("Motivo del veto")).toHaveValue("spam");
     fireEvent.click(screen.getByRole("button", { name: "Vetar" }));

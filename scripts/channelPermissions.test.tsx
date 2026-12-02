@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getByRoleName } from "./fastQueries";
 import {
   ApiError,
   AuthContext,
@@ -170,8 +171,8 @@ function start(
   );
 }
 function chooseRole(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: /^Seleccionar rol:/ }));
-  fireEvent.click(screen.getByRole("radio", { name }));
+  fireEvent.click(getByRoleName("button", /^Seleccionar rol:/));
+  fireEvent.click(getByRoleName("radio", name));
 }
 function discard(accept = true) {
   const buttons = mocks.alert.mock.calls.at(-1)![2] as {
@@ -667,7 +668,10 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(serversApi.batchChannelPermissions).not.toHaveBeenCalled();
   });
 
-  // 51 interacciones de UI: con la suite completa en paralelo supera los 5s.
+  // 153 interacciones de UI (elegir rol y permitir, x51), cada una re-renderiza la
+  // pantalla: es trabajo real, no espera. Medido: ~1,1 s solo y 3,4-4,0 s con la suite
+  // completa en paralelo (5 corridas), demasiado cerca de los 5 s por defecto. 10 s deja
+  // 2,5x de margen sobre lo peor medido y un cuelgue igual falla.
   it("bloquea un batch de 51 roles y conserva todos los borradores sin dividirlo", async () => {
     snapshot.data = Array.from({ length: 51 }, (_, index) => ({
       ...snapshot.data[1]!,
@@ -679,9 +683,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     await screen.findByRole("button", { name: "Seleccionar rol: Rol 0" });
     for (let index = 0; index < 51; index++) {
       if (index > 0) chooseRole(`Rol ${index}`);
-      fireEvent.click(
-        screen.getByRole("radio", { name: "Ver canales: Permitir" }),
-      );
+      fireEvent.click(getByRoleName("radio", "Ver canales: Permitir"));
     }
     expect(
       screen.getByText(/Podés guardar hasta 50 roles/),
@@ -706,7 +708,7 @@ describe("Etapa 4 — permisos nativos por canal", () => {
     expect(
       vi.mocked(serversApi.batchChannelPermissions).mock.calls[0]![2].changes,
     ).toHaveLength(50);
-  }, 15000);
+  }, 10_000);
 
   it("aplica el límite UTF-8 de Core a un payload sobredimensionado sin recortarlo", async () => {
     // Synthetic oversized identifier to exercise the byte limit independently
