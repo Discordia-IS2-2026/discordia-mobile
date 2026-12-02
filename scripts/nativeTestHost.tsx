@@ -60,7 +60,11 @@ export function Pressable({
   onPress,
   onLongPress,
 }: NativeProps & {
-  accessibilityState?: { selected?: boolean; checked?: boolean };
+  accessibilityState?: {
+    selected?: boolean;
+    checked?: boolean;
+    disabled?: boolean;
+  };
   accessibilityHint?: string;
 }) {
   const isTab = accessibilityRole === "tab";
@@ -76,7 +80,9 @@ export function Pressable({
       aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
-      aria-disabled={disabled || undefined}
+      // Como TalkBack: se anuncia deshabilitado por `disabled` o por accessibilityState
+      // (un botón que se ve deshabilitado pero avisa al tocarlo). Solo `disabled` bloquea.
+      aria-disabled={disabled || accessibilityState?.disabled || undefined}
       tabIndex={disabled ? -1 : 0}
       onClick={() => {
         if (!disabled) onPress?.();

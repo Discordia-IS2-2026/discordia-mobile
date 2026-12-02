@@ -27,6 +27,7 @@ import type {
   ServerSummary,
   UnreadContextValue,
 } from "@discordia/core";
+import { messageTooLongNotice } from "../src/components/MessageTooLongNotice";
 import { DirectMessagesProvider } from "../src/directMessages";
 import { NavigationProvider, useNav } from "../src/navigation";
 import type { Route } from "../src/navigation";
@@ -826,6 +827,38 @@ describe("Mobile direct messages", () => {
       "aria-disabled",
       "true",
     );
+  });
+  it("CA4: tapping send past the limit shows the notice and sends nothing; back at 2000 it goes away and sends", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    const notice = () => screen.queryByText(messageTooLongNotice());
+    const posts = () => requests.filter(({ method }) => method === "POST");
+
+    fireEvent.change(input, { target: { value: "a".repeat(2001) } });
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(notice()).toBeInTheDocument();
+    expect(notice()!.closest('[role="alert"]')).not.toBeNull();
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(notice()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(notice()).not.toBeInTheDocument();
+  });
+  it("CA4: within the limit the too-long notice never appears", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "Hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() =>
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(1),
+    );
+    expect(screen.queryByText(messageTooLongNotice())).not.toBeInTheDocument();
   });
   it("retains the confirmed block state when the mutation fails", async () => {
     failBlockChange = true;

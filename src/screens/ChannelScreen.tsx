@@ -89,6 +89,7 @@ import { ActionSheet } from '../components/ActionSheet';
 import { CreatePollSheet } from '../components/CreatePollSheet';
 import { EditMessageSheet, MESSAGE_MAX_LENGTH } from '../components/EditMessageSheet';
 import { isMessageTooLong, MessageLengthCounter } from '../components/MessageLengthCounter';
+import { MessageTooLongNotice, useTooLongNotice } from '../components/MessageTooLongNotice';
 import { EmojiPicker } from '../components/EmojiPicker';
 import {
   ComposerPickerSheet,
@@ -1018,6 +1019,10 @@ function AuthorizedChannelScreen({
   const tooLong = isMessageTooLong(wireContent.length);
   const canSend =
     (wireContent.length > 0 || hasAttachments) && !tooLong && sendingAllowed && !error;
+  // Pasado del máximo, Enviar se ve deshabilitado pero avisa por qué (CA4). Aislado,
+  // el aviso que corresponde es el del aislamiento, que tiene prioridad.
+  const tooLongBlocked = tooLong && sendingAllowed && !timeoutBlocked;
+  const tooLongNotice = useTooLongNotice(tooLongBlocked);
   const canSendNow = () =>
     sendingAllowed &&
     access.isReady() &&
@@ -1555,6 +1560,11 @@ function AuthorizedChannelScreen({
     if (!canSendNow()) return;
     const content = serializeMentionDraft(draft).trim();
     if (!content && !hasAttachments) return;
+    // CA4: pasado del máximo no sale, aunque se llegue acá sin el botón.
+    if (isMessageTooLong(content.length)) {
+      tooLongNotice.show();
+      return;
+    }
     const attachments = attachmentDraft.take();
     sentDrafts.current.set(content, draft);
     setDraft(emptyMentionDraft());
@@ -2392,6 +2402,7 @@ function AuthorizedChannelScreen({
           onRemove={attachmentDraft.remove}
         />
         <MarkdownPreview text={draft.text} />
+        <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={wireContent.length} />
         <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
           <Pressable
@@ -2466,8 +2477,14 @@ function AuthorizedChannelScreen({
             accessibilityLabel="Enviar"
             accessibilityRole="button"
             accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend && !timeoutBlocked}
-            onPress={timeoutBlocked ? alertTimeoutBlocked : handleSend}
+            disabled={!canSend && !timeoutBlocked && !tooLongBlocked}
+            onPress={
+              timeoutBlocked
+                ? alertTimeoutBlocked
+                : tooLongBlocked
+                  ? tooLongNotice.show
+                  : handleSend
+            }
             style={({ pressed }) => [
               styles.sendButton,
               !canSend && styles.sendButtonDisabled,
