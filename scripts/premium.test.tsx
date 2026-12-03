@@ -39,6 +39,9 @@ import { PremiumBadge } from "../src/premium/PremiumBadge";
 import { PremiumScreen } from "../src/screens/PremiumScreen";
 
 vi.mock("react-native", () => import("./nativeTestHost"));
+vi.mock("expo-linear-gradient", async () => ({
+  LinearGradient: (await import("./nativeTestHost")).View,
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
@@ -152,6 +155,62 @@ afterEach(() => {
 });
 
 describe("Native Premium", () => {
+  it('marks the subscribed plan even when it is not the first catalog entry', async () => {
+    const annual = { ...plan, id: 'annual', frequency: 12 };
+    vi.mocked(billingApi.listPlans).mockResolvedValue([plan, annual]);
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({ ...pending(), planId: annual.id, frequency: 12, status: 'ACTIVE' });
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({ active: true, validUntil: until() });
+    render(<Tree />);
+    await ready();
+    expect(screen.getByRole('radio', { name: /Anual/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /Mensual/ })).toHaveAttribute('aria-checked', 'false');
+    expect(billingApi.startCheckout).not.toHaveBeenCalled();
+  });
+
+  it('shows the Web headline and all four supported benefits', async () => {
+    render(<Tree />);
+    await ready();
+    expect(screen.getByText('Discordia Premium')).toHaveAttribute('role', 'header');
+    for (const copy of [
+      'Más expresión, más espacio y beneficios en toda la comunidad.',
+      'Adjuntos de hasta 50 MB',
+      'Subí archivos de hasta 50 MB (el límite estándar es 10 MB).',
+      'Emojis animados',
+      'Usá emojis GIF en tus mensajes y reacciones.',
+      'Tus emojis en todos lados',
+      'Usá los emojis personalizados de cualquier servidor del que seas miembro, en cualquier servidor.',
+      'Insignia Premium',
+      'Mostrá la insignia Premium en tu perfil.',
+    ]) expect(screen.getByText(copy)).toBeVisible();
+    expect(screen.getByRole('radio')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Pagar con Mercado Pago' })).toBeVisible();
+  });
+
+  it.each([
+    ['ACTIVE', true, 'ENABLED', 'Premium vigente', false, false],
+    ['PENDING', false, 'ENABLED', 'Suscripción pendiente', false, true],
+    ['RECONCILIATION_REQUIRED', false, 'ENABLED', 'Suscripción pendiente', false, true],
+    ['EXPIRED', false, 'ENABLED', 'Tu suscripción Premium venció', true, false],
+    ['CANCELED', false, 'CANCELED', 'Suscripción cancelada', true, false],
+    ['CANCELED', true, 'CANCELED', 'Premium vigente', false, false],
+    ['PAUSED', false, 'PAUSED', 'Suscripción pausada', false, true],
+    ['FAILED', false, 'ENABLED', 'No tenés una suscripción Premium activa', true, false],
+  ] as const)('presents %s (paid=%s) without changing payment actions', async (status, active, renewalStatus, label, canPay, canResume) => {
+    vi.mocked(billingApi.getSubscription).mockResolvedValue({ ...pending(), status, renewalStatus });
+    vi.mocked(billingApi.getBenefits).mockResolvedValue({
+      active,
+      validUntil: active ? until() : status === 'EXPIRED' ? new Date(Date.now() - 1000).toISOString() : null,
+    });
+    render(<Tree />);
+    await ready();
+    expect(screen.getByText(label)).toBeVisible();
+    expect(Boolean(screen.queryByRole('button', { name: 'Pagar con Mercado Pago' }))).toBe(canPay);
+    expect(Boolean(screen.queryByRole('button', { name: 'Continuar en Mercado Pago' }))).toBe(canResume);
+    if (!canPay) expect(screen.getByRole('radio')).toHaveAttribute('aria-disabled', 'true');
+    expect(billingApi.startCheckout).not.toHaveBeenCalled();
+    expect(Linking.openURL).not.toHaveBeenCalled();
+  });
+
   it.each([
     [1, "MONTHS", "999999", "ARS 9.999,99 / mes"],
     [3, "MONTHS", "999999", "ARS 9.999,99 / 3 meses"],
@@ -162,7 +221,9 @@ describe("Native Premium", () => {
     vi.mocked(billingApi.listPlans).mockResolvedValue([{ ...plan, frequency, interval, amountMinor }]);
     const { container } = render(<Tree />);
     await ready();
-    expect(screen.getByText(expected)).toBeVisible();
+    const [price, period] = expected.split(' / ');
+    expect(screen.getByText(price)).toBeVisible();
+    expect(screen.getByText(`/ ${period}`)).toBeVisible();
     expect(screen.getByText("No tenés una suscripción Premium activa")).toBeVisible();
     expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent("Volver");
     expect(screen.getByRole("button", { name: "Actualizar estado" })).toHaveTextContent("Actualizar");
@@ -177,7 +238,7 @@ describe("Native Premium", () => {
     vi.stubEnv("EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL", override);
     render(<Tree />);
     await ready();
-    fireEvent.click(screen.getByRole("button", { name: "Continuar con Mercado Pago" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pagar con Mercado Pago" }));
     await waitFor(() => expect(billingApi.startCheckout).toHaveBeenCalledExactlyOnceWith(
       { planId: plan.id, payerEmail: email }, expect.any(String),
     ));
@@ -188,7 +249,7 @@ describe("Native Premium", () => {
     render(<Tree />);
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     await screen.findByRole("button", { name: "Continuar en Mercado Pago" });
     vi.mocked(billingApi.getSubscription).mockResolvedValue({
@@ -198,7 +259,7 @@ describe("Native Premium", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
     const retry = await screen.findByRole("button", {
-      name: "Continuar con Mercado Pago",
+      name: "Pagar con Mercado Pago",
     });
     fireEvent.click(retry);
     await waitFor(() =>
@@ -259,7 +320,7 @@ describe("Native Premium", () => {
     render(<Tree />);
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     await screen.findByText(/Tu pago está pendiente de confirmación/);
     vi.mocked(billingApi.getBenefits).mockResolvedValue({
@@ -317,7 +378,7 @@ describe("Native Premium", () => {
     render(<Tree />);
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     fireEvent.click(
       await screen.findByRole("button", { name: "Continuar en Mercado Pago" }),
@@ -338,7 +399,7 @@ describe("Native Premium", () => {
     await ready();
     expect(screen.getByText(/La contratación no se completó/)).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     ).toBeVisible();
   });
 
@@ -457,7 +518,7 @@ describe("Native Premium", () => {
     await act(async () => {});
     await act(async () =>
       fireEvent.click(
-        screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+        screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
       ),
     );
     await act(async () => {
@@ -486,7 +547,7 @@ describe("Native Premium", () => {
     await act(async () => {});
     await act(async () =>
       fireEvent.click(
-        screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+        screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
       ),
     );
     const before = vi.mocked(billingApi.getBenefits).mock.calls.length;
@@ -508,7 +569,7 @@ describe("Native Premium", () => {
     await ready();
     fireEvent.click(screen.getByRole("radio", { name: /Anual/ }));
     const button = screen.getByRole("button", {
-      name: "Continuar con Mercado Pago",
+      name: "Pagar con Mercado Pago",
     });
     fireEvent.click(button);
     fireEvent.click(button);
@@ -529,7 +590,7 @@ describe("Native Premium", () => {
     render(<Tree />);
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     await waitFor(() => expect(Linking.openURL).toHaveBeenCalledOnce());
     vi.mocked(billingApi.getSubscription).mockResolvedValue(pending());
@@ -684,7 +745,7 @@ describe("Native Premium", () => {
       screen.queryByText("No tenés una suscripción Premium activa"),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.queryByRole("button", { name: "Pagar con Mercado Pago" }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
     await ready();
@@ -701,11 +762,11 @@ describe("Native Premium", () => {
     render(<Tree />);
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     await screen.findByRole("alert");
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     await waitFor(() => expect(Linking.openURL).toHaveBeenCalledOnce());
     expect(vi.mocked(billingApi.startCheckout).mock.calls[0][1]).toBe(
@@ -779,7 +840,7 @@ describe("Native Premium", () => {
     await ready();
     expect(screen.getByText("No hay planes disponibles.")).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.queryByRole("button", { name: "Pagar con Mercado Pago" }),
     ).not.toBeInTheDocument();
   });
 });
@@ -844,7 +905,7 @@ describe("Premium navigation after merging the rail entry", () => {
     renderNavigation({ name: "home" });
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
+      screen.getByRole("button", { name: "Pagar con Mercado Pago" }),
     );
     act(() => {
       pressHardwareBack();
