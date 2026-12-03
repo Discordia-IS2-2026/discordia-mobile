@@ -391,6 +391,10 @@ describe("Pantalla de reportes", () => {
       .mockResolvedValue(report("r1", { status: "RESOLVED" }));
     renderApp({ name: "members", server });
 
+    expect(screen.queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).not.toBeInTheDocument();
+
     fireEvent.click(
       await screen.findByRole("button", { name: "Ver reportes del servidor" }),
     );

@@ -54,9 +54,14 @@ beforeEach(() => {
     canManage: false,
     permissions: [],
   });
+  vi.spyOn(serversApi, "getAuditLogParticipants").mockResolvedValue({
+    actorIds: ["owner", "other", null],
+    userIds: ["target", "other"],
+  });
   vi.spyOn(usersApi, "getByIds").mockResolvedValue([
     { id: "owner", name: "Nicolás Fernández", avatar_url: null },
     { id: "target", name: "Lucía Gómez", avatar_url: null },
+    { id: "other", name: "Carlos Méndez", avatar_url: null },
   ]);
 });
 
@@ -96,7 +101,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("shows moderation records with names, date and reason, loads pages and refreshes", async () => {
+it("shows compact records with names, date and reason, and loads pages without a refresh button", async () => {
   const api = vi
     .spyOn(serversApi, "listAuditLog")
     .mockResolvedValueOnce({ data: [row], nextCursor: "next" })
@@ -107,20 +112,21 @@ it("shows moderation records with names, date and reason, loads pages and refres
     .mockResolvedValue({ data: [], nextCursor: null });
   renderAudit();
   expect(
-    await screen.findByText("Responsable: Nicolás Fernández"),
+    await screen.findByLabelText("Responsable: Nicolás Fernández"),
   ).toBeVisible();
   expect(
-    await screen.findByText("Usuario afectado: Lucía Gómez"),
+    await screen.findByLabelText("Usuario afectado: Lucía Gómez"),
   ).toBeVisible();
-  expect(screen.getByText("Motivo: Convivencia")).toBeVisible();
-  expect(screen.getByText(/Fecha y hora:/)).toBeVisible();
+  expect(screen.getByText("Convivencia")).toBeVisible();
+  expect(screen.getByText("MOTIVO")).toBeVisible();
+  expect(screen.queryByText("Deslizá para ver todas las columnas.")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/^Fecha y hora:/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
   expect(await screen.findByText("Baneo levantado")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Actualizar" }));
   expect(
-    await screen.findByText("No hay acciones de moderación registradas."),
-  ).toBeVisible();
-  expect(api).toHaveBeenCalledTimes(3);
+    screen.queryByRole("button", { name: "Actualizar" }),
+  ).not.toBeInTheDocument();
+  expect(api).toHaveBeenCalledTimes(2);
 });
 
 it("clears already loaded records and blocks controls if the API denies access", async () => {
@@ -129,7 +135,10 @@ it("clears already loaded records and blocks controls if the API denies access",
     .mockRejectedValueOnce(new ApiError("forbidden", 403, null));
   renderAudit();
   await screen.findByText("Baneo de servidor");
-  await userEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+  await userEvent.click(screen.getByRole("button", { name: /Filtrar Acción/ }));
+  await userEvent.click(
+    screen.getByRole("radio", { name: "Expulsión de servidor" }),
+  );
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "No tenés permiso",
   );
@@ -153,6 +162,7 @@ it.each(["user", "staff"] as const)(
       "No tenés permiso",
     );
     expect(api).not.toHaveBeenCalled();
+    expect(serversApi.getAuditLogParticipants).not.toHaveBeenCalled();
     expect(usersApi.getByIds).not.toHaveBeenCalled();
     expect(screen.queryByText("Baneo de servidor")).not.toBeInTheDocument();
   },
@@ -214,4 +224,91 @@ it("treats audit as a server route and exits it after membership revocation", ()
   expect(sanitizeRevokedRoute(route, new Set([server.id]))).toEqual({
     name: "home",
   });
+});
+
+it("combines all filters using participants from the full history and resets pagination", async () => {
+  const api = vi
+    .spyOn(serversApi, "listAuditLog")
+    .mockResolvedValueOnce({ data: [row], nextCursor: "next" })
+    .mockResolvedValue({ data: [row], nextCursor: null });
+  renderAudit();
+  await screen.findByText("Baneo de servidor");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /Filtrar Responsable/ }),
+    ).not.toHaveAttribute("aria-disabled", "true"),
+  );
+  const select = async (label: string, option: string) => {
+    await userEvent.click(
+      screen.getByRole("button", { name: new RegExp(`Filtrar ${label}:`) }),
+    );
+    await userEvent.click(screen.getByRole("radio", { name: option }));
+  };
+  await select("Acción", "Expulsión de servidor");
+  await select("Responsable", "Carlos Méndez");
+  await select("Afectado", "Lucía Gómez");
+  await select("Fecha y hora", "Más antiguos");
+  await waitFor(() =>
+    expect(api).toHaveBeenLastCalledWith(
+      server.id,
+      undefined,
+      expect.any(AbortSignal),
+      {
+        action: "SERVER_KICKED",
+        actorId: "other",
+        userId: "target",
+        order: "asc",
+      },
+    ),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Cargar más" }),
+  ).not.toBeInTheDocument();
+  expect(serversApi.getAuditLogParticipants).toHaveBeenCalledTimes(1);
+  await select("Responsable", "No registrado");
+  await waitFor(() => expect(api.mock.calls.at(-1)?.[3]?.actorId).toBe("none"));
+});
+
+it("shows a filtered empty state and retries a failed participant lookup", async () => {
+  vi.spyOn(serversApi, "listAuditLog").mockResolvedValue({
+    data: [],
+    nextCursor: null,
+  });
+  vi.spyOn(serversApi, "getAuditLogParticipants")
+    .mockRejectedValueOnce(new ApiError("unavailable", 503, null))
+    .mockResolvedValue({ actorIds: ["owner"], userIds: ["target"] });
+  renderAudit();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Reintentar participantes" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: /Filtrar Responsable/ }),
+    ).not.toHaveAttribute("aria-disabled", "true"),
+  );
+  await userEvent.click(screen.getByRole("button", { name: /Filtrar Acción/ }));
+  await userEvent.click(
+    screen.getByRole("radio", { name: "Expulsión de servidor" }),
+  );
+  expect(
+    await screen.findByText("No hay acciones que coincidan con los filtros."),
+  ).toBeVisible();
+});
+
+it("blocks the whole screen and cancels history when the participant endpoint denies access", async () => {
+  const api = vi
+    .spyOn(serversApi, "listAuditLog")
+    .mockImplementation(() => new Promise(() => {}));
+  vi.spyOn(serversApi, "getAuditLogParticipants").mockRejectedValue(
+    new ApiError("forbidden", 403, null),
+  );
+  renderAudit();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "No tenés permiso",
+  );
+  expect(api.mock.calls[0][2]?.aborted).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: /Filtrar/ }),
+  ).not.toBeInTheDocument();
+  expect(usersApi.getByIds).not.toHaveBeenCalled();
 });

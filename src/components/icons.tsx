@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Ban,
   BarChart3,
   Bell,
   Calendar,
@@ -33,6 +34,7 @@ import {
   Smile,
   Sparkles,
   Users,
+  UserMinus,
   Video,
   VideoOff,
   Volume2,
@@ -148,6 +150,14 @@ export function PencilIcon({ size = 18, color = defaults.color, strokeWidth = de
 
 export function CheckIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Check color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function BanIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Ban color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function UserMinusIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <UserMinus color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function PinIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
