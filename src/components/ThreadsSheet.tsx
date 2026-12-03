@@ -8,9 +8,11 @@ import {
   View,
 } from 'react-native';
 
+import { useThreadUnread } from '@discordia/core';
 import type { ThreadChannel } from '@discordia/core';
 
 import { colors, radius, spacing } from '../theme';
+import { ThreadUnreadIndicator, threadUnreadLabel } from './ThreadUnread';
 
 interface ThreadsSheetProps {
   visible: boolean;
@@ -85,32 +87,47 @@ export function ThreadsSheet({
           ) : (
             <ScrollView contentContainerStyle={styles.list}>
               {[...active, ...archived].map((thread) => (
-                <Pressable
-                  accessibilityRole="button"
-                  key={thread.id}
-                  onPress={() => onSelect(thread)}
-                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                >
-                  <View style={styles.rowIcon}>
-                    <Text style={styles.rowIconText}>#</Text>
-                  </View>
-                  <View style={styles.rowText}>
-                    <Text numberOfLines={1} style={styles.rowTitle}>
-                      {thread.name}
-                    </Text>
-                    <Text style={styles.rowMeta}>
-                      {thread.archived ? 'Archivado' : 'Activo'} ·{' '}
-                      {new Date(thread.createdAt).toLocaleDateString()}
-                      {thread.resolved && <Text style={styles.rowResolved}> · Resuelto</Text>}
-                    </Text>
-                  </View>
-                </Pressable>
+                <ThreadRow key={thread.id} onSelect={onSelect} thread={thread} />
               ))}
             </ScrollView>
           )}
         </View>
       </View>
     </Modal>
+  );
+}
+
+/** Fila de un hilo, con su indicador de no leídos (como un canal). */
+function ThreadRow({
+  thread,
+  onSelect,
+}: {
+  thread: ThreadChannel;
+  onSelect: (thread: ThreadChannel) => void;
+}) {
+  const unread = useThreadUnread(thread.id);
+  return (
+    <Pressable
+      accessibilityLabel={`${thread.name}${threadUnreadLabel(unread)}`}
+      accessibilityRole="button"
+      onPress={() => onSelect(thread)}
+      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+    >
+      <View style={styles.rowIcon}>
+        <Text style={styles.rowIconText}>#</Text>
+      </View>
+      <View style={styles.rowText}>
+        <Text numberOfLines={1} style={[styles.rowTitle, unread.unread && styles.rowTitleUnread]}>
+          {thread.name}
+        </Text>
+        <Text style={styles.rowMeta}>
+          {thread.archived ? 'Archivado' : 'Activo'} ·{' '}
+          {new Date(thread.createdAt).toLocaleDateString()}
+          {thread.resolved && <Text style={styles.rowResolved}> · Resuelto</Text>}
+        </Text>
+      </View>
+      <ThreadUnreadIndicator threadId={thread.id} />
+    </Pressable>
   );
 }
 
@@ -170,6 +187,7 @@ const styles = StyleSheet.create({
   rowIconText: { color: colors.textSecondary, fontSize: 18, fontWeight: '700' },
   rowText: { flex: 1 },
   rowTitle: { color: colors.textStrong, fontSize: 15, fontWeight: '600' },
+  rowTitleUnread: { fontWeight: '800' },
   rowMeta: { color: colors.textTertiary, fontSize: 11, marginTop: 2 },
   rowResolved: {
     color: colors.green,

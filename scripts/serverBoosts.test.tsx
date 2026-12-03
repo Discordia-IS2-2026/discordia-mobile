@@ -140,6 +140,56 @@ describe("boosts del servidor (mobile)", () => {
     expect(screen.getByText("5 boosts")).toBeInTheDocument();
   });
 
+  it("boostea varias veces de una, con el tope que permite el saldo", async () => {
+    const after = (count: number): BoostMutation => ({
+      ...summary(4 + count, 1),
+      boostId: `boost-${count}`,
+      levelChanged: count === 1,
+    });
+    const boost = vi
+      .fn()
+      .mockResolvedValueOnce(after(1))
+      .mockResolvedValueOnce(after(2))
+      .mockResolvedValueOnce(after(3));
+    renderScreen({ boost, quote: vi.fn().mockResolvedValue(quote(350)) });
+    await screen.findByText("4 boosts");
+    press("Máx (3)");
+    expect(screen.getByRole("button", { name: "Un boost más" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    press(/Boostear ×3/);
+    expect(
+      screen.getByText(/Gastar 300 puntos\s+para\s+sumar 3 boosts a\s+Alpha/),
+    ).toBeInTheDocument();
+    press("Confirmar 3 boosts");
+    expect(
+      await screen.findByText("¡Gracias por los 3 boosts! El servidor subió al nivel 1."),
+    ).toBeInTheDocument();
+    expect(boost).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("7 boosts")).toBeInTheDocument();
+  });
+
+  it("si falla un boost de la tanda, conserva los ya cobrados", async () => {
+    const boost = vi
+      .fn()
+      .mockResolvedValueOnce({ ...summary(5, 1), boostId: "b1", levelChanged: true })
+      .mockRejectedValueOnce(
+        new ApiError("Payment Required", 402, {
+          code: "BOOST_INSUFFICIENT_POINTS",
+          missingPoints: 40,
+        }),
+      );
+    renderScreen({ boost, quote: vi.fn().mockResolvedValue(quote(260)) });
+    await screen.findByText("4 boosts");
+    press("Un boost más");
+    press(/Boostear ×2/);
+    press("Confirmar 2 boosts");
+    expect(await screen.findByText("Se aplicaron 1 de 2 boosts.")).toBeInTheDocument();
+    expect(screen.getByText("5 boosts")).toBeInTheDocument();
+    expect(boost).toHaveBeenCalledTimes(2);
+  });
+
   it("CA2: sin saldo no deja boostear e informa lo que falta", async () => {
     renderScreen({ quote: vi.fn().mockResolvedValue(quote(30)) });
     expect(

@@ -52,8 +52,11 @@ export type Route =
       messageId?: string;
     }
   | { name: "channel-permissions"; channel: Channel; server: ServerSummary }
-  /** Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos. */
-  | { name: "channel-link"; serverId: string; channelId: string; back?: Route }
+  /**
+   * Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos.
+   * Si es un hilo, abre el hilo (desde su canal padre) con scroll a `messageId`.
+   */
+  | { name: "channel-link"; serverId: string; channelId: string; messageId?: string; back?: Route }
   /** `back`: a dónde vuelve (la pantalla que abrió la campana); sin él, al inicio. */
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }

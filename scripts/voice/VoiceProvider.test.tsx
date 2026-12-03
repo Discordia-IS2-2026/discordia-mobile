@@ -1020,6 +1020,33 @@ describe('VoiceProvider mobile — llamada privada: iniciar (CA1)', () => {
     });
   });
 
+  it('una videollamada enciende la cámara apenas conecta; una llamada común, no', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO, { video: true }));
+
+    expect(result.current.status).toBe('connected');
+    expect(lk.instances[0].localParticipant.setCameraEnabled).toHaveBeenCalledWith(true);
+    expect(result.current.isCameraOn).toBe(true);
+  });
+
+  it('una llamada de voz común no enciende la cámara', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+
+    expect(lk.instances[0].localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+  });
+
+  it('videollamada sin permiso de cámara: avisa y la llamada sigue', async () => {
+    native.cameraGranted = false;
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO, { video: true }));
+
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeCall).toMatchObject({ id: 'call-1', phase: 'ringing' });
+    expect(result.current.isCameraOn).toBe(false);
+    expect(result.current.cameraError).toMatch(/No pudimos usar tu cámara/);
+  });
+
   it('cuando el otro atiende pasa a "en curso" (CA2)', async () => {
     const { result } = setup();
     await act(() => result.current.startCall('conv-1', BETO));
@@ -1158,6 +1185,89 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
     await act(async () => signals.handlers.onConnected?.());
     await waitFor(() => expect(result.current.status).toBe('connected'));
     expect(result.current.activeCall?.phase).toBe('active');
+  });
+});
+
+// Pregunta del corrector: si llamo a alguien que está en un canal de voz de un servidor,
+// ¿lo sacan del canal ANTES o DESPUÉS de apretar "Atender"? Respuesta fijada acá: DESPUÉS.
+describe('VoiceProvider mobile — llamada privada: quien está en un canal de voz y lo llaman', () => {
+  const ringingInChannel = async () => {
+    const hook = setup();
+    await act(() => hook.result.current.join(A));
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    return hook;
+  };
+
+  it('ANTES de Atender: mientras suena sigue conectado a su canal de voz', async () => {
+    const { result } = await ringingInChannel();
+
+    expect(result.current.incomingCall).toMatchObject({ id: 'call-9', caller: { name: 'Beto' } });
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(result.current.activeCall).toBeNull();
+    // Ni se cortó la conexión al SFU, ni se avisó al servidor, ni se aceptó nada todavía.
+    expect(lk.instances).toHaveLength(1);
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+    expect(voiceApi.leave).not.toHaveBeenCalled();
+    expect(callsApi.accept).not.toHaveBeenCalled();
+  });
+
+  it('si rechaza la llamada, sigue en su canal de voz', async () => {
+    const { result } = await ringingInChannel();
+    await act(() => result.current.rejectCall());
+
+    expect(callsApi.reject).toHaveBeenCalledWith('call-9');
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+  });
+
+  it('si quien llama corta mientras suena, sigue en su canal de voz (llamada perdida)', async () => {
+    const { result } = await ringingInChannel();
+    await act(async () =>
+      signals.handlers.onEnded?.(
+        endedEvent({ callId: 'call-9', reason: 'cancelled', endedBy: 'beto' }),
+      ),
+    );
+
+    expect(result.current.callNotice).toMatch(/perdida de Beto/);
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+  });
+
+  it('DESPUÉS de Atender: el servidor acepta primero y recién ahí sale del canal y entra a la llamada', async () => {
+    const { result } = await ringingInChannel();
+    await act(() => result.current.acceptCall());
+
+    const [channelRoom, callRoom] = lk.instances;
+    expect(callsApi.accept).toHaveBeenCalledWith('call-9');
+    expect(channelRoom.disconnect).toHaveBeenCalledTimes(1);
+    // Orden: aceptar en el servidor -> salir del canal -> conectar a la llamada.
+    const accepted = callsApi.accept.mock.invocationCallOrder[0];
+    const left = channelRoom.disconnect.mock.invocationCallOrder[0];
+    const joinedCall = callRoom.connect.mock.invocationCallOrder[0];
+    expect(accepted).toBeLessThan(left);
+    expect(left).toBeLessThan(joinedCall);
+    // Y queda solo en la llamada, ya no en el canal.
+    expect(result.current.activeChannel).toMatchObject({ serverId: null, name: 'Beto' });
+    expect(result.current.activeCall).toMatchObject({ role: 'callee', phase: 'active' });
+    expect(result.current.incomingCall).toBeNull();
+  });
+
+  it('si al apretar Atender la llamada ya terminó, NO lo saca de su canal', async () => {
+    callsApi.accept.mockRejectedValue(new ApiError('conflict', 409, { code: 'call_ended' }));
+    const { result } = await ringingInChannel();
+    await act(() => result.current.acceptCall());
+
+    expect(result.current.error).toMatch(/ya terminó/i);
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.activeCall).toBeNull();
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances).toHaveLength(1);
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
   });
 });
 

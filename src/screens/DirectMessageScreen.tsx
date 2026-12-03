@@ -51,7 +51,7 @@ import {
 import { ServerRail } from "../components/ServerRail";
 import { ForwardMessageSheet } from "../components/ForwardMessageSheet";
 import { ForwardedFrame } from "../components/ForwardedFrame";
-import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon, SmileIcon } from "../components/icons";
+import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, SendIcon, SmileIcon, VideoIcon } from "../components/icons";
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
@@ -59,6 +59,8 @@ import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
+import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
+import { MessageTooLongNotice, useTooLongNotice } from "../components/MessageTooLongNotice";
 import { DirectBlockActions } from "../components/DirectBlockControl";
 import { TypingIndicator } from "../components/TypingIndicator";
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from "../useDelayedFlag";
@@ -261,17 +263,16 @@ function DirectChat({
     block.canSend === false ||
     voice.activeCall !== null ||
     voice.status === "connecting";
-  const startCall = () => {
+  const startCall = (video = false) => {
     if (!conversationId) {
-      Alert.alert("Llamar", NO_CONVERSATION_HINT);
+      Alert.alert(video ? "Videollamada" : "Llamar", NO_CONVERSATION_HINT);
       return;
     }
     if (callDisabled) return;
-    void voice.startCall(conversationId, {
-      id: recipientId,
-      name,
-      avatarUrl: peer?.avatar_url ?? null,
-    });
+    const callPeer = { id: recipientId, name, avatarUrl: peer?.avatar_url ?? null };
+    void (video
+      ? voice.startCall(conversationId, callPeer, { video: true })
+      : voice.startCall(conversationId, callPeer));
   };
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -310,15 +311,25 @@ function DirectChat({
   const sendingUnavailable = block.blocked === true || block.canSend === false;
   const attachmentDraft = useAttachmentDraft();
   // Con adjuntos el texto puede ir vacío.
+  // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
+  const draftLength = draft.trim().length;
+  const tooLong = isMessageTooLong(draftLength);
   const canSend =
     inputEnabled &&
     !sending &&
     (Boolean(draft.trim()) || attachmentDraft.attachments.length > 0) &&
-    draft.trim().length <= 2000;
+    !tooLong;
+  // Pasado del máximo, Enviar se ve deshabilitado pero avisa por qué (CA4).
+  const tooLongBlocked = tooLong && inputEnabled && !sendingUnavailable;
+  const tooLongNotice = useTooLongNotice(tooLongBlocked);
 
   async function send() {
     const content = draft.trim();
-    if (!canSend || sendingRef.current || content.length > 2000) return;
+    if (tooLongBlocked) {
+      tooLongNotice.show();
+      return;
+    }
+    if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
     setSending(true);
     setDraft("");
@@ -504,10 +515,22 @@ function DirectChat({
           accessibilityState={{ disabled: callDisabled }}
           disabled={callDisabled}
           hitSlop={8}
-          onPress={startCall}
+          onPress={() => startCall()}
           style={callDisabled || noConversation ? styles.callDisabled : undefined}
         >
           <PhoneIcon size={18} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Videollamada"
+          accessibilityHint={noConversation ? NO_CONVERSATION_HINT : undefined}
+          accessibilityState={{ disabled: callDisabled }}
+          disabled={callDisabled}
+          hitSlop={8}
+          onPress={() => startCall(true)}
+          style={callDisabled || noConversation ? styles.callDisabled : undefined}
+        >
+          <VideoIcon size={18} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -737,6 +760,8 @@ function DirectChat({
           onRemove={attachmentDraft.remove}
         />
         <MarkdownPreview text={draft} />
+        <MessageTooLongNotice visible={tooLongNotice.visible} />
+        <MessageLengthCounter length={draftLength} />
         <View style={styles.inputPill}>
           <Pressable
             accessibilityLabel="Adjuntar"
@@ -763,7 +788,6 @@ function DirectChat({
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
-            maxLength={2000}
             multiline
             onChangeText={(text) => {
               setDraft(text);
@@ -778,12 +802,15 @@ function DirectChat({
             style={styles.input}
             value={draft}
           />
-          {!sendingUnavailable && canSend ? (
+          {!sendingUnavailable && (canSend || (tooLong && inputEnabled)) ? (
+            // Pasado del límite se ve deshabilitado (no desaparece) pero es tocable: avisa por qué.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend && !tooLongBlocked}
               onPress={() => void send()}
-              style={styles.send}
+              style={[styles.send, !canSend && styles.disabled]}
             >
               <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
             </Pressable>

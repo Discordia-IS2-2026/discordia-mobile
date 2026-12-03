@@ -120,6 +120,10 @@ describe('pushDestination (deep link)', () => {
       serverId: SERVER,
       channelId: CHANNEL,
     });
+    // Con el messageId (timeuuid): si el canal es un hilo, se abre en ese mensaje.
+    expect(
+      pushDestination({ type: 'mention', serverId: SERVER, channelId: CHANNEL, messageId: CONVERSATION }),
+    ).toEqual({ name: 'channel-link', serverId: SERVER, channelId: CHANNEL, messageId: CONVERSATION });
     expect(pushDestination({ type: 'dm', conversationId: CONVERSATION })).toEqual({
       name: 'direct-message',
       conversationId: CONVERSATION,

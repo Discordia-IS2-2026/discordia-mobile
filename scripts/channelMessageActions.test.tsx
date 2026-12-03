@@ -6,6 +6,7 @@ import {
   configureDiscordia,
   createMemoryStorage,
   messagesApi,
+  myTimeoutBlockedAttemptNotice,
   myTimeoutNotice,
   serversApi,
   storeSession,
@@ -20,6 +21,7 @@ import type {
 } from '@discordia/core';
 
 import { Alert } from './nativeTestHost';
+import { messageTooLongNotice, TOO_LONG_NOTICE_MS } from '../src/components/MessageTooLongNotice';
 import { NavigationProvider } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
 
@@ -520,5 +522,123 @@ describe('aislado', () => {
     expect(await screen.findByText(myTimeoutNotice(UNTIL))).toBeInTheDocument();
     expect(state.report).toHaveBeenCalledWith(server.id, UNTIL);
     expect(editor()).toHaveValue('corregido');
+  });
+});
+
+describe('composer del canal: límite de 2000 caracteres (CA4)', () => {
+  const composer = () => screen.getByRole('textbox', { name: 'Mensaje para #general' });
+  const write = (value: string) => fireEvent.change(composer(), { target: { value } });
+  const sendButton = () => screen.getByRole('button', { name: 'Enviar' });
+
+  it('sin el 80 % no hay contador; desde el 80 % aparece, y se puede enviar', async () => {
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    write('a'.repeat(1599));
+    expect(screen.queryByText(/\/2000$/)).not.toBeInTheDocument();
+    write('a'.repeat(1600));
+    expect(screen.getByRole('img', { name: '1600 de 2000 caracteres' })).toHaveTextContent(
+      '1600/2000',
+    );
+    expect(sendButton()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('pegar 2500 no se trunca: el contador en rojo y no se puede enviar', async () => {
+    const send = vi.spyOn(messagesApi, 'send');
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    expect(composer()).not.toHaveAttribute('maxlength');
+
+    write('a'.repeat(2500));
+    expect(composer()).toHaveValue('a'.repeat(2500));
+    expect(
+      screen.getByRole('img', { name: '2500 de 2000 caracteres: el mensaje es demasiado largo' }),
+    ).toHaveTextContent('2500/2000');
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(sendButton());
+    expect(send).not.toHaveBeenCalled();
+    // Pasado del límite no aparece el botón de emojis (que es del campo vacío).
+    expect(screen.queryByRole('button', { name: 'Emojis y GIFs' })).toBeNull();
+
+    write('a'.repeat(2000));
+    expect(sendButton()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  const notice = () => screen.queryByText(messageTooLongNotice());
+
+  it('tocar Enviar pasado del límite avisa (anunciado) y no envía; al volver a 2000 se va y se envía', async () => {
+    const send = vi.spyOn(messagesApi, 'send').mockResolvedValue(mine);
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    expect(messageTooLongNotice()).toBe('No podés enviar mensajes de más de 2000 caracteres.');
+
+    write('a'.repeat(2001));
+    // Se anuncia deshabilitado (accessibilityState) pero se puede tocar.
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(sendButton());
+    expect(notice()).toBeInTheDocument();
+    expect(notice()!.closest('[role="alert"]')).not.toBeNull();
+    expect(send).not.toHaveBeenCalled();
+
+    write('a'.repeat(2000));
+    expect(notice()).not.toBeInTheDocument();
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(send.mock.calls[0])).toContain(`"${'a'.repeat(2000)}"`);
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it('dentro del límite el aviso nunca aparece', async () => {
+    const send = vi.spyOn(messagesApi, 'send').mockResolvedValue(mine);
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    write('Hola');
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    write('a'.repeat(2000));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(notice()).not.toBeInTheDocument();
+  });
+
+  it('aislado y pasado del límite: tocar Enviar muestra solo "Estás aislado", sin el aviso de largo ni envío', async () => {
+    const send = vi.spyOn(messagesApi, 'send').mockResolvedValue(mine);
+    const channel = channelWith(['VIEW_CHANNEL', 'SEND_MESSAGES']);
+    vi.spyOn(messagesApi, 'getHistory').mockResolvedValue({ items: [], nextCursor: null });
+    vi.spyOn(serversApi, 'listChannels').mockResolvedValue([channel]);
+    const view = () => (
+      <AuthContext.Provider value={auth}>
+        <NavigationProvider>
+          <ChannelScreen channel={channel} server={server} />
+        </NavigationProvider>
+      </AuthContext.Provider>
+    );
+    const { rerender } = render(view());
+    await waitFor(() => expect(composer()).toBeEnabled());
+    write('a'.repeat(2001));
+
+    // Lo aíslan con el borrador largo escrito (como al llegar member.timeout.changed).
+    state.timeout = { timedOutUntil: UNTIL, isTimedOut: true };
+    rerender(view());
+    fireEvent.click(sendButton());
+
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Estás aislado', myTimeoutBlockedAttemptNotice(UNTIL));
+    expect(notice()).not.toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('el aviso se va solo a los 3 s aunque el texto siga largo', async () => {
+    open([]);
+    await waitFor(() => expect(composer()).toBeEnabled());
+    write('a'.repeat(2001));
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(sendButton());
+      expect(notice()).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(TOO_LONG_NOTICE_MS));
+      expect(notice()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

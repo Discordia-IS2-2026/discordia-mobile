@@ -27,6 +27,7 @@ import type {
   ServerSummary,
   UnreadContextValue,
 } from "@discordia/core";
+import { messageTooLongNotice } from "../src/components/MessageTooLongNotice";
 import { DirectMessagesProvider } from "../src/directMessages";
 import { NavigationProvider, useNav } from "../src/navigation";
 import type { Route } from "../src/navigation";
@@ -506,6 +507,19 @@ describe("Mobile direct messages", () => {
     );
   });
 
+  it("Videollamada inicia la llamada con la cámara encendida", async () => {
+    voiceMock.value.startCall.mockClear();
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(screen.getByRole("button", { name: "Videollamada" }));
+    expect(voiceMock.value.startCall).toHaveBeenCalledWith(
+      CHAT,
+      expect.objectContaining({ id: B }),
+      { video: true },
+    );
+  });
+
   it("con una llamada en curso, Llamar queda deshabilitado", async () => {
     voiceMock.value.activeCall = { conversationId: CHAT };
     open();
@@ -781,6 +795,70 @@ describe("Mobile direct messages", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(messages).toHaveLength(1);
+  });
+  it("CA4: the 2000-character limit is shown from 80 %, turns red past it and blocks sending, without truncating", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    // El campo no corta: sin maxLength, lo pegado queda entero.
+    expect(input).not.toHaveAttribute("maxlength");
+
+    fireEvent.change(input, { target: { value: "a".repeat(1599) } });
+    expect(screen.queryByText(/\/2000$/)).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "a".repeat(1600) } });
+    expect(screen.getByRole("img", { name: "1600 de 2000 caracteres" })).toHaveTextContent("1600/2000");
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeEnabled();
+
+    // Pegar 2500: no se trunca, el contador se pone rojo y no se puede enviar.
+    fireEvent.change(input, { target: { value: "a".repeat(2500) } });
+    expect(input).toHaveValue("a".repeat(2500));
+    expect(
+      screen.getByRole("img", { name: "2500 de 2000 caracteres: el mensaje es demasiado largo" }),
+    ).toHaveTextContent("2500/2000");
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+
+    // Al volver a 2000 se puede enviar otra vez.
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+  it("CA4: tapping send past the limit shows the notice and sends nothing; back at 2000 it goes away and sends", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    const notice = () => screen.queryByText(messageTooLongNotice());
+    const posts = () => requests.filter(({ method }) => method === "POST");
+
+    fireEvent.change(input, { target: { value: "a".repeat(2001) } });
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(notice()).toBeInTheDocument();
+    expect(notice()!.closest('[role="alert"]')).not.toBeNull();
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(notice()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(notice()).not.toBeInTheDocument();
+  });
+  it("CA4: within the limit the too-long notice never appears", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "Hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() =>
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(1),
+    );
+    expect(screen.queryByText(messageTooLongNotice())).not.toBeInTheDocument();
   });
   it("retains the confirmed block state when the mutation fails", async () => {
     failBlockChange = true;

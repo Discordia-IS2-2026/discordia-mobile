@@ -34,6 +34,11 @@ const EXTENSION_TYPES: Record<string, string> = {
   mp4: 'video/mp4',
   webm: 'video/webm',
   mov: 'video/quicktime',
+  gif: 'image/gif',
+  txt: 'text/plain',
+  zip: 'application/zip',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
 const typeFor = (asset: PickedAsset): string => {
@@ -62,13 +67,17 @@ async function toAttachment(asset: PickedAsset, contentType: string): Promise<At
 }
 
 /** Valida y prepara lo elegido; respeta el tope de adjuntos por mensaje. */
-async function prepare(assets: PickedAsset[], alreadyPicked: number): Promise<PickAttachmentsResult> {
+async function prepare(
+  assets: PickedAsset[],
+  alreadyPicked: number,
+  isPremium: boolean,
+): Promise<PickAttachmentsResult> {
   const files: AttachmentFile[] = [];
   let problem: string | null = null;
   for (const asset of assets) {
     const contentType = typeFor(asset);
     // Formato primero (sin leer el archivo); el tamaño, sobre el Blob real.
-    const formatProblem = attachmentProblem({ name: asset.name, contentType, sizeBytes: 0 });
+    const formatProblem = attachmentProblem({ name: asset.name, contentType, sizeBytes: 0 }, isPremium);
     if (formatProblem) {
       problem ??= formatProblem;
       continue;
@@ -78,7 +87,7 @@ async function prepare(assets: PickedAsset[], alreadyPicked: number): Promise<Pi
       break;
     }
     const file = await toAttachment(asset, contentType);
-    const sizeProblem = attachmentProblem(file);
+    const sizeProblem = attachmentProblem(file, isPremium);
     if (sizeProblem) {
       problem ??= sizeProblem;
       continue;
@@ -92,7 +101,10 @@ const nameFromUri = (uri: string, fallback: string) =>
   decodeURIComponent(uri.split('/').pop() ?? '') || fallback;
 
 /** Fotos, imágenes o videos de la galería (varios a la vez). */
-export async function pickImageAttachments(alreadyPicked: number): Promise<PickAttachmentsResult> {
+export async function pickImageAttachments(
+  alreadyPicked: number,
+  isPremium = false,
+): Promise<PickAttachmentsResult> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) return { files: [], problem: null, denied: true };
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -109,11 +121,15 @@ export async function pickImageAttachments(alreadyPicked: number): Promise<PickA
       mimeType: asset.mimeType,
     })),
     alreadyPicked,
+    isPremium,
   );
 }
 
-/** Archivos (PDF, imágenes o videos) desde el selector de documentos del sistema. */
-export async function pickDocumentAttachments(alreadyPicked: number): Promise<PickAttachmentsResult> {
+/** Archivos (PDF, TXT, ZIP, Office, imágenes o videos) desde el selector de documentos del sistema. */
+export async function pickDocumentAttachments(
+  alreadyPicked: number,
+  isPremium = false,
+): Promise<PickAttachmentsResult> {
   const result = await DocumentPicker.getDocumentAsync({
     type: [...ATTACHMENT_RULES.types],
     multiple: true,
@@ -123,5 +139,6 @@ export async function pickDocumentAttachments(alreadyPicked: number): Promise<Pi
   return prepare(
     result.assets.map((asset) => ({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType })),
     alreadyPicked,
+    isPremium,
   );
 }

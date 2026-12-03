@@ -257,9 +257,10 @@ function AuthenticatedContent() {
     case "channel-link":
       return (
         <ChannelLinkScreen
-          key={`${route.serverId}:${route.channelId}`}
+          key={`${route.serverId}:${route.channelId}:${route.messageId ?? ""}`}
           serverId={route.serverId}
           channelId={route.channelId}
+          messageId={route.messageId}
           back={route.back}
         />
       );

@@ -596,7 +596,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
   );
 
   const startCall = useCallback(
-    async (conversationId: string, peer: CallPeer) => {
+    async (conversationId: string, peer: CallPeer, options?: { video?: boolean }) => {
       if (joiningRef.current || activeCallRef.current) return;
       joiningRef.current = true;
       setError(null);
@@ -619,6 +619,8 @@ export function VoiceProvider({ children }: PropsWithChildren) {
           return;
         }
         setStatus('connected');
+        // Videollamada: la camara se enciende apenas conecta. Si el permiso falla, avisa y la llamada sigue.
+        if (options?.video) await toggleCamera();
       } catch (caught) {
         console.error('[voz] fallo al iniciar la llamada', caught);
         if (callId) await callsApi.end(callId).catch(() => undefined);
@@ -631,7 +633,7 @@ export function VoiceProvider({ children }: PropsWithChildren) {
         joiningRef.current = false;
       }
     },
-    [connectAudio, enterCall, teardown],
+    [connectAudio, enterCall, teardown, toggleCamera],
   );
 
   const acceptCall = useCallback(async () => {
@@ -641,10 +643,13 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     setError(null);
     setCallNotice(null);
     try {
-      // Si estoy en un canal de voz, atender una llamada privada me saca de ahi.
+      // Mientras suena la llamada NO se toca el canal de voz: sigo conectado ahi hasta apretar
+      // "Atender". Y ni siquiera al apretar: primero el servidor confirma que la llamada sigue
+      // viva; si ya terminó (409) o falla, me quedo en mi canal en vez de quedar sin nada.
+      const accepted = await callsApi.accept(incoming.id);
+      // Recien con la llamada aceptada, atenderla me saca del canal de voz en el que estaba.
       if (roomRef.current) await teardown();
       setStatus('connecting');
-      const accepted = await callsApi.accept(incoming.id);
       setIncomingBoth(null);
       enterCall(accepted.call, incoming.caller, 'callee');
       await connectAudio(accepted.access.url, accepted.access.token);
@@ -656,7 +661,9 @@ export function VoiceProvider({ children }: PropsWithChildren) {
     } catch (caught) {
       console.error('[voz] fallo al atender la llamada', caught);
       setIncomingBoth(null);
-      await teardown();
+      // Solo se limpia la sesión si ya era la de la llamada; si el accept falló, el canal
+      // de voz en el que estaba sigue intacto.
+      if (activeCallRef.current?.id === incoming.id) await teardown();
       setError(callErrorMessage(caught, 'No pudimos atender la llamada.'));
     } finally {
       joiningRef.current = false;

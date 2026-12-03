@@ -79,13 +79,13 @@ describe('hilos resueltos (mobile)', () => {
   it('la tarjeta del hilo en el canal padre dice si está resuelto', () => {
     const onOpen = vi.fn();
     const { rerender } = render(
-      <MessageThreadCard archived={false} name="Duda" onOpen={onOpen} resolved />,
+      <MessageThreadCard archived={false} name="Duda" threadId="t-duda" onOpen={onOpen} resolved />,
     );
     expect(screen.getByText('· Resuelto', { exact: false })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir el hilo Duda' }));
     expect(onOpen).toHaveBeenCalled();
 
-    rerender(<MessageThreadCard archived={false} name="Duda" onOpen={onOpen} />);
+    rerender(<MessageThreadCard archived={false} name="Duda" threadId="t-duda" onOpen={onOpen} />);
     expect(screen.queryByText('· Resuelto', { exact: false })).not.toBeInTheDocument();
   });
 

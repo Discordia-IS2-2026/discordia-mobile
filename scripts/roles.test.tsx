@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { settleEffects } from "./settleEffects";
 import {
   ApiError,
   AuthContext,
@@ -882,6 +883,8 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
     const sendSwitch = await screen.findByRole("switch", {
       name: "Enviar mensajes",
     });
+    // El editor sincroniza el borrador en un efecto de montaje: que corra antes del toque.
+    await settleEffects();
     fireEvent.click(sendSwitch);
     expect(screen.getByText("Tenés cambios sin guardar.")).toBeInTheDocument();
 

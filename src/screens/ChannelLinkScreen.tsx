@@ -13,6 +13,8 @@ const HOME: Route = { name: 'home' };
 interface ChannelLinkScreenProps {
   serverId: string;
   channelId: string;
+  /** En un hilo: el mensaje al que hacer scroll (notificaciones, push). */
+  messageId?: string;
   /** A dónde vuelve "‹" y "Volver" (por defecto, al inicio). */
   back?: Route;
 }
@@ -22,7 +24,12 @@ interface ChannelLinkScreenProps {
  * reemplaza esta pantalla por la del canal. Si no, explica por qué y ofrece
  * reintentar (fallo de red), ir al servidor (el canal ya no está) o volver.
  */
-export function ChannelLinkScreen({ serverId, channelId, back = HOME }: ChannelLinkScreenProps) {
+export function ChannelLinkScreen({
+  serverId,
+  channelId,
+  messageId,
+  back = HOME,
+}: ChannelLinkScreenProps) {
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const [failure, setFailure] = useState<Extract<ChannelLinkResult, { ok: false }> | null>(null);
@@ -34,11 +41,19 @@ export function ChannelLinkScreen({ serverId, channelId, back = HOME }: ChannelL
     setFailure(null);
     void resolveChannelLink(serverId, channelId, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.ok) go({ name: 'channel', channel: result.channel, server: result.server });
-      else setFailure(result);
+      if (!result.ok) setFailure(result);
+      else if (result.parent) {
+        go({
+          name: 'thread',
+          thread: result.channel,
+          parent: result.parent,
+          server: result.server,
+          messageId,
+        });
+      } else go({ name: 'channel', channel: result.channel, server: result.server });
     });
     return () => controller.abort();
-  }, [serverId, channelId, attempt, go]);
+  }, [serverId, channelId, messageId, attempt, go]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
