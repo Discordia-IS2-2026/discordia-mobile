@@ -15,7 +15,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ChevronDown,
-  Clock,
   Coins,
   History,
   RefreshCw,
@@ -28,7 +27,7 @@ import { colors, radius, spacing } from '../theme';
 import { usePointStore } from '../points/usePointStore';
 import { PointPurchaseCard } from '../points/PointPurchaseCard';
 import { PointsButton } from '../points/PointsButton';
-import { pending, pointNumber, pointPackageBonus, pointPrice } from '../points/state';
+import { latestPointNotice, pointNumber, pointPackageBonus, pointPrice } from '../points/state';
 
 export function PointsScreen({ back }: { back?: Route }) {
   const { user } = useAuth();
@@ -42,7 +41,6 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
   const packageWidth =
     (Math.min(width - insets.left - insets.right, 640) - spacing.lg * 2 - spacing.md) / 2;
   const [historyExpanded, setHistoryExpanded] = useState(false);
-  const [pendingExpanded, setPendingExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!store.creatingKey) return;
@@ -74,14 +72,21 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
         : a.id.localeCompare(b.id),
   );
   const base = packs.find((p) => BigInt(p.points) > 0n && BigInt(p.amountMinor) > 0n);
-  const archived = store.operations.filter(
-    (row) =>
-      row.dismissed &&
-      pending(row.purchase) &&
-      !row.purchase?.reviewRequired &&
-      row.purchase?.checkout?.status !== 'REVIEW_REQUIRED',
-  );
-  const notices = store.operations.filter((row) => !row.dismissed);
+  const [noticesReady, setNoticesReady] = useState(false);
+  useEffect(() => {
+    if (!store.discovering) setNoticesReady(true);
+  }, [store.discovering]);
+  const pendingNotice = noticesReady ? latestPointNotice(store.operations, 'pending') : undefined;
+  const successNotice = noticesReady ? latestPointNotice(store.operations, 'success') : undefined;
+  useEffect(() => {
+    const purchase = pendingNotice?.purchase;
+    if (purchase?.status !== 'PENDING_PAYMENT') return;
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.min(2147483647, Math.max(0, Date.parse(purchase.expiresAt) - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [pendingNotice?.purchase]);
   const movements = [...store.movements].sort((a, b) =>
     BigInt(a.version) > BigInt(b.version) ? -1 : BigInt(a.version) < BigInt(b.version) ? 1 : 0,
   );
@@ -92,11 +97,10 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
     PREMIUM_REWARD: 'Recompensa Premium',
     COMPENSATION: 'Ajuste de puntos',
   };
-  const card = (row: (typeof store.operations)[number], hidden = false) => (
+  const card = (row: (typeof store.operations)[number]) => (
     <PointPurchaseCard
       key={row.intent.key}
       row={row}
-      archived={hidden}
       blocked={blocked || store.creatingKey !== null}
       onCheck={() => void store.check(row.intent.key)}
       onContinue={() => void store.continuePayment(row.intent.key)}
@@ -185,29 +189,8 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
             Podés reintentar en {Math.max(0, Math.ceil((store.retryAt - now) / 1000))} segundos.
           </Text>
         )}
-        {notices.map((row) => card(row))}
-        {archived.length > 0 && (
-          <View style={styles.section}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Compras pendientes"
-              accessibilityState={{ expanded: pendingExpanded }}
-              onPress={() => setPendingExpanded((v) => !v)}
-              style={styles.accordion}
-            >
-              <Clock color={colors.warning} size={20} />
-              <Text style={styles.accordionTitle}>Compras pendientes ({archived.length})</Text>
-              <ChevronDown
-                color={colors.textSecondary}
-                size={18}
-                style={{ transform: [{ rotate: pendingExpanded ? '180deg' : '0deg' }] }}
-              />
-            </Pressable>
-            {pendingExpanded && (
-              <View style={styles.sectionBody}>{archived.map((row) => card(row, true))}</View>
-            )}
-          </View>
-        )}
+        {pendingNotice && !pendingNotice.dismissed && card(pendingNotice)}
+        {successNotice && !successNotice.dismissed && card(successNotice)}
         <Text accessibilityRole="header" style={styles.heading}>
           Elegí tus puntos
         </Text>
@@ -258,8 +241,8 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
           })}
         </View>
         <Text style={styles.muted}>
-          Comprar inicia una compra nueva. Para una compra anterior, usá Consultar estado, Continuar
-          en Mercado Pago o Retomar pago.
+          Comprar inicia una compra nueva e independiente. Ocultar un aviso no cancela el pago ni
+          interrumpe su verificación.
         </Text>
         <Text style={styles.muted}>
           El pago se completa en el navegador. Volver a Discordia no confirma el pago: los puntos se

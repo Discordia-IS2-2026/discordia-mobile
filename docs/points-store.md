@@ -49,13 +49,32 @@ reenvían POST automáticamente ni sustituyen claves. El listado vincula una
 respuesta perdida por la clave original e incorpora compras de otros dispositivos.
 Los intentos locales ausentes del listado no se eliminan.
 
-La X guarda `discordia.points.dismissed.v1:<actor>:<purchaseId>` = `1`.
-Es una preferencia visual, no una cancelación. Las compras permanecen en
-**Compras pendientes**, cerrado por defecto. El descarte se conserva tras reinicio
-y logout/login; no se comparte con otros dispositivos. Una acreditación posterior
-o necesidad de revisión puede mostrar un aviso nuevo. Si falla la escritura, el
-aviso no se oculta como si hubiera sido guardado. No borrar los datos de la app
-para resolver un pago incierto.
+Solo se muestran hasta dos avisos: uno pendiente de la **última intención entre
+todas las compras** y un éxito por la acreditación nueva más reciente. Si esa
+última intención se acredita, vence, termina o se descarta, no reaparece una
+pendiente anterior. No hay acordeón de compras pendientes ni avisos históricos
+o vencidos. Las operaciones anteriores siguen guardadas y reconciliándose.
+
+La X de un pendiente conserva la clave existente
+`discordia.points.dismissed.v1:<actor>:<purchaseId>`; un éxito usa
+`discordia.points.dismissed-success.v1:<actor>:<purchaseId>`. Ambas preferencias
+persisten tras reinicios y logout/login, separadas por cuenta, compra y tipo.
+No se sincronizan entre dispositivos. Descartar un pendiente no impide que su
+acreditación posterior muestre un éxito; descartar el éxito sí evita que reaparezca.
+Una X pendiente que termina de guardarse después de acreditarse no oculta el éxito.
+
+Los recibos de avisos `discordia.points.notices.v1:<actor>:...` registran si la
+compra se inició localmente, se observó sin acreditar o se recuperó ya acreditada.
+Son metadatos visuales, no estados financieros ni saldos. Recuperar una compra
+histórica ya pagada no genera éxito; observar una acreditación de una intención
+local o de una compra antes pendiente sí lo permite, aunque sea antigua.
+Se conserva además la fecha de creación para mantener el orden tras reiniciar
+si falla una consulta de detalle. Un timer local oculta el aviso al vencer,
+sin cancelar ni detener la verificación del pago.
+La selección inicial espera la recuperación de compras para no mostrar una
+pendiente anterior mientras se carga la última. Los refrescos posteriores
+conservan los datos existentes. Si falla guardar el descarte, el aviso sigue
+visible con un error. No borrar datos de la app para resolver un pago incierto.
 
 ## Navegador, retorno y ciclo de vida
 
@@ -89,7 +108,7 @@ Pantalla completa con safe areas, grilla de dos columnas calculada según el anc
 disponible, catálogo por precio ascendente, iconos crecientes y bonus calculado
 con BigInt respecto de la tarifa básica real. Botones de al menos 48 dp, texto y
 tamaño estables con indicador superpuesto; saldo e historial previos quedan
-visibles durante la actualización. Un único ScrollView contiene ambos acordeones;
+visibles durante la actualización. Un único ScrollView contiene los avisos y el acordeón de historial;
 no hay alturas fijas ni scrolls verticales anidados.
 
 El historial carga 20 movimientos iniciales. **Limitación compartida con Web:**

@@ -6,7 +6,13 @@ import { pointsApi } from './api';
 import type { PointMovement, PointPackage, PointPurchase, PointWallet } from './api';
 import { credited, payable, pending, pointsError, recoverable } from './state';
 import type { PointOperation } from './state';
-import { dismissPointNotice, readPointState, savePointIntent } from './storage';
+import {
+  dismissPointNotice,
+  readPointState,
+  savePointIntent,
+  registerPointNoticeIntent,
+  observePointNotice,
+} from './storage';
 
 export function usePointStore(actor: string) {
   const [operations, setOperations] = useState<PointOperation[]>([]);
@@ -44,6 +50,7 @@ export function usePointStore(actor: string) {
     historyPages = useRef(1),
     historyCursor = useRef<string | null>(null);
   const dismissed = useRef(new Set<string>());
+  const dismissedSuccess = useRef(new Set<string>());
   const slots = useRef({ active: 0, waiting: [] as (() => void)[] });
   const update = useCallback((key: string, changes: Partial<PointOperation>) => {
     rows.current = rows.current.map((row) =>
@@ -157,21 +164,18 @@ export function usePointStore(actor: string) {
       if ((revisions.current.get(key) ?? 0) > started) return latest?.purchase ?? null;
       if (latest?.purchase && credited(latest.purchase) && !credited(purchase))
         return latest.purchase;
+      const successNotice = await observePointNotice(actor, key, purchase);
+      if (!current(signal)) return null;
+      if ((revisions.current.get(key) ?? 0) > started) return find()?.purchase ?? null;
       revisions.current.set(key, ++sequence.current);
       update(key, {
         intent,
         purchase,
         error: undefined,
-        dismissed:
-          pending(purchase) &&
-          !purchase.reviewRequired &&
-          purchase.checkout?.status !== 'REVIEW_REQUIRED'
-            ? dismissed.current.has(purchase.id)
-            : latest?.purchase?.status === purchase.status &&
-                latest.purchase.creditedAt === purchase.creditedAt &&
-                latest.purchase.reviewRequired === purchase.reviewRequired
-              ? latest.dismissed
-              : false,
+        successNotice,
+        dismissed: credited(purchase)
+          ? dismissedSuccess.current.has(purchase.id)
+          : dismissed.current.has(purchase.id),
       });
       return purchase;
     },
@@ -244,12 +248,20 @@ export function usePointStore(actor: string) {
         if (!current(signal)) return false;
         // Dismissal is monotonic: an older async read must not undo a just-persisted X.
         dismissed.current = new Set([...dismissed.current, ...saved.dismissed]);
+        dismissedSuccess.current = new Set([
+          ...dismissedSuccess.current,
+          ...saved.dismissedSuccess,
+        ]);
         for (const intent of saved.intents) {
           const known = rows.current.find((r) => r.intent.key === intent.key);
           if (!known)
             rows.current = [
               ...rows.current,
-              { intent, dismissed: !!intent.purchaseId && saved.dismissed.has(intent.purchaseId) },
+              {
+                intent,
+                noticeStartedAt: saved.started.get(intent.key),
+                dismissed: !!intent.purchaseId && saved.dismissed.has(intent.purchaseId),
+              },
             ];
         }
         setOperations(rows.current);
@@ -358,9 +370,10 @@ export function usePointStore(actor: string) {
     setError(null);
     try {
       await savePointIntent(actor, intent); // Must reach disk before any POST.
+      const noticeStartedAt = await registerPointNoticeIntent(actor, key);
       if (!current(signal)) return;
       if (!previous) {
-        rows.current = [...rows.current, { intent }];
+        rows.current = [...rows.current, { intent, noticeStartedAt }];
         setOperations(rows.current);
       }
       update(key, { creating: true, error: undefined });
@@ -415,12 +428,18 @@ export function usePointStore(actor: string) {
     const row = rows.current.find((r) => r.intent.key === key);
     const signal = session.current.signal;
     if (!row || !current(signal)) return;
-    if (pending(row.purchase) && row.intent.purchaseId) {
+    if (row.intent.purchaseId) {
+      const type = row.purchase && credited(row.purchase) ? 'success' : 'pending';
       try {
-        await dismissPointNotice(actor, row.intent.purchaseId);
+        await dismissPointNotice(actor, row.intent.purchaseId, type);
         if (!current(signal)) return;
-        dismissed.current.add(row.intent.purchaseId);
-        update(key, { dismissed: true });
+        (type === 'pending' ? dismissed.current : dismissedSuccess.current).add(
+          row.intent.purchaseId,
+        );
+        // A delayed X for a pending must not hide a newly-confirmed success.
+        const latest = rows.current.find((r) => r.intent.key === key);
+        if ((latest?.purchase && credited(latest.purchase) ? 'success' : 'pending') === type)
+          update(key, { dismissed: true });
       } catch {
         if (current(signal))
           update(key, { error: 'No pudimos guardar tu preferencia. El aviso sigue visible.' });

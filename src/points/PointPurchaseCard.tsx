@@ -21,11 +21,9 @@ export function PointPurchaseCard({
   onContinue,
   onRetry,
   onDismiss,
-  archived = false,
 }: {
   row: PointOperation;
   blocked: boolean;
-  archived?: boolean;
   onCheck: () => void;
   onContinue: () => void;
   onRetry: () => void;
@@ -70,7 +68,7 @@ export function PointPurchaseCard({
             style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}
           />
         </Pressable>
-        {!archived && (!waiting || row.intent.purchaseId) && (
+        {(!waiting || row.intent.purchaseId) && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Cerrar aviso de compra"

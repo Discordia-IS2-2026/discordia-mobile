@@ -15,6 +15,50 @@ export interface PointOperation {
   creating?: boolean;
   error?: string;
   dismissed?: boolean;
+  successNotice?: boolean;
+  noticeStartedAt?: number;
+}
+interface NoticeCandidate {
+  intent: PointIntent;
+  purchase?: PointPurchase;
+  error?: string;
+  noticeStartedAt?: number;
+  successNotice?: boolean;
+}
+/** Pending belongs to the newest intention, even if it is already terminal or dismissed. */
+export function latestPointNotice<T extends NoticeCandidate>(
+  rows: T[],
+  type: 'pending' | 'success',
+  now = Date.now(),
+): T | undefined {
+  const candidates =
+    type === 'success'
+      ? rows.filter((row) => row.purchase && credited(row.purchase) && row.successNotice)
+      : rows;
+  const time = (row: T) =>
+    type === 'success'
+      ? Date.parse(row.purchase!.creditedAt!)
+      : row.purchase
+        ? Date.parse(row.purchase.createdAt)
+        : (row.noticeStartedAt ?? 0);
+  const latest = candidates.reduce<T | undefined>(
+    (latest, row) =>
+      !latest ||
+      time(row) > time(latest) ||
+      (time(row) === time(latest) &&
+        (row.purchase?.id ?? row.intent.purchaseId ?? row.intent.key) >
+          (latest.purchase?.id ?? latest.intent.purchaseId ?? latest.intent.key))
+        ? row
+        : latest,
+    undefined,
+  );
+  if (!latest || type === 'success') return latest;
+  const p = latest.purchase;
+  const waiting = p
+    ? (p.status === 'PENDING_PAYMENT' && Date.parse(p.expiresAt) > now) ||
+      (p.status === 'PAYMENT_CONFIRMED' && !credited(p))
+    : !latest.intent.purchaseId || !!latest.error;
+  return waiting ? latest : undefined;
 }
 export const credited = (p: PointPurchase) =>
   p.status === 'PAYMENT_CONFIRMED' && p.creditedAt !== null;
