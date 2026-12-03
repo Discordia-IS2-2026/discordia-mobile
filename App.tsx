@@ -54,6 +54,7 @@ import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { PremiumScreen } from "./src/screens/PremiumScreen";
+import { PointsScreen } from "./src/screens/PointsScreen";
 import { PremiumProvider } from "./src/premium/PremiumProvider";
 import { SecurityScreen } from "./src/screens/SecurityScreen";
 import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
@@ -155,6 +156,8 @@ function AuthenticatedContent() {
       return <ProfileScreen />;
     case "premium":
       return <PremiumScreen back={route.back} />;
+    case "points":
+      return <PointsScreen back={route.back} />;
     case "security":
       return <SecurityScreen back={route.back} />;
     case "sounds":

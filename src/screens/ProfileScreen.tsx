@@ -35,6 +35,7 @@ import {
   CalendarIcon,
   CameraIcon,
   LogOutIcon,
+  GiftIcon,
   XIcon,
 } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
@@ -441,6 +442,20 @@ export function ProfileScreen() {
 
           <PresenceStatusCard />
           <PushPreferencesCard />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Tienda de puntos"
+            accessibilityHint="Consultar saldo, comprar puntos e historial de movimientos"
+            onPress={() => go({ name: 'points', back: { name: 'profile' } })}
+            style={styles.securityRow}
+          >
+            <GiftIcon size={22} color={colors.accentSoft} />
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Tienda de puntos</Text>
+              <Text style={styles.securitySubtitle}>Saldo, paquetes e historial</Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
           <Pressable
             accessibilityHint="Consultar Premium y administrar su renovación"
             onPress={() => go({ name: 'premium' })}

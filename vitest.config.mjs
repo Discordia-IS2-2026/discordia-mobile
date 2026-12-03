@@ -131,6 +131,8 @@ export default {
       "scripts/serverBoosts.test.tsx",
       "scripts/composerPicker.test.tsx",
       "scripts/premium.test.tsx",
+      "scripts/points.test.tsx",
+      "scripts/pointsApi.test.ts",
       "scripts/publicPremium.test.tsx",
       "scripts/metrics.test.tsx",
       "scripts/platformStatus.test.tsx",

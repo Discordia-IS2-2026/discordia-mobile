@@ -67,6 +67,7 @@ export type Route =
   | { name: "profile" }
   /** Premium returns to its entry screen, preserving revocation checks on `back`. */
   | { name: "premium"; back?: Route }
+  | { name: "points"; back?: Route }
   /** Seguridad de la cuenta (2FA). `back`: a dónde vuelve "‹"; sin él, al perfil. */
   | { name: "security"; back?: Route }
   /** Tono de llamada y sonido de mensaje (vuelve al perfil). */

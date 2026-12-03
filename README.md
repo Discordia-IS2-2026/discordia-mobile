@@ -7,6 +7,18 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ---
 
+## Tienda de puntos
+
+Disponible desde **Mi perfil → Tienda de puntos** y el regalo del rail, junto a
+Premium. Consulta catálogo, saldo y ledger en Billing por Gateway; abre el checkout
+en el navegador y recupera compras de Web/u otros dispositivos con el listado propio.
+Permite varias compras pendientes, reintentos con la misma clave, descartes visuales
+persistentes y consultas al volver al primer plano. El retorno nunca acredita puntos.
+No requiere credenciales de Mercado Pago en la app ni nuevas dependencias.
+
+Contrato, persistencia, límites del historial y pruebas:
+[docs/points-store.md](docs/points-store.md).
+
 ## Kick y Premium
 
 Para contratar Premium con cuentas de prueba de Mercado Pago, podés definir
