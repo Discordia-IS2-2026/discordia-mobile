@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 
 import {
-  ApiError,
   getUserErrorMessage,
   useAuth,
   useMembershipEvents,
@@ -60,7 +59,6 @@ export function HomeScreen() {
   const {
     unreadServerIds,
     serverMentionCount,
-    totalMentionCount,
     totalDirectUnreadCount,
     markAllRead,
   } = useUnread();

@@ -283,6 +283,9 @@ scripts/
 | `npm run android`              | `expo run:android` (build nativo + device)                          |
 | `npm run ios`                  | `expo run:ios`                                                      |
 | `npm run typecheck`            | `tsc --noEmit`                                                      |
+| `npm run lint`                 | ESLint para TypeScript, React Hooks, adaptadores y scripts           |
+| `npm test`                     | Todas las pruebas Vitest y Node, sin watch                         |
+| `npm run test:node`             | Todas las suites `scripts/*.test.mjs`, incluida la validación sintética del backend del APK |
 | `npm run test:reordering`      | Pruebas del orden, permisos, conflictos y persistencia (Node 24)    |
 | `npm run test:mentions`        | Pruebas del borrador de menciones del composer (texto visible vs. token de alambre) |
 | `npm run test:editor`          | Pruebas de edición, voz, canales, búsqueda y mensajes directos; usa Vitest del workspace Web |
@@ -290,6 +293,17 @@ scripts/
 | `npm run test:unread`          | Reconexión de no leídos al volver a primer plano                     |
 | `npm run test:direct-messages` | Pruebas de pantallas, permisos, navegación, REST y eventos privados |
 | `./scripts/build-apk.sh`       | APK release universal                                               |
+
+## Integración continua
+
+El workflow [CI](.github/workflows/ci.yml) valida cada push y pull request con
+Node 24 (`.nvmrc`, `.node-version` y `engines`), `npm ci`, ESLint, TypeScript y
+todas las suites de tests. No compila aplicaciones ni genera bundles de Metro.
+
+Core y las herramientas de tests requieren `discordia-web` como directorio
+hermano. El workflow fija una revisión compatible y puede requerir un token
+de **solo lectura del repositorio Web**, no secretos de producción.
+Ver [validaciones locales, acceso a Core y branch protection](docs/ci.md).
 
 ## Búsqueda y menciones
 
