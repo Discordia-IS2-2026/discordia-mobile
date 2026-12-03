@@ -123,7 +123,23 @@ mismo número de páginas cargadas, sin vaciar el historial ni colapsar acordeon
 
 - `npm run test:editor -- scripts/points.test.tsx scripts/pointsApi.test.ts`.
 - Suite completa `npm run test:editor`; `npm run typecheck`.
+- Con la app de desarrollo abierta en el emulador Android y Metro activo:
+  `npm run test:points:hermes` (Metro por defecto en `http://127.0.0.1:8081`,
+  configurable con `POINTS_METRO_URL`). Ejecuta los mismos casos de cantidades y
+  precios sobre el módulo real cargado en Hermes, sin operaciones de compra.
+  Verifica cero, negativos, centavos, valores fuera del rango seguro de Number y
+  bonus con multiplicaciones grandes. Un resultado en Node/Vitest no reemplaza
+  esta comprobación.
 - Suites Node existentes y bundle Metro/singletons como en `scripts/build-apk.sh`.
+
+Los puntos se agrupan como texto decimal, con puntos de miles. Los precios usan
+división y resto BigInt sobre el valor absoluto, signo separado y dos centavos
+con coma decimal (`ARS -0,01`). No se pasa BigInt ni su string a Intl.NumberFormat:
+en Hermes el primero puede lanzar `Cannot convert BigInt to number` y el segundo
+puede redondearse al convertirse internamente a Number. Las comparaciones de
+catálogo, versiones y movimientos, la validación int64 y el cálculo de bonus
+conservan BigInt; los datos de API y almacenamiento conservan strings. Los Number
+de `storage.ts` se usan para timestamps de avisos, no para puntos ni precios.
 
 Para prueba manual **sandbox autorizado**, actualizar Billing/Gateway con el
 listado, habilitar checkout de Puntos y usar credenciales de prueba en backend.

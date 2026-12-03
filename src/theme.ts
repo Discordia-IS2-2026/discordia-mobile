@@ -21,6 +21,12 @@ export const colors = {
   accentHover: '#8f73ff',
   accentSoft: '#a855f7',
   accentPink: '#ec4899',
+  // Premium: native equivalents of Web's primary surface and Mercado Pago brand.
+  premiumSurface: '#1c1830',
+  premiumBorder: '#818cf8',
+  premiumIcon: '#a5b4fc',
+  mercadoPago: '#009ee3',
+  onMercadoPago: '#071e2c',
 
   // Estados
   danger: '#e5484d',
@@ -37,6 +43,9 @@ export const colors = {
   // Badge de menciones: contraste AA con texto blanco.
   mention: '#ec4899',
 } as const;
+
+// Web tone-premium: indigo-600 → violet-600 → fuchsia-600.
+export const premiumGradient = ['#4f46e5', '#7c3aed', '#c026d3'] as const;
 
 /** Paleta determinística para avatares sin imagen. */
 export const avatarPalette = [

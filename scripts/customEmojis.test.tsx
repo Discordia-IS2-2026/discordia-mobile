@@ -37,6 +37,7 @@ beforeEach(() => resetEmojiCache());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("borrador con emojis personalizados", () => {
@@ -136,11 +137,11 @@ describe("hoja de emojis del servidor (desde el + del composer)", () => {
       canceled: false,
       assets: [{ uri: "file:///party.png", mimeType: "image/png", fileSize: 3, fileName: "party.png" }],
     });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob([new Uint8Array(3)]))));
-    vi.spyOn(mediaApi, "presign").mockResolvedValue({
+    vi.stubGlobal("fetch", vi.fn(async () => ({ blob: async () => new Blob([new Uint8Array(3)]) })));
+    const presign = vi.spyOn(mediaApi, "presign").mockResolvedValue({
       upload_url: "u", public_url: "p", object_key: "emoji/k.png", expires_in_seconds: 300,
     });
-    vi.spyOn(mediaApi, "uploadToPresignedUrl").mockResolvedValue();
+    const upload = vi.spyOn(mediaApi, "uploadToPresignedUrl").mockResolvedValue();
     const create = vi.spyOn(serversApi, "createEmoji").mockResolvedValue(emoji(2, "party"));
     const remove = vi.spyOn(serversApi, "deleteEmoji").mockResolvedValue();
     renderSheet();
@@ -151,6 +152,12 @@ describe("hoja de emojis del servidor (desde el + del composer)", () => {
     await waitFor(() => expect(screen.getByLabelText("Nombre del emoji")).toHaveValue("party"));
     fireEvent.click(screen.getByRole("button", { name: "Cargar emoji" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(server.id, "party", "emoji/k.png"));
+    expect(presign).toHaveBeenCalledWith("emoji", { contentType: "image/png", sizeBytes: 3 });
+    const [, uploadedFile, uploadedType] = upload.mock.calls[0];
+    expect(uploadedFile).toBeInstanceOf(Blob);
+    expect((uploadedFile as Blob).size).toBe(3);
+    expect((uploadedFile as Blob).type).toBe("image/png");
+    expect(uploadedType).toBe("image/png");
     expect(await screen.findByText("2 de 50")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
@@ -158,6 +165,5 @@ describe("hoja de emojis del servidor (desde el + del composer)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Eliminar emoji" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(server.id, ID(1)));
     expect(await screen.findByText("1 de 50")).toBeInTheDocument();
-    vi.unstubAllGlobals();
   });
 });

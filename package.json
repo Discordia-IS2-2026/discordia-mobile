@@ -63,6 +63,7 @@
     "test:mentions": "node --experimental-strip-types --test scripts/mentionDraft.test.mjs",
     "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
     "test:editor": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs",
+    "test:points:hermes": "node scripts/pointFormatting.hermes.mjs",
     "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs scripts/voiceVolume.test.mjs",
     "test:direct-messages": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx",
     "test:core": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/coreRoles.test.ts scripts/roles.test.tsx"

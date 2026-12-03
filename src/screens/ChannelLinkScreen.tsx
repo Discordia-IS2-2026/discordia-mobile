@@ -67,7 +67,16 @@ export function ChannelLinkScreen({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: insets.top + spacing.md,
+            paddingLeft: insets.left + spacing.md,
+            paddingRight: insets.right + spacing.md,
+          },
+        ]}
+      >
         <Pressable
           accessibilityLabel="Volver"
           accessibilityRole="button"
@@ -78,7 +87,16 @@ export function ChannelLinkScreen({
         </Pressable>
         <Text style={styles.title}>Abriendo canal</Text>
       </View>
-      <View style={styles.center}>
+      <View
+        style={[
+          styles.center,
+          {
+            paddingBottom: insets.bottom + spacing.xl,
+            paddingLeft: insets.left + spacing.xl,
+            paddingRight: insets.right + spacing.xl,
+          },
+        ]}
+      >
         {failure ? (
           <>
             <Text accessibilityRole="alert" style={styles.error}>

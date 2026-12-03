@@ -25,7 +25,8 @@ import { pointsApi } from '../src/points/api';
 import type { PointPurchase, PointPurchases } from '../src/points/api';
 import { usePointStore } from '../src/points/usePointStore';
 import { readPointState, savePointIntent, observePointNotice } from '../src/points/storage';
-import { pointPackageBonus, pointPrice } from '../src/points/state';
+import { pointNumber, pointPackageBonus, pointPrice } from '../src/points/state';
+import { pointNumberCases, pointPriceCases } from './pointFormatting.cases';
 
 vi.mock('react-native', () => import('./nativeTestHost'));
 vi.mock('react-native-safe-area-context', () => ({
@@ -158,6 +159,36 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it.each(pointNumberCases)('formats points %s exactly as %s', (value, expected) => {
+  expect(pointNumber(value)).toBe(expected);
+});
+
+it.each(pointPriceCases)('formats minor units %s in %s exactly as %s', (value, currency, expected) => {
+  expect(pointPrice(value, currency)).toBe(expected);
+});
+
+it('renders the store without Intl.NumberFormat, preserving large balances and cents', async () => {
+  vi.spyOn(Intl, 'NumberFormat').mockImplementation(() => {
+    throw new TypeError('Intl.NumberFormat must not format point values');
+  });
+  vi.mocked(pointsApi.wallet).mockResolvedValue({ balance: '9223372036854775807', version: '0' });
+  vi.mocked(pointsApi.packages).mockResolvedValue([
+    { ...pack, points: '9007199254740993', amountMinor: '9223372036854775807' },
+  ]);
+  render(<Tree />);
+  await ready();
+  expect(screen.getByText('9.223.372.036.854.775.807')).toBeVisible();
+  expect(screen.getByText('9.007.199.254.740.993')).toBeVisible();
+  expect(screen.getByText('ARS 92.233.720.368.547.758,07')).toBeVisible();
+});
+
+it('keeps bonus multiplication and percentages exact beyond safe Number precision', () => {
+  expect(pointPackageBonus(
+    { ...pack, points: '9223372036854775807', amountMinor: '100' },
+    { ...pack, points: '1', amountMinor: '100' },
+  )).toBe('922337203685477580600');
+});
+
 it('uses the dynamic catalog, price ordering and real bonus ratios; accordions start closed', async () => {
   const popular = { ...pack, id: idB, name: 'Popular', points: '550', amountMinor: '500000' };
   vi.mocked(pointsApi.packages).mockResolvedValue([popular, pack]);
@@ -170,6 +201,10 @@ it('uses the dynamic catalog, price ordering and real bonus ratios; accordions s
   ]);
   expect(screen.getByText('+10 % de puntos extra')).toBeVisible();
   expect(screen.getByText('ARS 1.000,00')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Volver' })).toHaveTextContent('Volver');
+  expect(screen.getByRole('button', { name: 'Actualizar saldo e historial' })).toHaveTextContent('Actualizar');
+  expect(screen.getByText('El pago se realiza a través de Mercado Pago. Tus puntos se acreditarán cuando se confirme el pago')).toBeVisible();
+  expect(screen.queryByText(/independiente|Ocultar un aviso|Billing|reconcili|idempoten/i)).toBeNull();
   expect(screen.getByRole('button', { name: 'Historial de movimientos' })).toHaveAttribute(
     'aria-expanded',
     'false',

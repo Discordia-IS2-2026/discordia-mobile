@@ -269,7 +269,7 @@ export function usePointStore(actor: string) {
       } catch {
         if (current(signal))
           setStorageError(
-            'No pudimos recuperar tus intentos guardados. No borres los datos de la app si tenés pagos pendientes.',
+            'No pudimos recuperar tus compras pendientes. No borres los datos de la app si tenés pagos pendientes.',
           );
       }
       const included = new Set<string>();
@@ -311,7 +311,7 @@ export function usePointStore(actor: string) {
       } catch (caught) {
         if (current(signal)) {
           setPurchasesError(
-            'No pudimos recuperar todas tus compras. Conservamos los intentos guardados. ' +
+            'No pudimos recuperar todas tus compras. ' +
               pointsError(caught),
           );
           noteCooldown(caught);
@@ -417,7 +417,7 @@ export function usePointStore(actor: string) {
       if (current(signal))
         update(key, {
           error:
-            'No pudimos abrir Mercado Pago. Podés continuar este mismo checkout sin comprar de nuevo.',
+            'No pudimos abrir Mercado Pago. Podés retomar el pago sin comprar de nuevo.',
         });
     } finally {
       opening.current = false;
