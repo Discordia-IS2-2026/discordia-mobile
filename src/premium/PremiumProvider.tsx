@@ -297,7 +297,11 @@ function PremiumSession({ children }: { children: ReactNode }) {
       checkoutKey.current = { planId, key: randomUUID() };
     try {
       const subscription = await billingApi.startCheckout(
-        { planId, payerEmail: user!.email },
+        {
+          planId,
+          payerEmail:
+            process.env.EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL?.trim() || user!.email,
+        },
         checkoutKey.current.key,
       );
       if (!current()) return;

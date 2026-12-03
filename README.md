@@ -9,6 +9,14 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ## Kick y Premium
 
+Para contratar Premium con cuentas de prueba de Mercado Pago, podés definir
+`EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL` en `.env` (ver `.env.example`). Reemplaza
+únicamente el correo del pagador enviado al checkout, no el usuario autenticado.
+Sin valor se utiliza el correo de la cuenta de Discordia. Expo incorpora esta
+variable al bundle: reiniciá Metro o reconstruí la APK después de cambiarla.
+No configurar el reemplazo para pagos reales. La tienda de puntos todavía no
+está implementada en Mobile.
+
 - En **Miembros**, abrí las opciones de otro miembro y elegí **Expulsar del
   servidor**. Solo owner/ADMINISTRATOR ven esta acción; Servers valida la jerarquía
   vigente. La confirmación aclara que puede regresar con una invitación y no crea

@@ -126,6 +126,7 @@ const ready = () =>
   );
 
 beforeEach(() => {
+  vi.stubEnv("EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL", "");
   configureDiscordia({
     apiUrl: "https://gateway.invalid",
     messagingUrl: "https://gateway.invalid",
@@ -144,12 +145,27 @@ beforeEach(() => {
   vi.spyOn(Alert, "alert");
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 describe("Native Premium", () => {
+  it.each([
+    [" test_user_2200669740152402947@testuser.com ", "test_user_2200669740152402947@testuser.com"],
+    ["   ", "ana@example.test"],
+  ])("uses the configured test payer email or the account email when empty (%s)", async (override, email) => {
+    vi.stubEnv("EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL", override);
+    render(<Tree />);
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Continuar con Mercado Pago" }));
+    await waitFor(() => expect(billingApi.startCheckout).toHaveBeenCalledExactlyOnceWith(
+      { planId: plan.id, payerEmail: email }, expect.any(String),
+    ));
+    expect(screen.queryByRole("img", { name: "Discordia Premium" })).not.toBeInTheDocument();
+  });
+
   it("uses a new checkout key only after Billing confirms a failed previous subscription", async () => {
     render(<Tree />);
     await ready();
