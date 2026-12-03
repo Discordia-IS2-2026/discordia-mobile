@@ -6,6 +6,8 @@ import { createElement } from "react";
 const Icon = () => createElement("span");
 
 export const ArrowLeft = Icon;
+export const Ban = Icon;
+export const UserMinus = Icon;
 export const BarChart3 = Icon;
 export const Bell = Icon;
 export const Calendar = Icon;

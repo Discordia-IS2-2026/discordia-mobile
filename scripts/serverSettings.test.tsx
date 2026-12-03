@@ -10,6 +10,7 @@ import {
   UnreadProvider,
   configureDiscordia,
   createMemoryStorage,
+  storeSession,
 } from "@discordia/core";
 import type {
   AuthContextValue,
@@ -51,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   listChannels: vi.fn(),
   listCategories: vi.fn(),
   getDefaultPermissions: vi.fn(),
+  getAuditLogParticipants: vi.fn(),
   update: vi.fn(),
   uploadImage: vi.fn(),
   requestPermission: vi.fn(),
@@ -73,6 +75,7 @@ vi.mock("@discordia/core", async (importOriginal) => {
       listChannels: mocks.listChannels,
       listCategories: mocks.listCategories,
       getDefaultPermissions: mocks.getDefaultPermissions,
+      getAuditLogParticipants: mocks.getAuditLogParticipants,
       update: mocks.update,
     },
     mediaApi: { ...actual.mediaApi, uploadImage: mocks.uploadImage },
@@ -234,6 +237,7 @@ beforeEach(() => {
     canManage: true,
   });
   mocks.update.mockReset();
+  mocks.getAuditLogParticipants.mockReset().mockResolvedValue({ actorIds: [], userIds: [] });
   mocks.uploadImage.mockReset();
   mocks.requestPermission.mockReset().mockResolvedValue({ granted: true });
   mocks.launchImageLibrary.mockReset();
@@ -269,6 +273,33 @@ afterEach(() => {
 });
 
 describe("ServerScreen: información del servidor (SCRUM-53)", () => {
+  it("abre auditoría desde los ajustes y vuelve al mismo panel", async () => {
+    storeSession({ user: auth.user!, access_token: "token", refresh_token: "refresh", expires_in: 3600 });
+    renderApp(<ServerScreen server={alpha} />);
+    const settings = await openSettings();
+    expect(await within(settings).findByLabelText("Apartado de registro de auditoría")).toBeVisible();
+    fireEvent.click(await within(settings).findByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    }));
+    const auditDialog = within(screen.getAllByRole("dialog").at(-1)!);
+    expect(await auditDialog.findByText("Registro de auditoría")).toBeVisible();
+    expect(await auditDialog.findByText("No hay acciones de moderación registradas.")).toBeVisible();
+    fireEvent.click(auditDialog.getByRole("button", { name: "Volver a administrar servidor" }));
+    expect(await screen.findByText("Ajustes del servidor")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ver registro de auditoría del servidor" })).toBeVisible();
+  });
+
+  it("oculta auditoría si falla la consulta de permisos", async () => {
+    mocks.getDefaultPermissions.mockRejectedValue(new ApiError("unavailable", 503, null));
+    renderApp(<ServerScreen server={alpha} />);
+    const settings = await openSettings();
+    await within(settings).findByRole("alert");
+    expect(within(settings).queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).toBeNull();
+    expect(mocks.getAuditLogParticipants).not.toHaveBeenCalled();
+  });
+
   it("los permisos para todos los miembros no ofrecen los que solo se conceden con un rol", async () => {
     renderApp(<ServerScreen server={alpha} />);
     const dialog = await openSettings();
@@ -291,6 +322,9 @@ describe("ServerScreen: información del servidor (SCRUM-53)", () => {
     await waitFor(() => expect(mocks.getDefaultPermissions).toHaveBeenCalled());
     expect(within(dialog).queryByText("Información del servidor")).toBeNull();
     expect(within(dialog).queryByRole("textbox", { name: "Nombre del servidor" })).toBeNull();
+    expect(within(dialog).queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).toBeNull();
   });
 
   it("guarda solo el nombre y lo muestra en la cabecera y el rail sin esperar el socket", async () => {

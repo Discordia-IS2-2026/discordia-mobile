@@ -63,6 +63,7 @@ import { NotificationSettingsOptions } from "../components/NotificationSettingsO
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { LoadingStatus } from "../components/LoadingStatus";
+import { AuditLogScreen } from "./AuditLogScreen";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -112,6 +113,7 @@ function SettingsModal({
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const metricInsets = useSafeAreaInsets();
   const notificationSettings = useNotificationSettings();
   // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
@@ -338,6 +340,24 @@ function SettingsModal({
               <Text style={styles.secondaryButtonText}>Roles</Text>
             </Pressable>
 
+            {permissions?.canManage && (
+              <View accessibilityLabel="Apartado de registro de auditoría">
+                <Text style={styles.sectionTitle}>Registro de auditoría</Text>
+                <Text style={styles.sectionHint}>
+                  Consultá las medidas de moderación, sus responsables y los usuarios afectados.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver registro de auditoría del servidor"
+                  disabled={isSavingProfile || isSavingPermissions}
+                  onPress={() => setAuditOpen(true)}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Ver registro de auditoría</Text>
+                </Pressable>
+              </View>
+            )}
+
             <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
             <Text style={styles.sectionHint}>
               Revisa las solicitudes pendientes enviadas o recibidas.
@@ -372,6 +392,11 @@ function SettingsModal({
           </Pressable>
         </View>
       </View>
+      {auditOpen && permissions?.canManage && (
+        <Modal animationType="slide" visible onRequestClose={() => setAuditOpen(false)}>
+          <AuditLogScreen server={server} onBack={() => setAuditOpen(false)} />
+        </Modal>
+      )}
     </Modal>
   );
 }

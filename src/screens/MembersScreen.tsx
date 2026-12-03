@@ -476,19 +476,6 @@ export function MembersScreen({ server }: MembersScreenProps) {
           <ChevronDownIcon size={16} />
         </View>
 
-        {canModerate && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ver registro de auditoría del servidor"
-            onPress={() => go({ name: "audit-log", server })}
-            style={[
-              styles.headerAction,
-              { alignSelf: "flex-start", margin: 12 },
-            ]}
-          >
-            <Text style={styles.headerActionText}>Registro de auditoría</Text>
-          </Pressable>
-        )}
         {error && (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>
