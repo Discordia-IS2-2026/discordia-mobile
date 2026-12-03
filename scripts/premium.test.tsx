@@ -153,6 +153,24 @@ afterEach(() => {
 
 describe("Native Premium", () => {
   it.each([
+    [1, "MONTHS", "999999", "ARS 9.999,99 / mes"],
+    [3, "MONTHS", "999999", "ARS 9.999,99 / 3 meses"],
+    [1, "DAYS", "999999", "ARS 9.999,99 / día"],
+    [7, "DAYS", "999999", "ARS 9.999,99 / 7 días"],
+    [1, "MONTHS", "9223372036854775807", "ARS 92.233.720.368.547.758,07 / mes"],
+  ] as const)("shows the real plan duration and exact price (%s %s)", async (frequency, interval, amountMinor, expected) => {
+    vi.mocked(billingApi.listPlans).mockResolvedValue([{ ...plan, frequency, interval, amountMinor }]);
+    const { container } = render(<Tree />);
+    await ready();
+    expect(screen.getByText(expected)).toBeVisible();
+    expect(screen.getByText("No tenés una suscripción Premium activa")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent("Volver");
+    expect(screen.getByRole("button", { name: "Actualizar estado" })).toHaveTextContent("Actualizar");
+    expect(screen.getByText("El pago se realiza a través de Mercado Pago. Tu suscripción se activará cuando se confirme el pago")).toBeVisible();
+    expect(container.textContent).not.toMatch(/Billing|mes\(es\)|día\(s\)|reconcili|idempoten/i);
+  });
+
+  it.each([
     [" test_user_2200669740152402947@testuser.com ", "test_user_2200669740152402947@testuser.com"],
     ["   ", "ana@example.test"],
   ])("uses the configured test payer email or the account email when empty (%s)", async (override, email) => {
@@ -243,7 +261,7 @@ describe("Native Premium", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continuar con Mercado Pago" }),
     );
-    await screen.findByText(/El pago todavía no está confirmado/);
+    await screen.findByText(/Tu pago está pendiente de confirmación/);
     vi.mocked(billingApi.getBenefits).mockResolvedValue({
       active: true,
       validUntil: until(),
@@ -254,7 +272,7 @@ describe("Native Premium", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
     await screen.findByRole("img", { name: "Discordia Premium" });
-    expect(screen.queryByText(/El pago todavía no está confirmado/)).toBeNull();
+    expect(screen.queryByText(/Tu pago está pendiente de confirmación/)).toBeNull();
     let resolve!: (value: PremiumBenefits) => void;
     vi.mocked(billingApi.getBenefits).mockImplementationOnce(
       () =>
@@ -504,7 +522,7 @@ describe("Native Premium", () => {
     expect(
       screen.queryByRole("img", { name: "Discordia Premium" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/pago todavía no está confirmado/)).toBeVisible();
+    expect(screen.getByText(/Tu pago está pendiente de confirmación/)).toBeVisible();
   });
 
   it("returning from the browser refetches Billing without granting Premium or auto-submitting another payment", async () => {
@@ -526,7 +544,7 @@ describe("Native Premium", () => {
       screen.queryByRole("img", { name: "Discordia Premium" }),
     ).not.toBeInTheDocument();
     expect(billingApi.startCheckout).toHaveBeenCalledOnce();
-    expect(screen.getByText(/contratación abierta/)).toBeVisible();
+    expect(screen.getByText(/Tu suscripción está pendiente de pago o de confirmación/)).toBeVisible();
     vi.mocked(billingApi.getBenefits).mockResolvedValue({
       active: true,
       validUntil: until(),
@@ -590,7 +608,7 @@ describe("Native Premium", () => {
       ).not.toBeInTheDocument();
       if (resultStatus === "PENDING_VERIFICATION")
         expect(
-          screen.getByText("Cancelación pendiente de verificación."),
+          screen.getByText("Tu cancelación está pendiente de confirmación."),
         ).toBeVisible();
     },
   );
@@ -663,14 +681,14 @@ describe("Native Premium", () => {
       "estado de Premium no está confirmado",
     );
     expect(
-      screen.queryByText("Sin cobertura Premium vigente"),
+      screen.queryByText("No tenés una suscripción Premium activa"),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Continuar con Mercado Pago" }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Actualizar estado" }));
     await ready();
-    expect(screen.getByText("Sin cobertura Premium vigente")).toBeVisible();
+    expect(screen.getByText("No tenés una suscripción Premium activa")).toBeVisible();
   });
 
   it("reuses the checkout request key after a network error and resumes an existing checkout if the browser fails", async () => {
@@ -812,7 +830,7 @@ describe("Premium navigation after merging the rail entry", () => {
   it("keeps profile as the default return destination", async () => {
     renderNavigation();
     await ready();
-    fireEvent.click(screen.getByRole("button", { name: "Volver al perfil" }));
+    fireEvent.click(screen.getByRole("button", { name: "Volver" }));
     expect(screen.getByTestId("destination")).toHaveTextContent("profile");
   });
 

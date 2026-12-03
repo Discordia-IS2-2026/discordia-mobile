@@ -19,6 +19,9 @@ import {
   usePremium,
 } from "../premium/PremiumProvider";
 import { colors, radius, spacing } from "../theme";
+import { ScreenBackButton } from "../components/ScreenBackButton";
+import { RefreshButton } from "../components/RefreshButton";
+import { formatMoney } from "../formatAmount";
 
 /** Hosted checkout only. Returning to the app never grants paid coverage. */
 export function PremiumScreen({ back }: { back?: Route }) {
@@ -79,21 +82,19 @@ export function PremiumScreen({ back }: { back?: Route }) {
     <View
       style={[
         styles.screen,
-        { paddingTop: insets.top, paddingBottom: insets.bottom },
+        {
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={back ? "Volver" : "Volver al perfil"}
+      <ScreenBackButton
         disabled={busy}
         onPress={() => go(back ?? { name: "profile" })}
-        style={styles.button}
-      >
-        <Text style={styles.text}>
-          {back ? "‹ Volver" : "‹ Volver al perfil"}
-        </Text>
-      </Pressable>
-      <ScrollView contentContainerStyle={styles.content}>
+      />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Crown size={28} color={colors.accentSoft} />
         <Text style={styles.title}>Discordia Premium</Text>
         <Text style={styles.muted}>Insignia Premium para tu perfil.</Text>
@@ -113,15 +114,14 @@ export function PremiumScreen({ back }: { back?: Route }) {
               <Text style={styles.text}>
                 {isPremium
                   ? "Premium vigente"
-                  : "Sin cobertura Premium vigente"}
+                  : "No tenés una suscripción Premium activa"}
               </Text>
               {date && (
                 <Text style={styles.muted}>Cobertura pagada hasta {date}</Text>
               )}
               {pending && !isPremium && (
                 <Text style={styles.muted}>
-                  Hay una contratación abierta. Puede estar pendiente de pago o
-                  verificación; no iniciaremos otra.
+                  Tu suscripción está pendiente de pago o de confirmación.
                 </Text>
               )}
               {cancelled && (
@@ -141,8 +141,8 @@ export function PremiumScreen({ back }: { back?: Route }) {
               {awaiting && (
                 <Text style={styles.muted}>
                   {cancellation?.status === "REVIEW_REQUIRED"
-                    ? "La cancelación requiere revisión. No está confirmada."
-                    : "Cancelación pendiente de verificación."}
+                    ? "Todavía no pudimos confirmar la cancelación. Podés volver a intentarlo."
+                    : "Tu cancelación está pendiente de confirmación."}
                 </Text>
               )}
             </View>
@@ -158,14 +158,12 @@ export function PremiumScreen({ back }: { back?: Route }) {
             {premium.error}
           </Text>
         )}
-        <Pressable
-          accessibilityRole="button"
+        <RefreshButton
+          accessibilityLabel="Actualizar estado"
+          busy={premium.refreshing}
           disabled={disabled && status !== "error"}
           onPress={() => void premium.refresh(true)}
-          style={styles.button}
-        >
-          <Text style={styles.text}>Actualizar estado</Text>
-        </Pressable>
+        />
         {plans.length > 0 && <Text style={styles.heading}>Elegí tu plan</Text>}
         {plans.map((plan) => (
           <Pressable
@@ -181,12 +179,9 @@ export function PremiumScreen({ back }: { back?: Route }) {
               {plan.name}
             </Text>
             <Text style={styles.muted}>
-              {new Intl.NumberFormat("es-AR", {
-                style: "currency",
-                currency: plan.currency,
-              }).format(Number(plan.amountMinor) / 100)}{" "}
-              / {plan.frequency}{" "}
-              {plan.interval === "MONTHS" ? "mes(es)" : "día(s)"}
+              {formatMoney(plan.amountMinor, plan.currency)} / {plan.frequency === 1
+                ? (plan.interval === "MONTHS" ? "mes" : "día")
+                : `${plan.frequency} ${plan.interval === "MONTHS" ? "meses" : "días"}`}
             </Text>
           </Pressable>
         ))}
@@ -223,7 +218,7 @@ export function PremiumScreen({ back }: { back?: Route }) {
           <View style={styles.card}>
             <Text style={styles.heading}>Renovación de Premium</Text>
             <Text style={styles.muted}>
-              Cancelar no revoca períodos ya pagados.
+              Si cancelás la renovación, conservás Premium hasta el final del período pagado.
             </Text>
             <Pressable
               accessibilityRole="button"
@@ -242,8 +237,7 @@ export function PremiumScreen({ back }: { back?: Route }) {
           </View>
         )}
         <Text style={styles.muted}>
-          El pago se completa en el navegador de Mercado Pago. Volver a
-          Discordia no confirma el pago: Billing verifica los cobros.
+          El pago se realiza a través de Mercado Pago. Tu suscripción se activará cuando se confirme el pago
         </Text>
       </ScrollView>
     </View>
@@ -251,7 +245,15 @@ export function PremiumScreen({ back }: { back?: Route }) {
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxl },
+  scroll: { flex: 1 },
+  content: {
+    padding: spacing.lg,
+    gap: spacing.md,
+    paddingBottom: spacing.xxl,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
+  },
   title: { fontSize: 24, fontWeight: "800", color: colors.textStrong },
   heading: { fontSize: 17, fontWeight: "700", color: colors.text },
   text: { color: colors.text, fontSize: 15 },

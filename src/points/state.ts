@@ -1,6 +1,8 @@
 import { ApiError } from '@discordia/core';
 import { isPointCheckoutUrl } from './api';
 import type { PointPackage, PointPurchase } from './api';
+import { formatInteger as pointNumber } from '../formatAmount';
+export { formatInteger as pointNumber, formatMoney as pointPrice } from '../formatAmount';
 
 export interface PointIntent {
   packageId: string;
@@ -81,9 +83,9 @@ export const recoverable = (p?: PointPurchase) =>
     (!p.checkout || ['PREPARED', 'CREATING', 'UNCERTAIN'].includes(p.checkout.status)));
 export function purchaseMessage(p?: PointPurchase) {
   if (!p)
-    return 'Conservamos tu intento. Retomá esta misma operación para recuperar el resultado sin iniciar otra compra.';
+    return 'Tu compra todavía no está confirmada. Retomá el pago antes de iniciar otra compra.';
   if (p.reviewRequired || p.checkout?.status === 'REVIEW_REQUIRED')
-    return 'Tu compra necesita revisión. No vuelvas a pagar; conservamos la operación.';
+    return 'Tu compra necesita revisión. No vuelvas a pagar.';
   if (credited(p)) return `${pointNumber(p.points)} puntos acreditados en tu cuenta.`;
   if (p.status === 'PAYMENT_CONFIRMED')
     return 'El pago está confirmado. Estamos esperando la acreditación de tus puntos.';
@@ -93,31 +95,26 @@ export function purchaseMessage(p?: PointPurchase) {
     return 'No se pudo completar la compra. Consultá el estado antes de iniciar otra.';
   if (p.status === 'CANCELED') return 'Esta compra está cancelada.';
   if (p.checkout?.status === 'UNCERTAIN')
-    return 'Estamos verificando tu compra. No vuelvas a pagar mientras esperamos la confirmación.';
+    return 'Tu pago está pendiente de confirmación. No vuelvas a pagar.';
   if (!p.checkout || ['PREPARED', 'CREATING'].includes(p.checkout.status))
-    return 'Estamos preparando tu enlace de pago. Tu compra sigue guardada.';
+    return 'Estamos preparando tu enlace de pago.';
   return 'Tu compra está pendiente. Los puntos se acreditarán cuando se confirme el pago.';
 }
 export function pointsError(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 401)
-      return 'Tu sesión venció. Volvé a iniciar sesión; conservamos tus compras.';
+      return 'Tu sesión venció. Volvé a iniciar sesión para consultar tus compras.';
     if (error.status === 403) return 'No tenés autorización para esta operación.';
     if (error.status === 429)
-      return 'Demasiados intentos. Esperá el tiempo indicado y reintentá la misma compra.';
+      return 'Esperá el tiempo indicado antes de volver a intentar.';
     if (error.status === 503)
-      return 'La tienda no está disponible temporalmente. Conservamos tu intento.';
+      return 'La tienda no está disponible temporalmente. Volvé a intentar más tarde.';
     if (error.status === 404)
       return 'No encontramos la compra o el paquete para esta cuenta. Si ya pagaste, no repitas el pago.';
     if (error.status === 409)
       return 'Esta compra cambió o el enlace venció. Consultá su estado antes de continuar.';
   }
-  return 'No pudimos confirmar el resultado. Revisá tu conexión y reintentá esta misma operación.';
-}
-export const pointNumber = (value: string) => new Intl.NumberFormat('es-AR').format(BigInt(value));
-export function pointPrice(amount: string, currency: string) {
-  const cents = BigInt(amount);
-  return `${currency} ${pointNumber(String(cents / 100n))},${String(cents % 100n).padStart(2, '0')}`;
+  return 'No pudimos confirmar tu compra. Revisá tu conexión y consultá su estado antes de volver a pagar.';
 }
 /** Presentation only, using real catalog ratios and integer arithmetic. */
 export function pointPackageBonus(pack: PointPackage, base: PointPackage): string | null {

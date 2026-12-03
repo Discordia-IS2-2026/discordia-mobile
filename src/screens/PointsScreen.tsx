@@ -11,13 +11,11 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {
-  ArrowLeft,
   ArrowDownLeft,
   ArrowUpRight,
   ChevronDown,
   Coins,
   History,
-  RefreshCw,
 } from 'lucide-react-native';
 import { useAuth } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,6 +25,8 @@ import { colors, radius, spacing } from '../theme';
 import { usePointStore } from '../points/usePointStore';
 import { PointPurchaseCard } from '../points/PointPurchaseCard';
 import { PointsButton } from '../points/PointsButton';
+import { ScreenBackButton } from '../components/ScreenBackButton';
+import { RefreshButton } from '../components/RefreshButton';
 import { latestPointNotice, pointNumber, pointPackageBonus, pointPrice } from '../points/state';
 
 export function PointsScreen({ back }: { back?: Route }) {
@@ -47,7 +47,7 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
     return registerGuard(() =>
       Alert.alert(
         'Operación en curso',
-        'Esperá a que termine antes de salir. Conservamos tu intención de compra.',
+        'Esperá a que termine antes de salir.',
       ),
     );
   }, [registerGuard, store.creatingKey]);
@@ -120,16 +120,10 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
         },
       ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Volver"
+      <ScreenBackButton
         onPress={() => go(back ?? { name: 'profile' })}
-        style={styles.back}
-      >
-        <ArrowLeft color={colors.text} size={22} />
-        <Text style={styles.text}>Volver</Text>
-      </Pressable>
-      <ScrollView contentContainerStyle={styles.content}>
+      />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>
           Tienda de puntos
         </Text>
@@ -145,21 +139,12 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
                   : 'Saldo no disponible'}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
+          <RefreshButton
             accessibilityLabel="Actualizar saldo e historial"
-            accessibilityState={{ disabled: store.refreshing, busy: store.refreshing }}
+            busy={store.refreshing}
             disabled={store.refreshing}
             onPress={() => void store.refresh()}
-            style={styles.update}
-          >
-            {store.refreshing ? (
-              <ActivityIndicator color={colors.textSecondary} size="small" />
-            ) : (
-              <RefreshCw color={colors.textSecondary} size={20} />
-            )}
-            <Text style={styles.muted}>Actualizar</Text>
-          </Pressable>
+          />
         </View>
         {store.readErrors.map((message) => (
           <Text key={message} accessibilityRole="alert" style={styles.warning}>
@@ -241,12 +226,7 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
           })}
         </View>
         <Text style={styles.muted}>
-          Comprar inicia una compra nueva e independiente. Ocultar un aviso no cancela el pago ni
-          interrumpe su verificación.
-        </Text>
-        <Text style={styles.muted}>
-          El pago se completa en el navegador. Volver a Discordia no confirma el pago: los puntos se
-          acreditan cuando Billing lo verifica.
+          El pago se realiza a través de Mercado Pago. Tus puntos se acreditarán cuando se confirme el pago
         </Text>
         <View style={styles.section}>
           <Pressable
@@ -326,13 +306,7 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  back: {
-    minHeight: 48,
-    flexDirection: 'row',
-    gap: spacing.sm,
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-  },
+  scroll: { flex: 1 },
   content: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,
@@ -363,13 +337,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
     color: colors.textStrong,
-  },
-  update: {
-    minHeight: 48,
-    minWidth: 68,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   package: {
