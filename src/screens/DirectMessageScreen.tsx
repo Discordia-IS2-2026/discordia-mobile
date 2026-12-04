@@ -42,7 +42,11 @@ import {
   rememberedComposerPickerTab,
 } from "../components/ComposerPickerSheet";
 import type { ComposerPickerTab } from "../components/ComposerPickerSheet";
-import { useRecentReactions } from "../recentReactions";
+import {
+  rememberEmojisInText,
+  rememberReaction,
+  useRecentReactions,
+} from "../recentReactions";
 import {
   AttachmentTray,
   MessageAttachments,
@@ -56,11 +60,11 @@ import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, Send
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
+import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
-import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
 import { MessageTooLongNotice, useTooLongNotice } from "../components/MessageTooLongNotice";
 import { DirectBlockActions } from "../components/DirectBlockControl";
@@ -153,12 +157,12 @@ function DirectChat({
   const insets = useSafeAreaInsets();
   const { realtime, load, isAppActive } = useDirectMessages();
   const block = useDirectBlock(recipientId, user?.id);
+  const recipientIds = useMemo(() => [recipientId], [recipientId]);
+  const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
   const [draft, setDraft] = useState("");
   // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const recentReactions = useRecentReactions();
-  const recipientIds = useMemo(() => [recipientId], [recipientId]);
-  const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
   const [peerActions, setPeerActions] = useState(false);
   const { reload: reloadBlock, markSendUnavailable } = block;
   useEffect(() => {
@@ -341,6 +345,7 @@ function DirectChat({
     typing.resetTyping();
     try {
       await chat.send(content, { attachments });
+      rememberEmojisInText(content);
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -361,6 +366,7 @@ function DirectChat({
     setBusy(true);
     try {
       await chat.toggleReaction(messageId, emoji);
+      rememberReaction(emoji);
     } catch (caught) {
       Alert.alert(
         "No se pudo reaccionar",

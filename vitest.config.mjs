@@ -170,6 +170,7 @@ export default {
       "scripts/logout.test.tsx",
       "scripts/serverSettings.test.tsx",
       "scripts/pin.test.ts",
+      "scripts/recentEmojis.test.ts",
       "scripts/polls.test.tsx",
       "scripts/pinScreens.test.tsx",
       "scripts/friends.test.tsx",
