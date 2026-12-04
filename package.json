@@ -2,6 +2,9 @@
   "name": "discordia-mobile",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "main": "index.ts",
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
@@ -40,10 +43,18 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.5.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
   },
   "scripts": {
+    "lint": "eslint .",
+    "test": "npm run test:editor && npm run test:node",
+    "test:node": "node --experimental-strip-types --test scripts/*.test.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -52,6 +63,7 @@
     "test:mentions": "node --experimental-strip-types --test scripts/mentionDraft.test.mjs",
     "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
     "test:editor": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs",
+    "test:points:hermes": "node scripts/pointFormatting.hermes.mjs",
     "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs scripts/voiceVolume.test.mjs",
     "test:direct-messages": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx",
     "test:core": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/coreRoles.test.ts scripts/roles.test.tsx"

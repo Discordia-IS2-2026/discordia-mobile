@@ -238,6 +238,10 @@ describe("Mobile effective channel access", () => {
     const pending = deferred<VisibleChannel[]>();
     vi.mocked(serversApi.listChannels).mockReturnValueOnce(pending.promise);
     open();
+    expect(screen.getByRole("progressbar", { name: "Cargando canal" })).toBeInTheDocument();
+    expect(screen.getByText("Cargando canal...")).toBeInTheDocument();
+    expect(screen.queryByText(/Comprobando acceso al canal/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent("Volver");
     expect(messagesApi.getHistory).not.toHaveBeenCalled();
     await act(async () => pending.resolve([channel]));
     await screen.findByText(history.content);
@@ -254,6 +258,34 @@ describe("Mobile effective channel access", () => {
     ]);
     foreground();
     await screen.findByRole("textbox", { name: "Mensaje para #anuncios" });
+  });
+
+  it("allows going back from the transient loading state and recovers from an initial access check error", async () => {
+    const pending = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(pending.promise);
+    const loadingView = open();
+    fireEvent.click(screen.getByRole("button", { name: "Volver" }));
+    await screen.findByText("Inicio del servidor");
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    loadingView.unmount();
+
+    vi.mocked(serversApi.listChannels).mockRejectedValueOnce(new Error("offline"));
+    open();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos comprobar el acceso a los canales. Intentá nuevamente.",
+    );
+    expect(screen.queryByText("Cargando canal...")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent("Volver");
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+
+    const retryPending = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(retryPending.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar comprobación" }));
+    expect(screen.getByRole("progressbar", { name: "Cargando canal" })).toBeInTheDocument();
+    expect(screen.getByText("Cargando canal...")).toBeInTheDocument();
+    await act(async () => retryPending.resolve([channel]));
+    await screen.findByText(history.content);
   });
 
   it("keeps history but locks the integrated composer without SEND_MESSAGES", async () => {

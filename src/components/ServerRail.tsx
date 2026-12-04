@@ -11,7 +11,7 @@ import { useServers } from '../servers';
 import { colors, spacing } from '../theme';
 import { avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
-import { CompassIcon, CrownIcon, PlusIcon } from './icons';
+import { CompassIcon, CrownIcon, GiftIcon, PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
 import { PlatformStatusButton } from '../platformStatus';
@@ -154,6 +154,14 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
           <CrownIcon color="#fbbf24" filled size={18} strokeWidth={1.5} />
         </Pressable>
         <PlatformStatusButton />
+        <Pressable
+          accessibilityLabel="Tienda de puntos"
+          accessibilityRole="button"
+          onPress={() => go({ name: 'points', back: route })}
+          style={styles.button}
+        >
+          <GiftIcon color={colors.accentSoft} size={18} />
+        </Pressable>
       </ScrollView>
 
       <Pressable

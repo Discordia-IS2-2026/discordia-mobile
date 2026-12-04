@@ -25,7 +25,7 @@ import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
 import { Button, securityStyles as styles } from '../components/securityUi';
 import type { Route } from '../navigation';
 import { useNav } from '../navigation';
-import { colors, radius, spacing } from '../theme';
+import { colors, spacing } from '../theme';
 import {
   GOOGLE_ACCOUNT_TWO_FACTOR_MESSAGE,
   describeTwoFactorError,

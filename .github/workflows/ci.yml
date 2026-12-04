@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Mobile checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: discordia-mobile
+    env:
+      CI: "true"
+    steps:
+      - name: Checkout Mobile
+        uses: actions/checkout@v4
+        with:
+          path: discordia-mobile
+          persist-credentials: false
+      - name: Checkout shared Core and test tooling
+        uses: actions/checkout@v4
+        with:
+          repository: Discordia-IS2-2026/discordia-web
+          # Tested Core contracts + Vitest/React DOM aliases; update together.
+          ref: c6d617612d873108e729ebd2bc21fee02498d73e
+          path: discordia-web
+          token: ${{ secrets.CORE_REPOSITORY_TOKEN || github.token }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: discordia-mobile/.node-version
+          cache: npm
+          cache-dependency-path: |
+            discordia-mobile/package-lock.json
+            discordia-web/package-lock.json
+      - name: Install shared test tooling
+        run: npm ci --prefix ../discordia-web
+      - name: Install Mobile dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: TypeScript
+        run: npm run typecheck
+      - name: Component and contract tests
+        run: npm run test:editor
+      - name: Node tests
+        run: npm run test:node

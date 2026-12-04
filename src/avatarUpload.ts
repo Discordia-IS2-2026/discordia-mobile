@@ -12,12 +12,6 @@ export interface PickedAvatar {
   fileSize?: number | null;
 }
 
-const EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
-
 /** Motivo por el que la foto no sirve (para avisar al elegirla), o null si sirve. */
 export function avatarProblem(picked: PickedAvatar): string | null {
   if (!AVATAR_TYPES.includes(normalizedType(picked))) return 'Elegí una imagen JPG, PNG o WebP.';

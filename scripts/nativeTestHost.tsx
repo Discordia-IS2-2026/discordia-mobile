@@ -64,6 +64,8 @@ export function Pressable({
     selected?: boolean;
     checked?: boolean;
     disabled?: boolean;
+    expanded?: boolean;
+    busy?: boolean;
   };
   accessibilityHint?: string;
 }) {
@@ -80,6 +82,8 @@ export function Pressable({
       aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
+      aria-expanded={accessibilityState?.expanded}
+      aria-busy={accessibilityState?.busy}
       // Como TalkBack: se anuncia deshabilitado por `disabled` o por accessibilityState
       // (un botón que se ve deshabilitado pero avisa al tocarlo). Solo `disabled` bloquea.
       aria-disabled={disabled || accessibilityState?.disabled || undefined}

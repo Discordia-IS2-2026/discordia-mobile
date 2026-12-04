@@ -297,13 +297,17 @@ function PremiumSession({ children }: { children: ReactNode }) {
       checkoutKey.current = { planId, key: randomUUID() };
     try {
       const subscription = await billingApi.startCheckout(
-        { planId, payerEmail: user!.email },
+        {
+          planId,
+          payerEmail:
+            process.env.EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL?.trim() || user!.email,
+        },
         checkoutKey.current.key,
       );
       if (!current()) return;
       setSnapshot((previous) => ({ ...previous, subscription }));
       setNotice(
-        "El pago todavía no está confirmado. Al volver, consultaremos el estado en Billing.",
+        "Tu pago está pendiente de confirmación. Al volver, actualizaremos el estado de tu suscripción.",
       );
       if (subscription.checkoutUrl) await open(subscription.checkoutUrl);
       else
@@ -320,7 +324,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
       setError(
         message(
           caught,
-          "No pudimos abrir o confirmar el checkout. Actualizá el estado antes de reintentar.",
+          "No pudimos abrir o confirmar el pago. Actualizá el estado antes de reintentar.",
         ),
       );
     } finally {
@@ -336,7 +340,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
     } catch {
       if (current())
         setError(
-          "No pudimos abrir el navegador. Reintentá sin crear otra contratación.",
+          "No pudimos abrir Mercado Pago. Volvé a intentar con el botón Continuar en Mercado Pago.",
         );
     } finally {
       finish();
@@ -375,7 +379,7 @@ function PremiumSession({ children }: { children: ReactNode }) {
         result.cancellation.status === "CONFIRMED"
           ? `Renovación cancelada.${result.premiumActive ? " Conservás Premium hasta el fin del período pagado." : ""}`
           : result.cancellation.status === "PENDING_VERIFICATION"
-            ? "La cancelación está pendiente de verificación. No la confirmamos todavía; actualizá el estado más tarde."
+            ? "Tu cancelación está pendiente de confirmación. Actualizá el estado más tarde."
             : "La cancelación no está confirmada. Actualizá el estado para revisar el resultado.",
       );
       if (["FAILED", "REVIEW_REQUIRED"].includes(result.cancellation.status))

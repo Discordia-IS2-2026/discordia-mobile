@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   BackHandler,
   FlatList,
@@ -114,6 +115,7 @@ import { ThreadsSheet } from '../components/ThreadsSheet';
 import { PinnedMessagesSheet } from '../components/PinnedMessagesSheet';
 import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
+import { ScreenBackButton } from '../components/ScreenBackButton';
 import { ServerRail } from '../components/ServerRail';
 import {
   ArrowLeftIcon,
@@ -624,56 +626,79 @@ export function ChannelScreen({ channel, server, initialMessageId, parentChannel
   const access = useVisibleChannels(server.id);
   const { user } = useAuth();
   const { go } = useNav();
+  const insets = useSafeAreaInsets();
   const isThread = channel.type === 'THREAD';
   const visibleChannel =
     access.channels.find((item) => item.id === channel.id) ??
     (isThread && access.verified && !access.error ? (channel as VisibleChannel) : undefined);
+  const goBack = useCallback(() => {
+    if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
+    else go({ name: 'server', server });
+  }, [go, server, parentChannel]);
+
   useEffect(() => {
     if (access.verified && !visibleChannel) {
-      if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
-      else go({ name: 'server', server });
+      goBack();
     }
-  }, [access.verified, visibleChannel, go, server, parentChannel]);
+  }, [access.verified, visibleChannel, goBack]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
-        if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
-        else go({ name: 'server', server });
+        goBack();
         return true;
       },
     );
     return () => subscription.remove();
-  }, [go, server, parentChannel]);
+  }, [goBack]);
 
   // Never mount history for a route object alone (including notification links).
   // During a transient refresh, keep the mounted editor and its draft intact.
   if (!access.verified || !visibleChannel) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.empty}>
-          {access.error ?? 'Comprobando acceso al canal…'}
-        </Text>
-        {access.error && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void access.refresh(true)}
-          >
-            <Text style={styles.retry}>Reintentar comprobación</Text>
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
-            else go({ name: 'server', server });
-          }}
-        >
-          <Text style={styles.retry}>
-            {parentChannel ? 'Volver al canal' : 'Volver al servidor'}
-          </Text>
-        </Pressable>
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}
+      >
+        <ScreenBackButton onPress={goBack} />
+        <View style={styles.accessState}>
+          {access.error ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.accessError}>
+                {access.error}
+              </Text>
+              {!access.verified && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void access.refresh(true)}
+                  style={({ pressed }) => [
+                    styles.accessRetryButton,
+                    pressed && styles.accessRetryButtonPressed,
+                  ]}
+                >
+                  <Text style={styles.accessRetryText}>Reintentar comprobación</Text>
+                </Pressable>
+              )}
+            </>
+          ) : (
+            <>
+              <ActivityIndicator
+                accessibilityLabel="Cargando canal"
+                color={colors.accent}
+                size="large"
+              />
+              <Text style={styles.accessLoadingText}>Cargando canal...</Text>
+            </>
+          )}
+        </View>
       </View>
     );
   }
@@ -2599,6 +2624,44 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.panel,
+  },
+  accessState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+  },
+  accessLoadingText: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  accessError: {
+    color: '#f08d91',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  accessRetryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    backgroundColor: colors.panelElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  accessRetryButtonPressed: {
+    opacity: 0.75,
+  },
+  accessRetryText: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '600',
   },
   topbar: {
     flexDirection: 'row',

@@ -4,7 +4,7 @@ import { useAuth } from '@discordia/core';
 
 import type { Route } from '../navigation';
 import { useNav } from '../navigation';
-import { colors, radius, spacing } from '../theme';
+import { radius, spacing } from '../theme';
 import { recoveryCodeNoticeText } from '../twoFactor';
 import { XIcon } from './icons';
 

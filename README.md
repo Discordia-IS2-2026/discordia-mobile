@@ -7,7 +7,27 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ---
 
+## Tienda de puntos
+
+Disponible desde **Mi perfil → Tienda de puntos** y el regalo del rail, junto a
+Premium. Consulta catálogo, saldo y ledger en Billing por Gateway; abre el checkout
+en el navegador y recupera compras de Web/u otros dispositivos con el listado propio.
+Permite varias compras pendientes, reintentos con la misma clave, descartes visuales
+persistentes y consultas al volver al primer plano. El retorno nunca acredita puntos.
+No requiere credenciales de Mercado Pago en la app ni nuevas dependencias.
+
+Contrato, persistencia, límites del historial y pruebas:
+[docs/points-store.md](docs/points-store.md).
+
 ## Kick y Premium
+
+Para contratar Premium con cuentas de prueba de Mercado Pago, podés definir
+`EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL` en `.env` (ver `.env.example`). Reemplaza
+únicamente el correo del pagador enviado al checkout, no el usuario autenticado.
+Sin valor se utiliza el correo de la cuenta de Discordia. Expo incorpora esta
+variable al bundle: reiniciá Metro o reconstruí la APK después de cambiarla.
+No configurar el reemplazo para pagos reales. La tienda de puntos todavía no
+está implementada en Mobile.
 
 - En **Miembros**, abrí las opciones de otro miembro y elegí **Expulsar del
   servidor**. Solo owner/ADMINISTRATOR ven esta acción; Servers valida la jerarquía
@@ -263,6 +283,9 @@ scripts/
 | `npm run android`              | `expo run:android` (build nativo + device)                          |
 | `npm run ios`                  | `expo run:ios`                                                      |
 | `npm run typecheck`            | `tsc --noEmit`                                                      |
+| `npm run lint`                 | ESLint para TypeScript, React Hooks, adaptadores y scripts           |
+| `npm test`                     | Todas las pruebas Vitest y Node, sin watch                         |
+| `npm run test:node`             | Todas las suites `scripts/*.test.mjs`, incluida la validación sintética del backend del APK |
 | `npm run test:reordering`      | Pruebas del orden, permisos, conflictos y persistencia (Node 24)    |
 | `npm run test:mentions`        | Pruebas del borrador de menciones del composer (texto visible vs. token de alambre) |
 | `npm run test:editor`          | Pruebas de edición, voz, canales, búsqueda y mensajes directos; usa Vitest del workspace Web |
@@ -270,6 +293,17 @@ scripts/
 | `npm run test:unread`          | Reconexión de no leídos al volver a primer plano                     |
 | `npm run test:direct-messages` | Pruebas de pantallas, permisos, navegación, REST y eventos privados |
 | `./scripts/build-apk.sh`       | APK release universal                                               |
+
+## Integración continua
+
+El workflow [CI](.github/workflows/ci.yml) valida cada push y pull request con
+Node 24 (`.nvmrc`, `.node-version` y `engines`), `npm ci`, ESLint, TypeScript y
+todas las suites de tests. No compila aplicaciones ni genera bundles de Metro.
+
+Core y las herramientas de tests requieren `discordia-web` como directorio
+hermano. El workflow fija una revisión compatible y puede requerir un token
+de **solo lectura del repositorio Web**, no secretos de producción.
+Ver [validaciones locales, acceso a Core y branch protection](docs/ci.md).
 
 ## Búsqueda y menciones
 
