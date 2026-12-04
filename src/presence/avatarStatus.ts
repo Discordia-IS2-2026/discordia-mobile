@@ -18,3 +18,15 @@ export function toAvatarStatus(status: UserPresenceStatus | undefined): AvatarSt
       return 'offline';
   }
 }
+
+const PRESENCE_LABEL: Record<UserPresenceStatus, string> = {
+  online: 'En línea',
+  idle: 'Ausente',
+  dnd: 'No molestar',
+  offline: 'Desconectado',
+};
+
+/** Texto del estado visible; sin dato, desconectado (igual que el punto). */
+export function presenceLabel(status: UserPresenceStatus | undefined): string {
+  return PRESENCE_LABEL[status ?? 'offline'];
+}

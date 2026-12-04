@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
   billingApi,
+  PresenceContext,
   UnreadContext,
   clearUserProfilesCache,
   configureDiscordia,
@@ -26,6 +27,7 @@ import type {
   DirectMessage,
   ServerSummary,
   UnreadContextValue,
+  UserPresenceStatus,
 } from "@discordia/core";
 import { messageTooLongNotice } from "../src/components/MessageTooLongNotice";
 import { DirectMessagesProvider } from "../src/directMessages";
@@ -185,17 +187,34 @@ function Navigator({ initialRoute }: { initialRoute: Route }) {
 function open(
   initialRoute: Route = { name: "direct-message", conversationId: CHAT },
   unread?: UnreadContextValue,
+  presence?: Record<string, UserPresenceStatus>,
 ) {
+  const navigator = unread ? (
+    <UnreadContext.Provider value={unread}>
+      <Navigator initialRoute={initialRoute} />
+    </UnreadContext.Provider>
+  ) : (
+    <Navigator initialRoute={initialRoute} />
+  );
   return render(
     <AuthContext.Provider value={auth}>
       <NavigationProvider>
         <DirectMessagesProvider>
-          {unread ? (
-            <UnreadContext.Provider value={unread}>
-              <Navigator initialRoute={initialRoute} />
-            </UnreadContext.Provider>
+          {presence ? (
+            <PresenceContext.Provider
+              value={{
+                presence,
+                isConnected: true,
+                watch: () => () => {},
+                choice: "auto",
+                setChoice: () => {},
+                reportActivity: () => {},
+              }}
+            >
+              {navigator}
+            </PresenceContext.Provider>
           ) : (
-            <Navigator initialRoute={initialRoute} />
+            navigator
           )}
         </DirectMessagesProvider>
       </NavigationProvider>
@@ -644,6 +663,17 @@ describe("Mobile direct messages", () => {
         name: /Conversación con Juan, 3 mensajes sin leer/,
       }),
     ).toBeVisible();
+  });
+  it("muestra el estado real del otro en la bandeja (no molestar, no 'En línea')", async () => {
+    open({ name: "direct-messages" }, undefined, { [B]: "dnd" });
+    const row = await screen.findByRole("button", { name: "Conversación con Juan" });
+    expect(row).toHaveTextContent("No molestar");
+    expect(row).not.toHaveTextContent("Conversación privada");
+  });
+  it("el encabezado muestra el estado del otro, no el de la conexión propia", async () => {
+    open(undefined, undefined, { [B]: "idle" });
+    expect(await screen.findByText("Ausente")).toBeVisible();
+    expect(screen.queryByText("En línea")).not.toBeInTheDocument();
   });
   it("confirms and cancels chat blocks, preserves history, and unlocks only after confirmed unblocking", async () => {
     const user = userEvent.setup();

@@ -23,20 +23,13 @@ import { Avatar } from '../components/Avatar';
 import { PremiumBadge } from '../premium/PremiumBadge';
 import { usePublicPremiumBadges } from '../premium/usePublicPremiumBadges';
 import { ArrowLeftIcon } from '../components/icons';
-import { toAvatarStatus } from '../presence/avatarStatus';
+import { presenceLabel, toAvatarStatus } from '../presence/avatarStatus';
 import { FriendActions } from '../friends/FriendActions';
 import { useNav } from '../navigation';
 import type { Route } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
 const HOME: Route = { name: 'home' };
-
-const PRESENCE_LABEL: Record<UserPresenceStatus, string> = {
-  online: 'En línea',
-  idle: 'Ausente',
-  dnd: 'No molestar',
-  offline: 'Desconectado',
-};
 
 interface PublicProfileScreenProps {
   userId: string;
@@ -141,7 +134,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
             ) : null}
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: statusColor(status) }]} />
-              <Text style={styles.statusText}>{PRESENCE_LABEL[status]}</Text>
+              <Text style={styles.statusText}>{presenceLabel(status)}</Text>
             </View>
             {!isSelf && (
               <Pressable

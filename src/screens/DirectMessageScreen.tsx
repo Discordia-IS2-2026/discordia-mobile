@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -23,6 +23,7 @@ import {
   useDirectConversation,
   useDirectBlock,
   useUnread,
+  useUserPresence,
   useUserProfiles,
   useDirectTyping,
 } from "@discordia/core";
@@ -59,6 +60,7 @@ import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
+import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
 import { MessageTooLongNotice, useTooLongNotice } from "../components/MessageTooLongNotice";
 import { DirectBlockActions } from "../components/DirectBlockControl";
@@ -155,6 +157,8 @@ function DirectChat({
   // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const recentReactions = useRecentReactions();
+  const recipientIds = useMemo(() => [recipientId], [recipientId]);
+  const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
   const [peerActions, setPeerActions] = useState(false);
   const { reload: reloadBlock, markSendUnavailable } = block;
   useEffect(() => {
@@ -493,7 +497,13 @@ function DirectChat({
         >
           <ArrowLeftIcon size={20} strokeWidth={1.5} />
         </Pressable>
-        <Avatar name={name} uri={peer?.avatar_url} size={36} />
+        <Avatar
+          name={name}
+          uri={peer?.avatar_url}
+          size={36}
+          status={toAvatarStatus(recipientPresence)}
+          statusBorderColor={colors.panelSunken}
+        />
         <View style={styles.headerIdentity}>
           <Text numberOfLines={1} style={styles.title}>
             {name}
@@ -501,7 +511,8 @@ function DirectChat({
           <Text
             style={[styles.muted, showReconnecting && styles.offline]}
           >
-            {showReconnecting ? "Reconectando…" : "En línea"}
+            {/* Sin conexión no se sabe el estado del otro: se avisa eso. */}
+            {showReconnecting ? "Reconectando…" : presenceLabel(recipientPresence)}
           </Text>
         </View>
         <Pressable

@@ -29,7 +29,7 @@ import { ArrowLeftIcon, MessageSquareIcon, XIcon } from "../components/icons";
 import { friendRequestsLabel } from "../mentionCount";
 import { useNav } from "../navigation";
 import type { FriendsTab } from "../navigation";
-import { toAvatarStatus } from "../presence/avatarStatus";
+import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { colors, radius, spacing } from "../theme";
 
 const TABS: Array<{ id: FriendsTab; label: string }> = [
@@ -165,8 +165,7 @@ export function FriendsScreen({ initialTab }: { initialTab?: FriendsTab }) {
               presenceStatus={presence[item.user.id]}
               showPresence
               subtitle={
-                formatCustomStatus(item.user) ||
-                (isOnline(item.user.id) ? "En línea" : "Desconectado")
+                formatCustomStatus(item.user) || presenceLabel(presence[item.user.id])
               }
               trailing={
                 <Pressable

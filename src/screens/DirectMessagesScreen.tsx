@@ -9,7 +9,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useAuth, useFriends, useUnread, useUserProfiles } from "@discordia/core";
+import {
+  formatCustomStatus,
+  useAuth,
+  useFriends,
+  useUnread,
+  useUserPresence,
+  useUserProfiles,
+} from "@discordia/core";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "../components/Avatar";
 import { ServerRail } from "../components/ServerRail";
@@ -18,6 +25,7 @@ import { MessageSquareIcon, PlusIcon, SearchIcon, UsersIcon, XIcon } from "../co
 import { useDirectMessages } from "../directMessages";
 import { friendRequestsLabel, unreadMessagesLabel } from "../mentionCount";
 import { useNav } from "../navigation";
+import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { colors, radius, spacing } from "../theme";
 
 export function DirectMessagesScreen() {
@@ -36,11 +44,12 @@ export function DirectMessagesScreen() {
   const { directUnreadCount } = useUnread();
   const { pendingCount } = useFriends();
   const [query, setQuery] = useState("");
-  const profiles = useUserProfiles(
-    conversations.flatMap((item) =>
-      item.participantIds.filter((id) => id !== user?.id),
-    ),
+  const peerIds = conversations.flatMap((item) =>
+    item.participantIds.filter((id) => id !== user?.id),
   );
+  const profiles = useUserProfiles(peerIds);
+  // useUserPresence se suscribe por el conjunto de ids, no por la referencia.
+  const { presence } = useUserPresence(peerIds);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
@@ -185,7 +194,12 @@ export function DirectMessagesScreen() {
               }
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
-              <Avatar name={name} uri={profile?.avatar_url} size={40} />
+              <Avatar
+                name={name}
+                uri={profile?.avatar_url}
+                size={40}
+                status={toAvatarStatus(presence[peer])}
+              />
               <View style={styles.identity}>
                 <Text
                   numberOfLines={1}
@@ -194,7 +208,9 @@ export function DirectMessagesScreen() {
                   {name}
                 </Text>
                 <Text numberOfLines={1} style={styles.rowStatus}>
-                  {unread > 0 ? "Mensajes sin leer" : "Conversación privada"}
+                  {unread > 0
+                    ? "Mensajes sin leer"
+                    : formatCustomStatus(profile) || presenceLabel(presence[peer])}
                 </Text>
               </View>
               <MentionBadge count={unread} label={unreadMessagesLabel} />
