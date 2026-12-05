@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   getThread: vi.fn(),
   getConversation: vi.fn(),
   history: vi.fn(),
+  ownershipHistory: vi.fn(),
   dmMessages: [] as Message[],
   conversations: [] as Array<{ conversationId: string; participantIds: string[]; createdAt: string }>,
 }));
@@ -71,6 +72,10 @@ vi.mock('@discordia/core', async (importOriginal) => {
   // Estable: el hook rehace refresh si cambia la API, y el historial lo pide al montar.
   const historyApi = {
     history: (...args: Parameters<typeof actual.readStatesApi.history>) => mocks.history(...args),
+  };
+  const ownershipHistoryApi = {
+    history: (...args: Parameters<typeof actual.readStatesApi.history>) =>
+      mocks.ownershipHistory(...args),
   };
   // Lugares (canal o hilo) y la caché de getThread, con la API falsa: core también los
   // importa por dentro.
@@ -94,6 +99,9 @@ vi.mock('@discordia/core', async (importOriginal) => {
     // El hook real, con la API de historial falsa (core la importa por dentro, no del índice).
     useNotificationHistory: (options: { limit?: number } = {}) =>
       actual.useNotificationHistory({ ...options, api: historyApi }),
+    // El hook real de los avisos sin leer, con su propio historial falso (types=ownership).
+    useUnreadOwnershipNotices: () =>
+      actual.useUnreadOwnershipNotices({ api: ownershipHistoryApi }),
     useUserProfiles: (ids: readonly string[]) =>
       Object.fromEntries(ids.filter((id) => id in PEOPLE).map((id) => [id, PEOPLE[id]])),
     useServerOrderRealtime: () => undefined,
@@ -740,6 +748,151 @@ describe('NotificationsScreen: no leídos', () => {
 
     fireEvent.click(bruno);
     expect(await screen.findByText('dm d1')).toBeInTheDocument();
+  });
+});
+
+describe('NotificationsScreen: avisos de transferencia en "No leídos"', () => {
+  const notice = (
+    id: string,
+    overrides: Partial<OwnershipHistoryItem> = {},
+  ): OwnershipHistoryItem => ({
+    id: `ownership:${id}`,
+    type: 'ownership',
+    kind: 'request',
+    createdAt: '2026-12-05T10:00:00.000Z',
+    read: false,
+    serverId: 's1',
+    transferId: id,
+    actorId: 'bruno',
+    status: 'PENDING',
+    resolvedAt: null,
+    ...overrides,
+  });
+
+  let setOwnershipUnread: (count: number) => void = () => undefined;
+  let markRead: ReturnType<typeof vi.fn>;
+  /** Provider falso con el contador manejable (el real lo mueven el socket y el ack). */
+  function OwnershipHost({ initial, children }: { initial: number; children: ReactNode }) {
+    const [unreadCount, setUnreadCount] = useState(initial);
+    setOwnershipUnread = setUnreadCount;
+    const value: OwnershipTransfersContextValue = {
+      transfers: [],
+      loading: false,
+      loadError: false,
+      pendingCount: 0,
+      unreadCount,
+      reload: vi.fn(),
+      markRead: markRead as unknown as () => Promise<void>,
+      onUpdated: () => () => undefined,
+    };
+    return (
+      <OwnershipTransfersContext.Provider value={value}>{children}</OwnershipTransfersContext.Provider>
+    );
+  }
+  const openUnread = (unreadCount: number, items: OwnershipHistoryItem[]) => {
+    mocks.ownershipHistory.mockResolvedValue({ items, nextCursor: null });
+    // Como el provider real: el ack apaga el contador.
+    markRead = vi.fn(async () => {
+      act(() => setOwnershipUnread(0));
+    });
+    render(
+      providers(
+        <OwnershipHost initial={unreadCount}>
+          <Router initial={{ name: 'notifications' }} />
+        </OwnershipHost>,
+      ),
+    );
+  };
+
+  beforeEach(() => {
+    mocks.ownershipHistory.mockReset();
+  });
+
+  it('lista solicitudes y resultados sin leer con los textos y estados del historial', async () => {
+    openUnread(2, [
+      notice('t1'),
+      notice('t2', { kind: 'accepted', status: 'ACCEPTED' }),
+      // Leído: no va en "No leídos".
+      notice('t3', { read: true, kind: 'rejected', status: 'REJECTED' }),
+    ]);
+
+    expect(await screen.findByText('Transferencias de propiedad')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', {
+        name: /^Bruno te pidió que aceptes la propiedad de Alpha, Pendiente, .*sin leer$/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Bruno aceptó la transferencia de Alpha, / })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /rechazó/ })).toBeNull();
+    expect(screen.queryByText('No tenés mensajes sin leer.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Marcar todo como leído' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(mocks.ownershipHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ types: ['ownership'] }),
+      expect.anything(),
+    );
+  });
+
+  it('una solicitud abre las transferencias de su servidor y marca leído', async () => {
+    openUnread(1, [notice('t1')]);
+
+    fireEvent.click(await screen.findByRole('button', { name: /te pidió que aceptes/ }));
+
+    expect(await screen.findByText('transferencias s1')).toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('un resultado abre el servidor (volviendo a Notificaciones) y marca leído', async () => {
+    openUnread(1, [notice('t2', { kind: 'rejected', status: 'REJECTED' })]);
+
+    fireEvent.click(await screen.findByRole('button', { name: /rechazó la transferencia/ }));
+
+    expect(await screen.findByText('servidor por id s1 desde notifications')).toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('un aviso que pasa a leído (ack, transferencias, "marcar todo") sale sin recargar', async () => {
+    openUnread(1, [notice('t1')]);
+    await screen.findByRole('button', { name: /te pidió que aceptes/ });
+    const calls = mocks.ownershipHistory.mock.calls.length;
+
+    act(() => setOwnershipUnread(0));
+
+    expect(screen.queryByRole('button', { name: /te pidió que aceptes/ })).toBeNull();
+    expect(screen.getByText('No tenés mensajes sin leer.')).toBeInTheDocument();
+    expect(mocks.ownershipHistory).toHaveBeenCalledTimes(calls);
+  });
+
+  it('sin estado vacío mientras cargan los avisos', async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mocks.ownershipHistory.mockReturnValue(new Promise((done) => (resolve = done)));
+    markRead = vi.fn();
+    render(
+      providers(
+        <OwnershipHost initial={1}>
+          <Router initial={{ name: 'notifications' }} />
+        </OwnershipHost>,
+      ),
+    );
+    await screen.findByRole('button', { name: 'Marcar todo como leído' });
+    expect(screen.queryByText('No tenés mensajes sin leer.')).toBeNull();
+
+    await act(async () => resolve({ items: [notice('t1')], nextCursor: null }));
+    expect(await screen.findByRole('button', { name: /te pidió que aceptes/ })).toBeInTheDocument();
+  });
+
+  it('con solo avisos ya leídos, el estado vacío de siempre', async () => {
+    openUnread(0, [notice('t1', { read: true })]);
+
+    expect(await screen.findByText('No tenés mensajes sin leer.')).toBeInTheDocument();
+    expect(screen.queryByText('Transferencias de propiedad')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Marcar todo como leído' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(mocks.ownershipHistory).not.toHaveBeenCalled();
   });
 });
 

@@ -746,7 +746,7 @@ describe("ServerScreen: transferencias de propiedad pendientes", () => {
       </OwnershipTransfersContext.Provider>,
     );
 
-  it("con solicitudes recibidas en este servidor: punto en la flechita y badge en Ajustes con las de este servidor", async () => {
+  it("con solicitudes recibidas en este servidor: punto en la flechita y punto rojo, sin número, en Ajustes", async () => {
     renderWith({
       transfers: [
         transfer({}),
@@ -767,12 +767,15 @@ describe("ServerScreen: transferencias de propiedad pendientes", () => {
     fireEvent.click(chevron);
     const settings = await screen.findByRole("dialog");
     const transfers = within(settings).getByRole("button", {
-      name: "Ver transferencias pendientes, 2 solicitudes de transferencia",
+      name: "Ver transferencias pendientes, tiene solicitudes pendientes",
     });
-    expect(within(transfers).getByLabelText("2 solicitudes de transferencia")).toHaveTextContent("2");
+    expect(
+      within(transfers).getByRole("img", { name: "tiene solicitudes pendientes" }),
+    ).toBeInTheDocument();
+    expect(transfers).not.toHaveTextContent(/\d/);
   });
 
-  it("sin solicitudes recibidas en este servidor la flechita queda igual; el badge no se ve en 0", async () => {
+  it("sin solicitudes recibidas en este servidor la flechita queda igual y Ajustes no muestra el punto", async () => {
     renderWith({
       transfers: [
         // Enviada por mí: no pide nada.
@@ -786,8 +789,9 @@ describe("ServerScreen: transferencias de propiedad pendientes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
     const settings = await screen.findByRole("dialog");
-    expect(
-      within(settings).getByRole("button", { name: "Ver transferencias pendientes" }),
-    ).not.toHaveTextContent(/\d/);
+    const transfers = within(settings).getByRole("button", {
+      name: "Ver transferencias pendientes",
+    });
+    expect(within(transfers).queryByRole("img")).toBeNull();
   });
 });

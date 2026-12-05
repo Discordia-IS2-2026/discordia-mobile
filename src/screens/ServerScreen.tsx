@@ -73,7 +73,7 @@ import { AuditLogScreen } from "./AuditLogScreen";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
-import { mentionCountLabel, ownershipRequestsLabel } from "../mentionCount";
+import { mentionCountLabel } from "../mentionCount";
 import {
   accessibleOrderDestination,
   canReorder,
@@ -358,7 +358,7 @@ function SettingsModal({
             <Pressable
               accessibilityLabel={
                 pendingTransferCount > 0
-                  ? `Ver transferencias pendientes, ${ownershipRequestsLabel(pendingTransferCount)}`
+                  ? "Ver transferencias pendientes, tiene solicitudes pendientes"
                   : "Ver transferencias pendientes"
               }
               accessibilityRole="button"
@@ -368,11 +368,15 @@ function SettingsModal({
               <Text style={styles.secondaryButtonText}>
                 Ver transferencias pendientes
               </Text>
-              <MentionBadge
-                count={pendingTransferCount}
-                label={ownershipRequestsLabel}
-                max={9}
-              />
+              {/* Un punto rojo, sin número (como la corona de la web). */}
+              {pendingTransferCount > 0 ? (
+                <View
+                  accessible
+                  accessibilityLabel="tiene solicitudes pendientes"
+                  pointerEvents="none"
+                  style={styles.transfersPendingDot}
+                />
+              ) : null}
             </Pressable>
 
             <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
@@ -1816,6 +1820,12 @@ const styles = StyleSheet.create({
   transfersButton: {
     flexDirection: "row",
     gap: spacing.sm,
+  },
+  transfersPendingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.mention,
   },
   // Arriba a la derecha de la flechita, con anillo del color de la cabecera (como la campana).
   transferDot: {
