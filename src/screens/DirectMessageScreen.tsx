@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -23,6 +23,7 @@ import {
   useDirectConversation,
   useDirectBlock,
   useUnread,
+  useUserPresence,
   useUserProfiles,
   useDirectTyping,
 } from "@discordia/core";
@@ -41,7 +42,11 @@ import {
   rememberedComposerPickerTab,
 } from "../components/ComposerPickerSheet";
 import type { ComposerPickerTab } from "../components/ComposerPickerSheet";
-import { useRecentReactions } from "../recentReactions";
+import {
+  rememberEmojisInText,
+  rememberReaction,
+  useRecentReactions,
+} from "../recentReactions";
 import {
   AttachmentTray,
   MessageAttachments,
@@ -55,6 +60,7 @@ import { ArrowLeftIcon, EllipsisVerticalIcon, PhoneIcon, PinIcon, PlusIcon, Send
 import { PinnedMessagesSheet } from "../components/PinnedMessagesSheet";
 import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
+import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { useVoice } from "../voice/useVoice";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
@@ -151,6 +157,8 @@ function DirectChat({
   const insets = useSafeAreaInsets();
   const { realtime, load, isAppActive } = useDirectMessages();
   const block = useDirectBlock(recipientId, user?.id);
+  const recipientIds = useMemo(() => [recipientId], [recipientId]);
+  const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
   const [draft, setDraft] = useState("");
   // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
@@ -337,6 +345,7 @@ function DirectChat({
     typing.resetTyping();
     try {
       await chat.send(content, { attachments });
+      rememberEmojisInText(content);
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -357,6 +366,7 @@ function DirectChat({
     setBusy(true);
     try {
       await chat.toggleReaction(messageId, emoji);
+      rememberReaction(emoji);
     } catch (caught) {
       Alert.alert(
         "No se pudo reaccionar",
@@ -493,7 +503,13 @@ function DirectChat({
         >
           <ArrowLeftIcon size={20} strokeWidth={1.5} />
         </Pressable>
-        <Avatar name={name} uri={peer?.avatar_url} size={36} />
+        <Avatar
+          name={name}
+          uri={peer?.avatar_url}
+          size={36}
+          status={toAvatarStatus(recipientPresence)}
+          statusBorderColor={colors.panelSunken}
+        />
         <View style={styles.headerIdentity}>
           <Text numberOfLines={1} style={styles.title}>
             {name}
@@ -501,7 +517,8 @@ function DirectChat({
           <Text
             style={[styles.muted, showReconnecting && styles.offline]}
           >
-            {showReconnecting ? "Reconectando…" : "En línea"}
+            {/* Sin conexión no se sabe el estado del otro: se avisa eso. */}
+            {showReconnecting ? "Reconectando…" : presenceLabel(recipientPresence)}
           </Text>
         </View>
         <Pressable

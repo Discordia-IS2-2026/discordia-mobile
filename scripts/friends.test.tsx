@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, AuthContext, FriendsContext } from "@discordia/core";
+import { ApiError, AuthContext, FriendsContext, PresenceContext } from "@discordia/core";
 import type {
   AuthContextValue,
   FriendEntry,
@@ -137,6 +137,28 @@ describe("FriendsScreen", () => {
     expect(value.accept).toHaveBeenCalledWith(BETO);
     fireEvent.click(screen.getByRole("button", { name: "Cancelar la solicitud a Caro" }));
     expect(value.remove).toHaveBeenCalledWith(CARO);
+  });
+
+  it("muestra el texto del estado real de cada amigo (no molestar, ausente)", () => {
+    const value = friendsValue({ friends: [entry(BETO, "Beto"), entry(CARO, "Caro")] });
+    renderWith(
+      value,
+      <PresenceContext.Provider
+        value={{
+          presence: { [BETO]: "dnd", [CARO]: "idle" },
+          isConnected: true,
+          watch: () => () => {},
+          choice: "auto",
+          setChoice: () => {},
+          reportActivity: () => {},
+        }}
+      >
+        <FriendsScreen initialTab="friends" />
+      </PresenceContext.Provider>,
+    );
+    expect(screen.getByRole("button", { name: "Beto" })).toHaveTextContent("No molestar");
+    expect(screen.getByRole("button", { name: "Caro" })).toHaveTextContent("Ausente");
+    expect(screen.queryByText("En línea")).not.toBeInTheDocument();
   });
 
   it("shows the API error of an action by code", async () => {

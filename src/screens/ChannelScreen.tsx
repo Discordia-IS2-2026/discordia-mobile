@@ -151,6 +151,7 @@ import type { MentionDraft } from '../mentionDraft';
 import { useNav } from '../navigation';
 import {
   quickSuggestions,
+  rememberEmojisInText,
   rememberReaction,
   useRecentReactions,
 } from '../recentReactions';
@@ -1609,6 +1610,7 @@ function AuthorizedChannelScreen({
     setReplying(null);
     try {
       await send(content, { ...reply, attachments });
+      rememberEmojisInText(content);
     } catch {
       // El error queda en el recuadro del mensaje pendiente con su boton de retry.
     }
