@@ -5,12 +5,14 @@ import {
   getUserErrorMessage,
   ownershipTransfersApi,
   useAuth,
+  useOwnershipTransfers,
   useUserProfiles,
 } from '@discordia/core';
 import type { ServerSummary, UserOwnershipTransfer } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNav } from '../navigation';
+import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
 
 interface OwnershipTransfersScreenProps {
@@ -25,10 +27,18 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: 'Cancelada',
 };
 
-export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfersScreenProps) {
+export function OwnershipTransfersScreen({
+  serverId,
+  server: serverProp,
+}: OwnershipTransfersScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const { servers } = useServers();
+  const { markRead, onUpdated, reload: reloadPending } = useOwnershipTransfers();
+  // Desde un push llega solo el id: el servidor sale de tu lista (título y "volver").
+  const server =
+    serverProp ?? (serverId ? servers.find((candidate) => candidate.id === serverId) : undefined);
 
   const [transfers, setTransfers] = useState<UserOwnershipTransfer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -53,12 +63,22 @@ export function OwnershipTransfersScreen({ serverId, server }: OwnershipTransfer
     void load();
   }, [load, reloadKey]);
 
+  // Abrir las transferencias deja leídos sus avisos (el punto de la campana).
+  useEffect(() => {
+    void markRead();
+  }, [markRead]);
+
+  // Mientras está abierta, cada cambio (del otro usuario o de otro dispositivo) la refresca.
+  useEffect(() => onUpdated(() => void load()), [onUpdated, load]);
+
   const ids = transfers.flatMap((transfer) => [transfer.fromOwnerId, transfer.toUserId]);
   const profiles = useUserProfiles(ids);
 
   const runAction = async (title: string, action: () => Promise<unknown>) => {
     try {
       await action();
+      // El contador de pendientes (Ajustes del servidor y la flechita) se actualiza ya.
+      reloadPending();
       setReloadKey((current) => current + 1);
     } catch (caught) {
       Alert.alert('Error', getUserErrorMessage(caught, `No se pudo ${title.toLowerCase()}.`));

@@ -7,6 +7,7 @@ import {
   ApiError,
   AuthContext,
   NotificationSettingsProvider,
+  OwnershipTransfersContext,
   UnreadProvider,
   configureDiscordia,
   createMemoryStorage,
@@ -17,9 +18,11 @@ import type {
   Channel,
   NotificationSettingsProviderProps,
   NotificationsSocket,
+  OwnershipTransfersContextValue,
   Server,
   ServerSummary,
   UnreadProviderProps,
+  UserOwnershipTransfer,
 } from "@discordia/core";
 
 import { NavigationProvider } from "../src/navigation";
@@ -708,5 +711,83 @@ describe("ServerScreen: banner y cambios en vivo (SCRUM-53)", () => {
       .getAllByRole("presentation")
       .filter((image) => image.getAttribute("src") === `${MEDIA}/server_icon/live.webp`);
     expect(icons.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ServerScreen: transferencias de propiedad pendientes", () => {
+  const transfer = (overrides: Partial<UserOwnershipTransfer>): UserOwnershipTransfer => ({
+    id: "t1",
+    serverId: "s1",
+    serverName: "Alpha",
+    serverIconUrl: null,
+    fromOwnerId: "other",
+    toUserId: "me",
+    status: "PENDING",
+    createdAt: "2026-12-05T10:00:00.000Z",
+    resolvedAt: null,
+    ...overrides,
+  });
+  const renderWith = (value: Partial<OwnershipTransfersContextValue>) =>
+    renderApp(
+      <OwnershipTransfersContext.Provider
+        value={{
+          transfers: [],
+          loading: false,
+          loadError: false,
+          pendingCount: 0,
+          unreadCount: 0,
+          reload: vi.fn(),
+          markRead: vi.fn(async () => undefined),
+          onUpdated: () => () => undefined,
+          ...value,
+        }}
+      >
+        <ServerScreen server={alpha} />
+      </OwnershipTransfersContext.Provider>,
+    );
+
+  it("con solicitudes recibidas en este servidor: punto en la flechita y badge en Ajustes con las de este servidor", async () => {
+    renderWith({
+      transfers: [
+        transfer({}),
+        transfer({ id: "t4" }),
+        // Recibida, pero de otro servidor: cuenta en el total global, no en este badge.
+        transfer({ id: "t5", serverId: "s9", serverName: "Otro" }),
+        // Enviada por mí: no pide nada.
+        transfer({ id: "t6", fromOwnerId: "me", toUserId: "other" }),
+      ],
+      pendingCount: 3,
+    });
+    await screen.findByText("# general");
+
+    const chevron = screen.getByRole("button", {
+      name: "Menú del servidor, tiene transferencias pendientes",
+    });
+    // El punto se suma al botón: sigue abriendo los ajustes.
+    fireEvent.click(chevron);
+    const settings = await screen.findByRole("dialog");
+    const transfers = within(settings).getByRole("button", {
+      name: "Ver transferencias pendientes, 2 solicitudes de transferencia",
+    });
+    expect(within(transfers).getByLabelText("2 solicitudes de transferencia")).toHaveTextContent("2");
+  });
+
+  it("sin solicitudes recibidas en este servidor la flechita queda igual; el badge no se ve en 0", async () => {
+    renderWith({
+      transfers: [
+        // Enviada por mí: no pide nada.
+        transfer({ id: "t2", fromOwnerId: "me", toUserId: "other" }),
+        // Recibida, pero de otro servidor: el total global no se muestra acá.
+        transfer({ id: "t3", serverId: "s9", serverName: "Otro" }),
+      ],
+      pendingCount: 1,
+    });
+    await screen.findByText("# general");
+
+    fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
+    const settings = await screen.findByRole("dialog");
+    expect(
+      within(settings).getByRole("button", { name: "Ver transferencias pendientes" }),
+    ).not.toHaveTextContent(/\d/);
   });
 });

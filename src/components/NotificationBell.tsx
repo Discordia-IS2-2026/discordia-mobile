@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { useUnread } from '@discordia/core';
+import { useOwnershipTransfers, useUnread } from '@discordia/core';
 
 import { mentionCountLabel } from '../mentionCount';
 import { useNav } from '../navigation';
@@ -14,15 +14,18 @@ const BELL_MAX_MENTIONS = 9;
 
 /**
  * Campana del encabezado (inicio, servidor, canal), igual que la de la web
- * (TopNavigation): un punto blanco si hay algo sin leer (canales o DMs) y el badge
- * rojo con las menciones; pueden verse juntos. `back` es la pantalla actual: el
+ * (TopNavigation): un punto blanco si hay algo sin leer (canales, DMs o avisos de
+ * transferencia) y el badge rojo con las menciones; pueden verse juntos. `back` es la pantalla actual: el
  * "volver" de Notificaciones regresa ahí.
  */
 export function NotificationBell({ back, disabled = false }: { back: Route; disabled?: boolean }) {
   const { go } = useNav();
   const { unreadServerIds, totalDirectUnreadCount, totalMentionCount } = useUnread();
-  // El punto incluye los DMs; el badge cuenta solo menciones.
-  const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
+  // Los avisos de transferencia solo prenden el punto: no suman al número de menciones.
+  const { unreadCount: ownershipUnreadCount } = useOwnershipTransfers();
+  // El punto incluye los DMs y los avisos de transferencia; el badge cuenta solo menciones.
+  const hasUnread =
+    unreadServerIds.size > 0 || totalDirectUnreadCount > 0 || ownershipUnreadCount > 0;
   const label =
     totalMentionCount > 0
       ? `Notificaciones, ${mentionCountLabel(totalMentionCount)}`

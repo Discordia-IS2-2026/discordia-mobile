@@ -57,6 +57,11 @@ export type Route =
    * Si es un hilo, abre el hilo (desde su canal padre) con scroll a `messageId`.
    */
   | { name: "channel-link"; serverId: string; channelId: string; messageId?: string; back?: Route }
+  /**
+   * Servidor con solo su id (push e historial de una transferencia ya resuelta):
+   * ServerLinkScreen lo busca entre tus servidores y abre su lista de canales.
+   */
+  | { name: "server-link"; serverId: string; back?: Route }
   /** `back`: a dónde vuelve (la pantalla que abrió la campana); sin él, al inicio. */
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
@@ -117,6 +122,7 @@ export function routeServerId(route: Route): string | undefined {
     case "channel-permissions":
       return route.server.id;
     case "channel-link":
+    case "server-link":
       return route.serverId;
     case "transfers":
       return route.serverId ?? route.server?.id;

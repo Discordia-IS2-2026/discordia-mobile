@@ -23,6 +23,7 @@ import {
   serversApi,
   useAuth,
   useNotificationSettings,
+  useOwnershipTransfers,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
@@ -72,7 +73,7 @@ import { AuditLogScreen } from "./AuditLogScreen";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
-import { mentionCountLabel } from "../mentionCount";
+import { mentionCountLabel, ownershipRequestsLabel } from "../mentionCount";
 import {
   accessibleOrderDestination,
   canReorder,
@@ -100,6 +101,7 @@ function SettingsModal({
   onOpenTransfers,
   onOpenInvite,
   onServerSaved,
+  pendingTransferCount,
 }: {
   server: ServerSummary;
   isOwner: boolean;
@@ -110,6 +112,8 @@ function SettingsModal({
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
   onOpenInvite: () => void;
+  /** Solicitudes recibidas y pendientes de ESTE servidor (las enviadas no piden nada). */
+  pendingTransferCount: number;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
@@ -351,10 +355,24 @@ function SettingsModal({
             <Text style={styles.sectionHint}>
               Revisa las solicitudes pendientes enviadas o recibidas.
             </Text>
-            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+            <Pressable
+              accessibilityLabel={
+                pendingTransferCount > 0
+                  ? `Ver transferencias pendientes, ${ownershipRequestsLabel(pendingTransferCount)}`
+                  : "Ver transferencias pendientes"
+              }
+              accessibilityRole="button"
+              onPress={onOpenTransfers}
+              style={[styles.secondaryButton, styles.transfersButton]}
+            >
               <Text style={styles.secondaryButtonText}>
                 Ver transferencias pendientes
               </Text>
+              <MentionBadge
+                count={pendingTransferCount}
+                label={ownershipRequestsLabel}
+                max={9}
+              />
             </Pressable>
 
             <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
@@ -754,6 +772,20 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  // Solicitudes recibidas y pendientes de ESTE servidor: el punto de la flechita y el
+  // badge de "Ver transferencias pendientes" (que abre las de este servidor).
+  const { transfers: ownershipTransfers } = useOwnershipTransfers();
+  const pendingTransferCount = useMemo(() => {
+    const me = user?.id.toLowerCase();
+    if (!me || server.status === "suspended") return 0;
+    return ownershipTransfers.filter(
+      (transfer) =>
+        transfer.status === "PENDING" &&
+        transfer.serverId === server.id &&
+        transfer.toUserId.toLowerCase() === me,
+    ).length;
+  }, [ownershipTransfers, server.id, server.status, user?.id]);
+  const hasPendingTransfer = pendingTransferCount > 0;
   const boosts = useServerBoosts(server.id);
   const access = useVisibleChannels(server.id);
   const channels = access.channels;
@@ -996,11 +1028,18 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             <ShieldIcon size={16} strokeWidth={1.2} />
           </Pressable>
           <Pressable
-            accessibilityLabel="Menú del servidor"
+            accessibilityLabel={
+              hasPendingTransfer
+                ? "Menú del servidor, tiene transferencias pendientes"
+                : "Menú del servidor"
+            }
             disabled={order.editing}
             onPress={() => setIsSettingsOpen(true)}
           >
             <ChevronDownIcon size={14} />
+            {hasPendingTransfer ? (
+              <View pointerEvents="none" style={styles.transferDot} />
+            ) : null}
           </Pressable>
           <View style={styles.spacer} />
           <NotificationBell
@@ -1335,6 +1374,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             setIsInviteOpen(true);
           }}
           onServerSaved={updateServer}
+          pendingTransferCount={pendingTransferCount}
           server={server}
         />
       )}
@@ -1772,6 +1812,22 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.textMuted,
     fontWeight: "700",
+  },
+  transfersButton: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  // Arriba a la derecha de la flechita, con anillo del color de la cabecera (como la campana).
+  transferDot: {
+    position: "absolute",
+    top: -4,
+    right: -5,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 2,
+    borderColor: colors.panelSunken,
+    backgroundColor: colors.mention,
   },
   dangerButton: {
     minHeight: 44,

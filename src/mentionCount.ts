@@ -21,3 +21,8 @@ export function friendRequestsLabel(count: number): string {
 export function unreadMessagesLabel(count: number): string {
   return count === 1 ? '1 mensaje sin leer' : `${count} mensajes sin leer`;
 }
+
+/** Texto accesible de solicitudes de transferencia de propiedad recibidas. */
+export function ownershipRequestsLabel(count: number): string {
+  return count === 1 ? '1 solicitud de transferencia' : `${count} solicitudes de transferencia`;
+}

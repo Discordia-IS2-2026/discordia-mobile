@@ -3,13 +3,23 @@ import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, AuthContext, UnreadContext, clearThreadCache } from '@discordia/core';
+import {
+  ApiError,
+  AuthContext,
+  NOTIFICATION_HISTORY_ALL_TYPES,
+  OwnershipTransfersContext,
+  UnreadContext,
+  clearThreadCache,
+} from '@discordia/core';
 import type {
+  AnyNotificationHistoryItem,
   AuthContextValue,
   Channel,
   Message,
   NotificationHistoryItem,
   NotificationHistoryResponse,
+  OwnershipHistoryItem,
+  OwnershipTransfersContextValue,
   PushPreferences,
   ServerSummary,
   UnreadContextValue,
@@ -24,6 +34,8 @@ import { DirectMessageScreen } from '../src/screens/DirectMessageScreen';
 import { DirectMessagesScreen } from '../src/screens/DirectMessagesScreen';
 import { HomeScreen } from '../src/screens/HomeScreen';
 import { NotificationsScreen } from '../src/screens/NotificationsScreen';
+import { ServerLinkScreen } from '../src/screens/ServerLinkScreen';
+import { ServersProvider } from '../src/servers';
 
 vi.mock('react-native', () => import('./nativeTestHost'));
 // El chat directo usa la voz para el boton "Llamar"; aca no se monta el VoiceProvider.
@@ -216,6 +228,14 @@ function Router({ initial }: { initial: Route }) {
       return <p>{`servidor ${route.server.name}`}</p>;
     case 'direct-message':
       return <p>{`dm ${route.conversationId}`}</p>;
+    case 'transfers':
+      return <p>{`transferencias ${route.serverId ?? '-'}`}</p>;
+    case 'server-link':
+      return initial.name === 'server-link' ? (
+        <ServerLinkScreen back={route.back} serverId={route.serverId} />
+      ) : (
+        <p>{`servidor por id ${route.serverId} desde ${route.back?.name}`}</p>
+      );
     case 'home':
       return <p>inicio</p>;
     default:
@@ -460,11 +480,17 @@ describe('NotificationsScreen: historial (82)', () => {
     await screen.findByRole('button', { name: /Bruno te mencionó en #general, Alpha, .*sin leer/ });
     expect(rowNames()).toHaveLength(2);
     expect(rowNames()[1]).toMatch(/^Carla te mandó un mensaje directo/);
-    expect(mocks.history).toHaveBeenLastCalledWith({ limit: undefined }, expect.anything());
+    expect(mocks.history).toHaveBeenLastCalledWith(
+      { limit: undefined, types: NOTIFICATION_HISTORY_ALL_TYPES },
+      expect.anything(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
     await waitFor(() => expect(rowNames()).toHaveLength(3));
-    expect(mocks.history).toHaveBeenLastCalledWith({ limit: undefined, cursor: 'next' }, expect.anything());
+    expect(mocks.history).toHaveBeenLastCalledWith(
+      { limit: undefined, cursor: 'next', types: NOTIFICATION_HISTORY_ALL_TYPES },
+      expect.anything(),
+    );
     // El leído no dice "sin leer"; ya no hay más páginas.
     expect(rowNames()[2]).not.toMatch(/sin leer/);
     expect(screen.queryByRole('button', { name: 'Cargar más' })).toBeNull();
@@ -508,6 +534,134 @@ describe('NotificationsScreen: historial (82)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Historial' }));
     expect(screen.getByRole('tab', { name: 'Historial' })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('NotificationsScreen: transferencias de propiedad en el historial', () => {
+  const ownership = (
+    id: string,
+    kind: OwnershipHistoryItem['kind'],
+    status: OwnershipHistoryItem['status'],
+    serverId = 's1',
+  ): OwnershipHistoryItem => ({
+    id: `ownership:${id}`,
+    type: 'ownership',
+    kind,
+    createdAt: '2026-12-05T10:00:00.000Z',
+    read: false,
+    serverId,
+    transferId: id,
+    actorId: 'bruno',
+    status,
+    resolvedAt: status === 'PENDING' ? null : '2026-12-05T11:00:00.000Z',
+  });
+  const ownershipValue = (): OwnershipTransfersContextValue => ({
+    transfers: [],
+    loading: false,
+    loadError: false,
+    pendingCount: 0,
+    unreadCount: 1,
+    reload: vi.fn(),
+    markRead: vi.fn(async () => undefined),
+    onUpdated: () => () => undefined,
+  });
+  const openHistory = (items: AnyNotificationHistoryItem[]) => {
+    mocks.history.mockResolvedValue({ items, nextCursor: null });
+    const value = ownershipValue();
+    render(
+      providers(
+        <OwnershipTransfersContext.Provider value={value}>
+          <Router initial={{ name: 'notifications', tab: 'history' }} />
+        </OwnershipTransfersContext.Provider>,
+      ),
+    );
+    return value;
+  };
+
+  it('muestra solicitudes y resultados con los textos y estados de la web', async () => {
+    openHistory([
+      ownership('t1', 'request', 'PENDING'),
+      ownership('t2', 'request', 'CANCELLED'),
+      ownership('t3', 'accepted', 'ACCEPTED'),
+      ownership('t4', 'rejected', 'REJECTED', 'desconocido'),
+      ownership('t5', 'request', 'PENDING', 'desconocido'),
+    ]);
+
+    expect(
+      await screen.findByRole('button', {
+        name: /^Bruno te pidió que aceptes la propiedad de Alpha, Pendiente, .*sin leer/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Bruno te pidió que aceptes la propiedad de Alpha, Cancelada,/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Bruno aceptó la transferencia de Alpha, / })).toBeInTheDocument();
+    // Sin el servidor en tu lista: textos genéricos, como la web.
+    expect(screen.getByRole('button', { name: /^Bruno rechazó la transferencia de tu servidor, / })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Bruno te pidió que aceptes la propiedad de un servidor, Pendiente,/ }),
+    ).toBeInTheDocument();
+    // El historial no ofrece aceptar: solo navega.
+    expect(screen.queryByRole('button', { name: 'Aceptar' })).toBeNull();
+  });
+
+  it('una solicitud pendiente abre las transferencias de su servidor y marca leído', async () => {
+    const value = openHistory([ownership('t1', 'request', 'PENDING')]);
+
+    fireEvent.click(await screen.findByRole('button', { name: /te pidió que aceptes/ }));
+
+    expect(await screen.findByText('transferencias s1')).toBeInTheDocument();
+    expect(value.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('una solicitud resuelta o un resultado abren el servidor (sin aceptar nada)', async () => {
+    let value = openHistory([ownership('t2', 'request', 'CANCELLED')]);
+    fireEvent.click(await screen.findByRole('button', { name: /Cancelada/ }));
+    expect(await screen.findByText('servidor por id s1 desde notifications')).toBeInTheDocument();
+    expect(value.markRead).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    value = openHistory([ownership('t3', 'accepted', 'ACCEPTED')]);
+    fireEvent.click(await screen.findByRole('button', { name: /aceptó la transferencia/ }));
+    expect(await screen.findByText('servidor por id s1 desde notifications')).toBeInTheDocument();
+    expect(value.markRead).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ServerLinkScreen (servidor por id: push de una transferencia resuelta)', () => {
+  const open = (serverId: string) =>
+    render(
+      providers(
+        <ServersProvider>
+          <Router initial={{ name: 'server-link', serverId }} />
+        </ServersProvider>,
+      ),
+    );
+
+  it('recarga tus servidores y abre el servidor', async () => {
+    open('s1');
+    expect(await screen.findByText('servidor Alpha')).toBeInTheDocument();
+  });
+
+  it('suspendido o que ya no está entre los tuyos: sin entrar, con "Volver"', async () => {
+    open('s2');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Beta está suspendido');
+    cleanup();
+
+    open('nope');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ya no estás en este servidor');
+    // El "‹" de la cabecera y el "Volver" del mensaje: los dos vuelven.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Volver' }).at(-1)!);
+    expect(await screen.findByText('inicio')).toBeInTheDocument();
+  });
+
+  it('fallo de red: "Reintentar" vuelve a buscar', async () => {
+    mocks.list.mockRejectedValueOnce(new TypeError('Network request failed'));
+    open('s1');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar tus servidores.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('servidor Alpha')).toBeInTheDocument();
   });
 });
 
