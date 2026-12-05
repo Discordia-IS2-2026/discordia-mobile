@@ -15,6 +15,7 @@ import { CompassIcon, CrownIcon, GiftIcon, PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
 import { PlatformStatusButton } from '../platformStatus';
+import { ServerNotificationsSheet, serverOptionsPressProps } from './ServerNotificationSettings';
 
 interface ServerRailProps {
   activeServerId?: string | null;
@@ -32,6 +33,8 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   const selfAvatarUrl = useUserProfiles(user ? [user.id] : [])[user?.id ?? '']?.avatar_url;
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
+  // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
+  const [optionsServer, setOptionsServer] = useState<{ id: string; name: string } | null>(null);
 
   const userName = user?.name?.trim() || 'Vos';
 
@@ -88,6 +91,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
               onPress={() =>
                 go({ name: 'server', server, key: Date.now(), openDefaultChannel: !active })
               }
+              {...serverOptionsPressProps(() => setOptionsServer(server))}
               style={styles.item}
             >
               {active ? <View style={styles.indicator} /> : null}
@@ -182,6 +186,9 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
       </Pressable>
 
       {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
+      {optionsServer ? (
+        <ServerNotificationsSheet onClose={() => setOptionsServer(null)} server={optionsServer} />
+      ) : null}
     </View>
   );
 }

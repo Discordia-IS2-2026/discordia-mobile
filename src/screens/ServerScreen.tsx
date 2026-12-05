@@ -60,6 +60,11 @@ import { ActionSheet } from "../components/ActionSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import {
+  ServerNotificationSettings,
+  ServerNotificationsSheet,
+  serverOptionsPressProps,
+} from "../components/ServerNotificationSettings";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { LoadingStatus } from "../components/LoadingStatus";
@@ -115,7 +120,6 @@ function SettingsModal({
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const metricInsets = useSafeAreaInsets();
-  const notificationSettings = useNotificationSettings();
   // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
   const requestClose = () => {
     if (!isSavingProfile) onClose();
@@ -241,22 +245,7 @@ function SettingsModal({
               silenciar el servidor apaga los avisos de todos sus canales. Los no
               leídos y las menciones se siguen contando.
             </Text>
-            <NotificationSettingsOptions
-              muteLabel="Silenciar servidor"
-              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
-              levelHints={{
-                none: "Sin avisos, salvo en los canales que configures aparte",
-              }}
-              setting={
-                notificationSettings.serverSetting(server.id) ?? {
-                  level: null,
-                  muted: false,
-                }
-              }
-              onChange={(setting) =>
-                notificationSettings.updateServer(server.id, setting)
-              }
-            />
+            <ServerNotificationSettings serverId={server.id} />
 
             <Text style={styles.sectionTitle}>Menciones a roles</Text>
             <Text style={styles.sectionHint}>
@@ -770,6 +759,9 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
   useEffect(() => setOptionsChannel(null), [server.id]);
+  // Mantener apretado el nombre: silenciar y notificaciones del servidor.
+  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
+  useEffect(() => setIsServerOptionsOpen(false), [server.id]);
   const permissionContext = useServerPermissions(server.id);
   const canManageChannelPermissions =
     permissionContext.permissions?.canManage === true &&
@@ -975,7 +967,11 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               <View style={styles.bannerShade} />
             </View>
           ) : null}
-          <View style={styles.titleBlock}>
+          <Pressable
+            disabled={order.editing}
+            {...serverOptionsPressProps(() => setIsServerOptionsOpen(true))}
+            style={styles.titleBlock}
+          >
             <View style={styles.titleRow}>
               <Text
                 numberOfLines={1}
@@ -991,7 +987,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             <Text style={styles.subtitle}>
               {members.length} {members.length === 1 ? "miembro" : "miembros"}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityLabel="Ajustes"
             disabled={order.editing}
@@ -1308,6 +1304,12 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             </Pressable>
           </ActionSheet>
         )}
+      {isServerOptionsOpen && (
+        <ServerNotificationsSheet
+          onClose={() => setIsServerOptionsOpen(false)}
+          server={server}
+        />
+      )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
