@@ -1,3 +1,6 @@
+import { useReactionEmojis } from '../useReactionEmojis';
+import { ReactionNotice, useReactionNotice } from '../components/ReactionNotice';
+import type { ReactionEmojiAccess } from '@discordia/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -34,7 +37,8 @@ import {
   canManageMessages,
   customEmojisAsText,
   deletedMessageText,
-  emojiErrorMessage,
+  reactionErrorMessage,
+  reactionEmojiAccessMessage,
   memberTimedOutMessage,
   myTimeoutBlockedAttemptNotice,
   memberTimeoutLabel,
@@ -58,7 +62,6 @@ import {
   useChannelPlaces,
   useMyMemberTimeout,
   useServerMembers,
-  useServerEmojiLists,
   useServerOrderRealtime,
   useServerPermissions,
   useServerRoles,
@@ -220,6 +223,8 @@ function MessageRow({
   roleNames,
   reactionDetail,
   onLoadReactions,
+  reactionAccess,
+  notifyReaction,
   onToggleReaction,
   onOpenReactions,
   onRetry,
@@ -246,6 +251,8 @@ function MessageRow({
   /** Desglose por emoji de las reacciones observadas para este mensaje. */
   reactionDetail: Record<string, string[]> | undefined;
   onLoadReactions: (messageId: string) => Promise<void>;
+  reactionAccess: (emoji: string) => ReactionEmojiAccess;
+  notifyReaction: (message: string) => void;
   onToggleReaction: (messageId: string, emoji: string) => Promise<boolean>;
   onOpenReactions: (target: MessageSheetTarget) => void;
   onRetry: () => void;
@@ -280,7 +287,6 @@ function MessageRow({
     message.reactionsCount > 0 &&
     detailEntries.length === 0,
   );
-  const [reactionsError, setReactionsError] = useState<string | null>(null);
   const requestedRef = useRef(false);
 
   useEffect(() => {
@@ -292,13 +298,10 @@ function MessageRow({
     )
       return;
     requestedRef.current = true;
-    setReactionsError(null);
     onLoadReactions(messageId).catch((caught: unknown) => {
-      setReactionsError(
-        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
-      );
+      notifyReaction(reactionErrorMessage(caught));
     });
-  }, [canReact, hasUnloadedReactions, messageId, onLoadReactions]);
+  }, [canReact, hasUnloadedReactions, messageId, onLoadReactions, notifyReaction]);
 
   if (isDeleted) {
     return (
@@ -355,15 +358,6 @@ function MessageRow({
     });
   };
 
-  const loadAgain = () => {
-    if (!messageId) return;
-    setReactionsError(null);
-    onLoadReactions(messageId).catch((caught: unknown) => {
-      setReactionsError(
-        getUserErrorMessage(caught, 'No se pudieron cargar las reacciones.'),
-      );
-    });
-  };
 
   return (
     <Pressable
@@ -525,10 +519,11 @@ function MessageRow({
               const mine = Boolean(
                 currentUserId && users.includes(currentUserId),
               );
-              const locked = Boolean(reactionsLocked) && !mine;
+              const permission = reactionAccess(emoji);
+              const locked = !mine && (Boolean(reactionsLocked) || permission !== 'allowed');
               return (
                 <Pressable
-                  accessibilityHint={locked ? (reactionsLocked ?? undefined) : undefined}
+                  accessibilityHint={locked ? (reactionsLocked ?? reactionEmojiAccessMessage(permission)) : undefined}
                   accessibilityLabel={`${mine ? 'Quitar' : 'Agregar'} reacción ${customEmojisAsText(emoji)}, ${users.length}`}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: locked }}
@@ -544,7 +539,12 @@ function MessageRow({
                     locked && styles.reactionChipLocked,
                   ]}
                 >
-                  <ReactionEmoji emoji={emoji} textStyle={styles.reactionEmoji} />
+                  <View style={{ width: 22, height: 22 }}>
+                    <ReactionEmoji emoji={emoji} textStyle={styles.reactionEmoji} />
+                    {!mine && permission === 'premium' && (
+                      <Text style={{ position: 'absolute', right: -3, bottom: -3 }}>🔒</Text>
+                    )}
+                  </View>
                   <Text
                     style={[
                       styles.reactionCount,
@@ -570,14 +570,6 @@ function MessageRow({
                 <Text style={styles.addReactionText}>＋</Text>
               </Pressable>
             )}
-          </View>
-        )}
-        {reactionsError && (
-          <View style={styles.reactionsErrorRow}>
-            <Text style={styles.reactionsErrorText}>{reactionsError}</Text>
-            <Pressable accessibilityRole="button" onPress={loadAgain}>
-              <Text style={styles.retry}>Reintentar</Text>
-            </Pressable>
           </View>
         )}
         {blockedReason && (
@@ -731,11 +723,10 @@ function AuthorizedChannelScreen({
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const reactionEmojis = useReactionEmojis(server.id);
+  const reactionNotice = useReactionNotice(`${user?.id}:${channel.id}`);
+  const pendingReactions = useRef(new Set<string>());
   const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
-  // Emojis personalizados del servidor para los selectores (mobile no tiene Premium
-  // de emojis: solo los del servidor actual).
-  const [serverEmojiList] = useServerEmojiLists([server.id]);
-  const serverEmojis = serverEmojiList?.emojis ?? [];
   const sentDrafts = useRef(new Map<string, MentionDraft>());
   const [deniedRevision, setDeniedRevision] = useState<number | null>(null);
   const deniedRevisionRef = useRef<number | null>(null);
@@ -1069,20 +1060,27 @@ function AuthorizedChannelScreen({
     messageId: string,
     emoji: string,
   ): Promise<boolean> => {
+    const key = `${messageId}:${emoji}`;
+    if (pendingReactions.current.has(key)) return false;
+    const mine = Boolean(user && reactionDetails[messageId]?.[emoji]?.includes(user.id));
+    const permission = reactionEmojis.access(emoji);
+    if (!mine && permission !== 'allowed') {
+      reactionNotice.show(reactionEmojiAccessMessage(permission));
+      return false;
+    }
+    pendingReactions.current.add(key);
     try {
       await toggleReaction(messageId, emoji);
-      rememberReaction(emoji);
+      if (!mine) rememberReaction(emoji);
       return true;
     } catch (caught) {
-      Alert.alert(
-        'No se pudo reaccionar',
-        memberTimedOutMessage(caught) ??
-          // 422 unknown_emoji: el emoji personalizado se eliminó (CA3).
-          (parseCustomEmojiToken(emoji)
-            ? emojiErrorMessage(caught)
-            : getUserErrorMessage(caught, 'Intentá de nuevo en unos segundos.')),
-      );
+      reactionEmojis.reject(emoji, caught);
+      setReactionTarget(null);
+      setIsReactionPickerOpen(false);
+      reactionNotice.show(memberTimedOutMessage(caught) ?? reactionErrorMessage(caught));
       return false;
+    } finally {
+      pendingReactions.current.delete(key);
     }
   };
 
@@ -1992,6 +1990,8 @@ function AuthorizedChannelScreen({
                 mentionedUsers={profiles}
                 message={resolved}
                 onLoadReactions={loadReactions}
+                reactionAccess={reactionEmojis.access}
+                notifyReaction={reactionNotice.show}
                 onOpenReactions={openReactions}
                 onRetry={() => {
                   if (
@@ -2145,9 +2145,12 @@ function AuthorizedChannelScreen({
             ) : (
               <>
                 <View style={styles.quickReactions}>
-                  {quickSuggestions(recentReactions).map((emoji) => (
+                  {quickSuggestions(
+                    recentReactions.filter((emoji) => reactionEmojis.access(emoji) !== 'unavailable'),
+                  ).map((emoji) => (
                     <Pressable
-                      accessibilityLabel={`Reaccionar con ${customEmojisAsText(emoji)}`}
+                      accessibilityLabel={`Reaccionar con ${customEmojisAsText(emoji)}${reactionEmojis.access(emoji) === 'premium' ? ", requiere Premium" : ""}`}
+                      disabled={reactionEmojis.access(emoji) !== 'allowed'}
                       accessibilityRole="button"
                       key={emoji}
                       onPress={() => void selectReaction(emoji)}
@@ -2156,7 +2159,12 @@ function AuthorizedChannelScreen({
                         pressed && styles.quickReactionButtonPressed,
                       ]}
                     >
-                      <ReactionEmoji emoji={emoji} size={26} textStyle={styles.quickReactionEmoji} />
+                      <View style={{ width: 26, height: 26 }}>
+                        <ReactionEmoji emoji={emoji} size={26} textStyle={styles.quickReactionEmoji} />
+                        {reactionEmojis.access(emoji) === 'premium' && (
+                          <Text style={{ position: 'absolute', right: -3, bottom: -3 }}>🔒</Text>
+                        )}
+                      </View>
                     </Pressable>
                   ))}
                 </View>
@@ -2374,7 +2382,8 @@ function AuthorizedChannelScreen({
       />
 
       <EmojiPicker
-        customEmojis={serverEmojis}
+        customEmojis={reactionEmojis.emojis}
+        isCustomEmojiLocked={(token) => reactionEmojis.access(token) !== 'allowed'}
         onClose={closeReactions}
         onSelect={(emoji) => void selectReaction(emoji)}
         recentEmojis={recentReactions}
@@ -2612,6 +2621,7 @@ function AuthorizedChannelScreen({
       {votersPoll && (
         <PollVotersSheet onClose={() => setVotersMessageId(null)} poll={votersPoll} />
       )}
+      <ReactionNotice message={reactionNotice.message} />
       </KeyboardAvoidingView>
     </View>
   );

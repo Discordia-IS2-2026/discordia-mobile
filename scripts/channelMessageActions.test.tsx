@@ -1,3 +1,4 @@
+import { rememberReaction } from '../src/recentReactions';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -10,6 +11,7 @@ import {
   myTimeoutNotice,
   serversApi,
   storeSession,
+  resetEmojiCache,
 } from '@discordia/core';
 import type {
   AuthContextValue,
@@ -177,6 +179,8 @@ let alert: ReturnType<typeof vi.spyOn>;
 const lastAlert = () => alert.mock.calls.at(-1) as unknown as [string, string, AlertButton[]];
 
 beforeEach(() => {
+  resetEmojiCache();
+  vi.spyOn(serversApi, 'listEmojis').mockResolvedValue({serverId: 'server', emojis: [], capacity: 50, canManage: false});
   configureDiscordia({
     apiUrl: 'https://example.test',
     messagingUrl: 'https://example.test',
@@ -641,4 +645,24 @@ describe('composer del canal: límite de 2000 caracteres (CA4)', () => {
       vi.useRealTimers();
     }
   });
+});
+
+it('filters stale custom recents and rolls back a rejected current-server reaction with a transient notice', async () => {
+  const id = 'aaaaaaaa-0000-4000-8000-aaaaaaaaaaaa';
+  const token = `<a:dance:${id}>`;
+  rememberReaction('<:deleted:bbbbbbbb-0000-4000-8000-bbbbbbbbbbbb>');
+  rememberReaction(token);
+  vi.mocked(serversApi.listEmojis).mockResolvedValue({ serverId: 'server', capacity: 50, canManage: false,
+    emojis: [{id, name: 'dance', serverId: 'server', url: 'https://media.test/dance.gif', animated: true, createdAt: '', createdBy: OTHER}] });
+  const add = vi.spyOn(messagesApi, 'addReaction').mockRejectedValue(new ApiError('unknown', 422, {error: {code: 'unknown_emoji'}}));
+  open([mine, theirs]);
+  await openSheet('mi mensaje');
+  const quick = await screen.findByRole('button', {name: 'Reaccionar con :dance:'});
+  expect(screen.queryByRole('button', {name: 'Reaccionar con :deleted:'})).toBeNull();
+  fireEvent.click(quick);
+  expect(await screen.findByRole('alert')).toHaveTextContent('no está disponible');
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', {name: 'Quitar reacción :dance:, 1'})).toBeNull();
+  await openSheet('mi mensaje');
+  expect(screen.queryByRole('button', {name: 'Reaccionar con :dance:'})).toBeNull();
 });

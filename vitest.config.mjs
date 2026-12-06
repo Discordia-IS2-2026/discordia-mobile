@@ -177,6 +177,7 @@ export default {
       "scripts/friendInvites.test.tsx",
       "scripts/gifs.test.tsx",
     "scripts/customEmojis.test.tsx",
+    "scripts/reactionUX.test.tsx",
     "scripts/forward.test.tsx",
     "scripts/linkPreviews.test.tsx",
     "scripts/markdown.test.tsx",

@@ -63,9 +63,10 @@ vi.mock('@discordia/core', async (importOriginal) => ({
 
 vi.mock('react-native', async () => {
   const { createElement: h } = await import('react');
-  const container = ({ children }: { children?: React.ReactNode }) =>
-    h('div', null, children);
+  const container = ({ children, accessibilityRole }: { children?: React.ReactNode; accessibilityRole?: string }) =>
+    h('div', {role: accessibilityRole}, children);
   return {
+    AccessibilityInfo: { announceForAccessibility: vi.fn() },
     View: container,
     KeyboardAvoidingView: container,
     ScrollView: container,
@@ -409,7 +410,7 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Agregar reacción 🎉, 1' }));
     await waitFor(() =>
-      expect(alert).toHaveBeenCalledWith('No se pudo reaccionar', myTimeoutNotice(UNTIL)),
+      expect(screen.getByRole('alert')).toHaveTextContent(myTimeoutNotice(UNTIL)),
     );
   });
 });

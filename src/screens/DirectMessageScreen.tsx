@@ -1,3 +1,7 @@
+import { useReactionEmojis } from '../useReactionEmojis';
+import { ReactionNotice, useReactionNotice } from '../components/ReactionNotice';
+import { reactionEmojiAccessMessage, reactionErrorMessage } from '@discordia/core';
+import type { ReactionEmojiAccess } from '@discordia/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -257,6 +261,9 @@ function DirectChat({
     recipientId,
     ...chat.messages.map((item) => item.authorId),
   ]);
+  const reactionEmojis = useReactionEmojis(null);
+  const reactionNotice = useReactionNotice(`${user?.id}:${conversationId}:${recipientId}`);
+  const reactingRef = useRef(false);
   const peer = profiles[recipientId];
   const name = peer?.name ?? "Usuario";
   // En un MD solo puede escribir el otro.
@@ -361,18 +368,24 @@ function DirectChat({
   }
 
   async function react(messageId: string, emoji: string) {
-    if (busy) return;
+    if (busy || reactingRef.current) return;
+    const mine = Boolean(user && chat.reactionDetails[messageId]?.[emoji]?.includes(user.id));
+    const permission = reactionEmojis.access(emoji);
+    if (!mine && permission !== 'allowed') {
+      reactionNotice.show(reactionEmojiAccessMessage(permission));
+      return;
+    }
+    reactingRef.current = true;
     setReactionId(null);
     setBusy(true);
     try {
       await chat.toggleReaction(messageId, emoji);
-      rememberReaction(emoji);
+      if (!mine) rememberReaction(emoji);
     } catch (caught) {
-      Alert.alert(
-        "No se pudo reaccionar",
-        getUserErrorMessage(caught, "Volvé a intentarlo."),
-      );
+      reactionEmojis.reject(emoji, caught);
+      reactionNotice.show(reactionErrorMessage(caught));
     } finally {
+      reactingRef.current = false;
       setBusy(false);
     }
   }
@@ -737,6 +750,8 @@ function DirectChat({
               avatarUrl={profile?.avatar_url}
               currentUserId={user?.id}
               details={chat.reactionDetails[message.messageId]}
+              reactionAccess={reactionEmojis.access}
+              notifyReaction={reactionNotice.show}
               loadReactions={chat.loadReactions}
               busy={busy}
               onActions={() => setSelectedId(message.messageId)}
@@ -1000,6 +1015,7 @@ function DirectChat({
         renderContent={(message) => replyExcerpt(message.content, profiles)}
         visible={pinsOpen}
       />
+      <ReactionNotice message={reactionNotice.message} />
       </KeyboardAvoidingView>
     </View>
   );
@@ -1012,6 +1028,8 @@ function DirectMessageRow({
   currentUserId,
   details,
   loadReactions,
+  reactionAccess,
+  notifyReaction,
   busy,
   onActions,
   onReact,
@@ -1022,19 +1040,22 @@ function DirectMessageRow({
   currentUserId?: string;
   details?: Record<string, string[]>;
   loadReactions: (id: string) => Promise<void>;
+  reactionAccess: (emoji: string) => ReactionEmojiAccess;
+  notifyReaction: (message: string) => void;
   busy: boolean;
   onActions: () => void;
   onReact: (emoji: string) => void;
 }) {
   useEffect(() => {
     if (!message.deleted && message.reactionsCount > 0 && !details)
-      void loadReactions(message.messageId).catch(() => {});
+      void loadReactions(message.messageId).catch((caught) => notifyReaction(reactionErrorMessage(caught)));
   }, [
     message.messageId,
     message.reactionsCount,
     message.deleted,
     details,
     loadReactions,
+    notifyReaction,
   ]);
   if (message.deleted)
     return (
@@ -1095,11 +1116,17 @@ function DirectMessageRow({
                   key={emoji}
                   accessibilityRole="button"
                   accessibilityLabel={`${mine ? "Quitar mi reacción" : "Reaccionar"} ${customEmojisAsText(emoji)}`}
-                  disabled={busy}
+                  accessibilityHint={!mine && reactionAccess(emoji) !== 'allowed' ? reactionEmojiAccessMessage(reactionAccess(emoji)) : undefined}
+                  disabled={busy || (!mine && reactionAccess(emoji) !== 'allowed')}
                   onPress={() => onReact(emoji)}
                   style={[styles.reaction, mine && styles.myReaction]}
                 >
-                  <ReactionEmoji emoji={emoji} />
+                  <View style={{ width: 22, height: 22 }}>
+                    <ReactionEmoji emoji={emoji} />
+                    {!mine && reactionAccess(emoji) === 'premium' && (
+                      <Text style={{ position: 'absolute', right: -3, bottom: -3 }}>🔒</Text>
+                    )}
+                  </View>
                   <Text style={styles.reactionText}>{ids.length}</Text>
                 </Pressable>
               );
