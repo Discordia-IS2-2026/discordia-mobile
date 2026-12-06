@@ -34,9 +34,12 @@ import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import {
   CalendarIcon,
   CameraIcon,
+  CrownIcon,
   LogOutIcon,
   GiftIcon,
+  LockIcon,
   ShieldIcon,
+  VolumeIcon,
   XIcon,
 } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
@@ -45,7 +48,6 @@ import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { useLogout } from '../useLogout';
 import { colors, radius, spacing } from '../theme';
-import { Crown } from 'lucide-react-native';
 import { usePremium } from '../premium/PremiumProvider';
 import { PremiumBadge } from '../premium/PremiumBadge';
 import { useOpenPlatformStatus } from '../platformStatus';
@@ -456,7 +458,7 @@ export function ProfileScreen() {
             accessibilityRole="button"
             accessibilityLabel="Discordia Premium"
           >
-            <Crown size={22} color={colors.accentSoft} />
+            <CrownIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Discordia Premium</Text>
               <Text style={styles.securitySubtitle}>
@@ -476,6 +478,7 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
+            <LockIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Seguridad</Text>
               <Text style={styles.securitySubtitle}>
@@ -493,6 +496,7 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
+            <VolumeIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Sonidos</Text>
               <Text style={styles.securitySubtitle}>
@@ -508,7 +512,7 @@ export function ProfileScreen() {
             onPress={() => go({ name: 'points', back: { name: 'profile' } })}
             style={styles.securityRow}
           >
-            <GiftIcon size={22} color={colors.accentSoft} />
+            <GiftIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Puntos</Text>
               <Text style={styles.securitySubtitle}>Saldo, paquetes e historial</Text>
@@ -529,7 +533,7 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <ShieldIcon size={22} color={colors.textSecondary} />
+            <ShieldIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Estado de la plataforma</Text>
               <Text style={styles.securitySubtitle}>
@@ -550,7 +554,10 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <LogOutIcon color={colors.danger} />
+            {/* Ícono rojo de siempre, en una caja del ancho de los otros: el texto queda alineado. */}
+            <View style={styles.rowIconBox}>
+              <LogOutIcon color={colors.danger} />
+            </View>
             <Text style={[styles.securityTitle, styles.sheetDangerText]}>
               Cerrar sesión
             </Text>
@@ -620,6 +627,9 @@ export function ProfileScreen() {
   );
 }
 
+/** Ícono de las filas de ajustes (Premium, Seguridad, Sonidos, Puntos, Estado): todos iguales. */
+const ROW_ICON = { size: 22, color: colors.accentSoft, strokeWidth: 1.35 } as const;
+
 const styles = StyleSheet.create({
   securityRow: {
     flexDirection: 'row',
@@ -647,6 +657,10 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   // Espacio extra sobre el gap de la pantalla: separa "Cerrar sesión" del resto.
+  rowIconBox: {
+    width: ROW_ICON.size,
+    alignItems: 'center',
+  },
   logoutRow: {
     marginTop: spacing.lg,
   },

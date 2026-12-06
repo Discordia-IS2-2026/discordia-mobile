@@ -7,12 +7,14 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Crown,
   EllipsisVertical,
   FileText,
   Gift,
   Hash,
   Image as ImageGlyph,
   Heart,
+  Lock,
   LogOut,
   Mic,
   Pencil,
@@ -115,6 +117,14 @@ export function SendIcon({ size = 16, color = colors.textStrong, strokeWidth = 1
 
 export function SmileIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Smile color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CrownIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Crown color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function LockIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Lock color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function GiftIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
