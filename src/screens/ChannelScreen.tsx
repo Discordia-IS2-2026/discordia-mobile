@@ -171,6 +171,8 @@ import {
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 import { useKeyboardOpen } from '../useKeyboardOpen';
+import { dayKey, startsDay } from '../messageDays';
+import { DayDivider } from '../components/DayDivider';
 import { TypingIndicator } from '../components/TypingIndicator';
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
@@ -315,17 +317,9 @@ function MessageRow({
     });
   }, [canReact, hasUnloadedReactions, messageId, onLoadReactions, notifyReaction]);
 
-  if (isDeleted) {
-    return (
-      <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
-        <Text style={styles.deletedText}>
-          {deletedMessageText({ byModerator: 'byModerator' in message && message.byModerator })}
-        </Text>
-      </View>
-    );
-  }
-
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
+  // Como la web: en los mensajes propios (también los que se están enviando) el autor es "Tú".
+  const isMine = isPending || isOwn;
   const content = message.content ?? '';
   // Enviado: los del servidor; pendiente: lo elegido, con su vista previa local.
   const rowAttachments =
@@ -423,15 +417,15 @@ function MessageRow({
           </Pressable>
         )}
         <View style={styles.messageHeader}>
-          {'authorId' in message && (
+          {(isMine || 'authorId' in message) && (
             <Text
               numberOfLines={1}
               style={[
                 styles.author,
-                { color: isOwn ? colors.accentSoft : avatarColor(authorName || '?') },
+                isMine ? styles.authorOwn : { color: avatarColor(authorName || '?') },
               ]}
             >
-              {authorName}
+              {isMine ? 'Tú' : authorName}
             </Text>
           )}
           {'createdAt' in message && message.createdAt && (
@@ -442,10 +436,11 @@ function MessageRow({
               })}
             </Text>
           )}
-          {'edited' in message && message.edited && (
+          {/* Un eliminado no lleva marcas (editado, fijado), como en la web. */}
+          {!isDeleted && 'edited' in message && message.edited && (
             <Text style={styles.timestamp}>(editado)</Text>
           )}
-          {'pinned' in message && message.pinned && (
+          {!isDeleted && 'pinned' in message && message.pinned && (
             <View accessibilityLabel="Mensaje fijado" style={styles.pinnedMark}>
               <PinIcon color={colors.textTertiary} size={11} strokeWidth={1.6} />
               <Text style={styles.timestamp}>Fijado</Text>
@@ -458,7 +453,12 @@ function MessageRow({
             </View>
           )}
         </View>
-        {'poll' in message && message.poll && messageId ? (
+        {isDeleted ? (
+          // Avatar, nombre y hora como cualquier mensaje; el texto, en cursiva (como la web).
+          <Text style={styles.deletedText}>
+            {deletedMessageText({ byModerator: 'byModerator' in message && message.byModerator })}
+          </Text>
+        ) : 'poll' in message && message.poll && messageId ? (
           <PollCard
             currentUserId={currentUserId}
             disabledReason={reactionsLocked}
@@ -530,7 +530,7 @@ function MessageRow({
         )}
         </ForwardedFrame>
         )}
-        {detailEntries.length > 0 && (
+        {!isDeleted && detailEntries.length > 0 && (
           <View style={styles.reactionsRow}>
             {detailEntries.map(([emoji, users]) => {
               const mine = Boolean(
@@ -623,6 +623,12 @@ function fullAuthorName(
   if (profileName) return profileName;
   if (currentUserId && authorId === currentUserId) return 'Tú';
   return 'Usuario desconocido';
+}
+
+/** Día local de una fila: el de su fecha; un pendiente (sin fecha todavía) va en hoy. */
+function rowDay(row: Message | PendingMessage | undefined): string {
+  if (!row) return '';
+  return dayKey('createdAt' in row ? row.createdAt : null);
 }
 
 function initialsFor(name: string | undefined, fallback: string): string {
@@ -1579,8 +1585,11 @@ function AuthorizedChannelScreen({
     return {
       deleted,
       attachmentOnly,
+      // Como la web: la cita de un mensaje propio dice "@Tú".
       authorName: authorId
-        ? fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
+        ? authorId === user?.id
+          ? 'Tú'
+          : fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
         : '',
       text: attachmentOnly ? attachmentsLabel(original?.attachments) : excerpt,
     };
@@ -1955,11 +1964,6 @@ function AuthorizedChannelScreen({
                 ? 'Este es el comienzo del hilo. Respondé para continuar la conversación.'
                 : 'Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.'}
             </Text>
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerLabel}>HOY</Text>
-              <View style={styles.dividerLine} />
-            </View>
           </View>
         }
         ListEmptyComponent={
@@ -1992,11 +1996,18 @@ function AuthorizedChannelScreen({
               ? placedNotices.trailing
               : undefined;
           const sourceThread = rowMessageId ? threadsBySource.get(rowMessageId) : undefined;
+          // Separador del día (como la web): dentro de la celda del primer mensaje de cada
+          // día, arriba de sus avisos. Así no cambian ni los índices ni las keys de la lista.
+          const day = rowDay(item);
+          const dayDivider = startsDay(day, index > 0 ? rowDay(oldestFirst[index - 1]) : null) ? (
+            <DayDivider day={day} />
+          ) : null;
 
           // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
           if (!pendingItem && 'system' in resolved && resolved.system) {
             return (
               <>
+                {dayDivider}
                 {notices?.map(renderNotice)}
                 {!resolved.deleted && (
                   <PinNotice
@@ -2015,6 +2026,7 @@ function AuthorizedChannelScreen({
 
           return (
             <>
+              {dayDivider}
               {notices?.map(renderNotice)}
               <MessageRow
                 focused={
@@ -2869,23 +2881,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: -8,
   },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerLabel: {
-    color: colors.textTertiary,
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '600',
-    letterSpacing: 0.6,
-  },
   errorBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2989,6 +2984,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
     lineHeight: 20,
+  },
+  // "Tú": en el color del texto (como en la web), con el peso de los demás nombres.
+  authorOwn: {
+    color: colors.text,
   },
   timestamp: {
     flexShrink: 0,

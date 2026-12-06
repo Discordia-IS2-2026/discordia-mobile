@@ -861,3 +861,197 @@ describe('ChannelScreen: orden de la caja de mensajes', () => {
     );
   });
 });
+
+describe('ChannelScreen: mensajes eliminados y "Tú", como en la web', () => {
+  const base: Core.Message = {
+    messageId: 'm1',
+    channelId: channel.id,
+    authorId: OTHER,
+    content: '',
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt: '2026-10-20T15:30:00Z',
+    reactionsCount: 0,
+  };
+  const timeOf = (iso: string) =>
+    new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  it('un eliminado muestra el autor y la hora, con el texto en cursiva y sin acciones', async () => {
+    conversation.messages = [{ ...base, deleted: true, edited: true }];
+    openChannel();
+
+    const text = await screen.findByText('Mensaje eliminado.');
+    const row = text.closest('button')!;
+    expect(await within(row).findByText('Bruno')).toBeInTheDocument();
+    expect(within(row).getByText(timeOf(base.createdAt))).toBeInTheDocument();
+    // Sin marcas de editado ni menú al mantener presionado.
+    expect(within(row).queryByText('(editado)')).toBeNull();
+    fireEvent.contextMenu(row);
+    expect(screen.queryByText('Reaccionar')).toBeNull();
+  });
+
+  it('varios eliminados seguidos del mismo autor llevan cada uno su autor, como los normales', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'm1', deleted: true },
+      { ...base, messageId: 'm2', deleted: true, createdAt: '2026-10-20T15:31:00Z' },
+      { ...base, messageId: 'm3', content: 'sigo acá', createdAt: '2026-10-20T15:32:00Z' },
+    ];
+    openChannel();
+    await screen.findByText('sigo acá');
+    expect(screen.getAllByText('Mensaje eliminado.')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Bruno')).toHaveLength(3));
+  });
+
+  it('los mensajes propios dicen "Tú" (también eliminados y pendientes); los ajenos, el nombre', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'mine', authorId: ME, content: 'hola, soy yo' },
+      { ...base, messageId: 'mine-deleted', authorId: ME, deleted: true },
+      { ...base, messageId: 'other', content: 'hola, soy Bruno' },
+    ];
+    conversation.pending = [
+      { clientMsgId: 'c1', content: 'enviando esto', status: 'pending', error: null },
+    ];
+    openChannel();
+
+    const own = (await screen.findByText('hola, soy yo')).closest('button')!;
+    expect(within(own).getByText('Tú')).toBeInTheDocument();
+    expect(within(own).queryByText('Ana')).toBeNull();
+    const ownDeleted = screen.getByText('Mensaje eliminado.').closest('button')!;
+    expect(within(ownDeleted).getByText('Tú')).toBeInTheDocument();
+    const pending = screen.getByText('enviando esto').closest('button')!;
+    expect(within(pending).getByText('Tú')).toBeInTheDocument();
+    const other = screen.getByText('hola, soy Bruno').closest('button')!;
+    await waitFor(() => expect(within(other).getByText('Bruno')).toBeInTheDocument());
+    expect(within(other).queryByText('Tú')).toBeNull();
+  });
+
+  it('la cita de un mensaje propio dice "@Tú"', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'mine', authorId: ME, content: 'original mío' },
+      {
+        ...base,
+        messageId: 'reply',
+        content: 'te respondo',
+        replyTo: {
+          messageId: 'mine',
+          authorId: ME,
+          content: 'original mío',
+          mentions: [],
+          deleted: false,
+        },
+      } as Core.Message,
+    ];
+    openChannel();
+    const reply = (await screen.findByText('te respondo')).closest('button')!;
+    expect(within(reply).getByText('@Tú')).toBeInTheDocument();
+  });
+});
+
+describe('ChannelScreen: separadores por día', () => {
+  // Mediodía local: el mismo día en cualquier zona horaria.
+  const at = (month: number, day: number, hour = 12) =>
+    new Date(2026, month - 1, day, hour).toISOString();
+  const message = (id: string, createdAt: string, content: string): Core.Message => ({
+    messageId: id,
+    channelId: channel.id,
+    authorId: OTHER,
+    content,
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt,
+    reactionsCount: 0,
+  });
+  const follows = (before: Element, after: Element) =>
+    Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const tree = () => (
+    <AuthProvider>
+      <NavigationProvider>
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>
+  );
+
+  it('una línea con la fecha entre días distintos y ninguna entre mensajes del mismo día', async () => {
+    conversation.messages = [
+      message('a', at(10, 29, 10), 'del 29 a la mañana'),
+      message('b', at(10, 29, 18), 'del 29 a la tarde'),
+      message('c', at(10, 30), 'del 30'),
+    ];
+    openChannel();
+    await screen.findByText('del 30');
+
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+    expect(screen.getAllByText('30 de octubre de 2026')).toHaveLength(1);
+    const day29 = screen.getByText('29 de octubre de 2026');
+    const day30 = screen.getByText('30 de octubre de 2026');
+    expect(follows(day29, screen.getByText('del 29 a la mañana'))).toBe(true);
+    // Entre los dos del 29 no hay otra línea; la del 30 va justo antes de su mensaje.
+    expect(follows(screen.getByText('del 29 a la tarde'), day30)).toBe(true);
+    expect(follows(day30, screen.getByText('del 30'))).toBe(true);
+  });
+
+  it('cargar mensajes viejos del mismo día no duplica la línea', async () => {
+    conversation.messages = [message('b', at(10, 29, 18), 'del 29 a la tarde')];
+    const { rerender } = render(tree());
+    await screen.findByText('del 29 a la tarde');
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+
+    conversation.messages = [
+      message('a', at(10, 29, 10), 'del 29 a la mañana'),
+      message('b', at(10, 29, 18), 'del 29 a la tarde'),
+    ];
+    rerender(tree());
+    await screen.findByText('del 29 a la mañana');
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+  });
+
+  it('tocar una cita sigue yendo al índice del mensaje citado, no a un separador', async () => {
+    conversation.messages = [
+      message('x', at(10, 28), 'del 28'),
+      message('target', at(10, 29), 'el original'),
+      message('y', at(10, 30), 'del 30'),
+      {
+        ...message('reply', at(10, 30, 15), 'te respondo'),
+        replyTo: {
+          messageId: 'target',
+          authorId: OTHER,
+          content: 'el original',
+          mentions: [],
+          deleted: false,
+        },
+      } as Core.Message,
+    ];
+    openChannel();
+    await screen.findByText('te respondo');
+    list.scrolls = [];
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Responde a .*el original$/ }));
+    expect(list.scrolls.at(-1)).toBe('index:1');
+  });
+
+  it('el mensaje que se envía va en el día de hoy y la lista queda al final', async () => {
+    conversation.messages = [message('old', at(10, 29), 'de otro día')];
+    const { rerender } = render(tree());
+    await screen.findByText('de otro día');
+    list.scrolls = [];
+
+    fireEvent.change(screen.getByPlaceholderText('Mensaje en #general'), {
+      target: { value: 'hola' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalled());
+    conversation.pending = [
+      { clientMsgId: 'client-1', content: 'hola', status: 'pending', error: null },
+    ];
+    rerender(tree());
+
+    const now = new Date();
+    const today = `${now.getDate()} de ${now.toLocaleDateString('es', { month: 'long' })} de ${now.getFullYear()}`;
+    expect(await screen.findByText(today)).toBeInTheDocument();
+    expect(follows(screen.getByText(today), screen.getByText('hola'))).toBe(true);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    expect(list.scrolls).not.toContain('estimated');
+  });
+});
