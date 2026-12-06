@@ -64,6 +64,7 @@ import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { useVoice } from "../voice/useVoice";
 import {
   COMPOSER_CONTROL_SIZE,
+  COMPOSER_EDGE_GAP,
   COMPOSER_FONT_SIZE,
   COMPOSER_HIT_SLOP,
   composerInputStyle,
@@ -71,6 +72,7 @@ import {
   useComposerLayout,
 } from "../composerLayout";
 import { colors, radius, spacing } from "../theme";
+import { useKeyboardOpen } from "../useKeyboardOpen";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
@@ -167,6 +169,7 @@ function DirectChat({
   const block = useDirectBlock(recipientId, user?.id);
   const recipientIds = useMemo(() => [recipientId], [recipientId]);
   const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
+  const keyboardOpen = useKeyboardOpen();
   const [draft, setDraft] = useState("");
   // Una línea de alto y botones centrados hasta que el texto crece (ver composerLayout).
   const composerLayout = useComposerLayout(draft.length === 0);
@@ -331,6 +334,8 @@ function DirectChat({
   // Con adjuntos el texto puede ir vacío.
   // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
   const draftLength = draft.trim().length;
+  // Hay algo para mandar (texto o un adjunto): como en la web, recién ahí aparece Enviar.
+  const hasContent = draftLength > 0 || attachmentDraft.attachments.length > 0;
   const tooLong = isMessageTooLong(draftLength);
   const canSend =
     inputEnabled &&
@@ -796,7 +801,11 @@ function DirectChat({
         </View>
       )}
       <View
-        style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
+        style={[
+          styles.composer,
+          // Con el teclado abierto el área de gestos queda tapada: no se suma.
+          { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + COMPOSER_EDGE_GAP },
+        ]}
       >
         <TypingIndicator names={typingNames} />
         <AttachmentTray
@@ -818,17 +827,6 @@ function DirectChat({
           >
             <PlusIcon size={16} strokeWidth={1.2} />
           </Pressable>
-          <Pressable
-            accessibilityLabel="Emojis y GIFs"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !inputEnabled }}
-            disabled={!inputEnabled}
-            hitSlop={COMPOSER_HIT_SLOP}
-            onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
-            style={[styles.attach, !inputEnabled && styles.gifDisabled]}
-          >
-            <SmileIcon size={18} />
-          </Pressable>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
             editable={inputEnabled}
@@ -849,8 +847,21 @@ function DirectChat({
             style={styles.input}
             value={draft}
           />
-          {!sendingUnavailable && (canSend || (tooLong && inputEnabled)) ? (
-            // Pasado del límite se ve deshabilitado (no desaparece) pero es tocable: avisa por qué.
+          {/* Entre el campo y Enviar, como en la web y en los canales. */}
+          <Pressable
+            accessibilityLabel="Emojis y GIFs"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !inputEnabled }}
+            disabled={!inputEnabled}
+            hitSlop={COMPOSER_HIT_SLOP}
+            onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
+            style={[styles.attach, !inputEnabled && styles.gifDisabled]}
+          >
+            <SmileIcon size={18} />
+          </Pressable>
+          {!sendingUnavailable && hasContent ? (
+            // Solo con algo para mandar (como en la web). Pasado del límite se ve
+            // deshabilitado pero es tocable: avisa por qué.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
@@ -1269,10 +1280,10 @@ const styles = StyleSheet.create({
   },
   myReaction: { borderColor: colors.accent },
   reactionText: { color: colors.text, fontSize: 13 },
+  // Sin fondo propio: sobre el fondo del chat solo se ve la píldora, con poco aire arriba.
   composer: {
     paddingHorizontal: 14,
-    paddingTop: 12,
-    backgroundColor: colors.panel,
+    paddingTop: COMPOSER_EDGE_GAP,
   },
   gifDisabled: {
     opacity: 0.5,

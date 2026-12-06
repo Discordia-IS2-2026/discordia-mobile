@@ -89,6 +89,16 @@ const voiceMock = vi.hoisted(() => ({
   },
 }));
 vi.mock("../src/voice/useVoice", () => ({ useVoice: () => voiceMock.value }));
+// Elegir "Archivo" al adjuntar devuelve un .txt, sin abrir el selector nativo.
+vi.mock("../src/attachmentPicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/attachmentPicker")>()),
+  pickDocumentAttachments: async () => ({
+    files: [
+      { id: "file-1", name: "notas.txt", contentType: "text/plain", sizeBytes: 12, body: null },
+    ],
+    problem: null,
+  }),
+}));
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -1228,6 +1238,41 @@ describe("Mobile direct messages", () => {
     );
     expect(posts).toHaveLength(2);
     expect(posts[0].body).toEqual(posts[1].body);
+  });
+  it("la caja de mensajes sigue el orden de la web: +, el campo, Emojis y Enviar", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await user.type(input, "hola");
+    const order = [
+      screen.getByRole("button", { name: "Adjuntar" }),
+      input,
+      screen.getByRole("button", { name: "Emojis y GIFs" }),
+      screen.getByRole("button", { name: "Enviar mensaje" }),
+    ];
+    order.slice(1).forEach((element, index) =>
+      expect(
+        order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy(),
+    );
+  });
+  it("como en la web: Emojis siempre y Enviar solo con texto o un adjunto", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    await user.type(input, "hola");
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeVisible();
+    await user.clear(input);
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    // Solo un adjunto, sin texto: también hay algo para mandar.
+    await user.click(screen.getByRole("button", { name: "Adjuntar" }));
+    await answerConfirmation("Archivo");
+    expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
   });
   describe("scroll al enviar", () => {
     // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).

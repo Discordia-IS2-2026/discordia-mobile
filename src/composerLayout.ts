@@ -6,6 +6,8 @@ export const COMPOSER_LINE_HEIGHT = 20;
 const COMPOSER_INPUT_PADDING = 6;
 /** Alto de una línea del campo (20 + 6 + 6) y de los botones al lado: todo mide lo mismo. */
 export const COMPOSER_CONTROL_SIZE = COMPOSER_LINE_HEIGHT + COMPOSER_INPUT_PADDING * 2;
+/** Aire entre la píldora y lo de arriba (último mensaje) y abajo (borde o teclado). */
+export const COMPOSER_EDGE_GAP = 8;
 /** 32 + 4 por lado: área táctil de 40×40 sin agrandar los botones en celulares angostos. */
 export const COMPOSER_HIT_SLOP = 4;
 

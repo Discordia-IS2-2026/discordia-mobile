@@ -351,7 +351,20 @@ export const Linking = {
   openURL: async (_url: string) => undefined,
 };
 export const Share = { share: async () => ({ action: "dismissedAction" }) };
-export const Keyboard = { dismiss: () => undefined };
+/** Los oyentes del teclado, para simular que se abre o se cierra (`emitKeyboard`). */
+const keyboardListeners = new Map<string, Set<() => void>>();
+export const Keyboard = {
+  dismiss: () => undefined,
+  addListener: (event: string, listener: () => void) => {
+    const listeners = keyboardListeners.get(event) ?? new Set<() => void>();
+    listeners.add(listener);
+    keyboardListeners.set(event, listeners);
+    return { remove: () => listeners.delete(listener) };
+  },
+};
+export function emitKeyboard(event: "keyboardDidShow" | "keyboardDidHide") {
+  keyboardListeners.get(event)?.forEach((listener) => listener());
+}
 type BackListener = () => boolean | null | undefined;
 const backListeners: BackListener[] = [];
 /** Como en RN: el último registrado responde primero; si devuelve true, corta ahí. */

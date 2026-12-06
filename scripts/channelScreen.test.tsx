@@ -217,7 +217,10 @@ vi.mock('react-native', async () => {
       fontScale: 1,
     }),
     Platform: { OS: 'android' },
-    Keyboard: { dismiss: vi.fn() },
+    Keyboard: {
+      dismiss: vi.fn(),
+      addListener: () => ({ remove: vi.fn() }),
+    },
     BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
     AppState: {
       currentState: 'active',
@@ -825,5 +828,36 @@ describe('ChannelScreen: scroll al enviar', () => {
     rerender(tree());
     await screen.findByText('de Bruno');
     await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+  });
+});
+
+describe('ChannelScreen: orden de la caja de mensajes', () => {
+  it('como en la web: Emojis siempre y Enviar solo con algo para mandar', async () => {
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
+    expect(screen.getByRole('button', { name: 'Emojis y GIFs' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'hola' } });
+    expect(screen.getByRole('button', { name: 'Emojis y GIFs' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeVisible();
+
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+  });
+
+  it('como en la web: +, el campo, Emojis y Enviar', async () => {
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
+    fireEvent.change(input, { target: { value: 'hola' } });
+    const order = [
+      screen.getByRole('button', { name: 'Más opciones' }),
+      input,
+      screen.getByRole('button', { name: 'Emojis y GIFs' }),
+      screen.getByRole('button', { name: 'Enviar' }),
+    ];
+    order.slice(1).forEach((element, index) =>
+      expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(),
+    );
   });
 });
