@@ -31,10 +31,11 @@ export function View({
 export const KeyboardAvoidingView = View;
 export const ScrollView = View;
 /** Un Text con onPress (un link en el mensaje) se toca como en el dispositivo. */
-export function Text({ children, accessibilityRole, onPress }: NativeProps) {
+export function Text({ children, accessibilityRole, accessibilityLabel, onPress }: NativeProps) {
   return (
     <span
       role={accessibilityRole}
+      aria-label={accessibilityLabel}
       onClick={
         onPress
           ? (event) => {
@@ -284,14 +285,21 @@ export function Image({
   source,
   accessibilityLabel,
   onError,
+  style,
 }: {
   source?: { uri?: string };
   accessibilityLabel?: string;
   /** Una foto que no carga (los avatares vuelven a las iniciales). */
   onError?: () => void;
+  style?: { width?: number; height?: number };
 }) {
   return source?.uri ? (
-    <img src={source.uri} alt={accessibilityLabel ?? ""} onError={onError} />
+    <img
+      src={source.uri}
+      alt={accessibilityLabel ?? ""}
+      onError={onError}
+      style={{ width: style?.width, height: style?.height }}
+    />
   ) : null;
 }
 export function ActivityIndicator({ accessibilityLabel }: NativeProps) {

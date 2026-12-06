@@ -1,4 +1,5 @@
-import { Image, Linking, StyleSheet, Text } from 'react-native';
+import { useState } from 'react';
+import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, TextStyle } from 'react-native';
 
 import {
@@ -60,20 +61,26 @@ export function CustomEmojiText({ value, linkStyle }: { value: string; linkStyle
 }
 
 /** Emoji de una reacción: Unicode como texto, personalizado como imagen. */
-export function ReactionEmoji({ emoji, textStyle }: { emoji: string; textStyle?: object }) {
+export function ReactionEmoji({ emoji, textStyle, size = 22 }: { emoji: string; textStyle?: object; size?: number }) {
   const custom = parseCustomEmojiToken(emoji);
   const resolved = useResolvedEmojis(custom ? [custom.id] : []);
-  if (!custom) return <Text style={textStyle}>{emoji}</Text>;
-  const found = resolved[custom.id];
-  return found ? (
-    <Image accessibilityLabel={`:${found.name}:`} source={{ uri: found.url }} style={styles.reaction} />
-  ) : (
-    <Text style={textStyle}>:{custom.name}:</Text>
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const found = custom ? resolved[custom.id] : null;
+  const name = found?.name ?? custom?.name;
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+      {found && found.url !== failedUrl ? (
+        <Image accessibilityLabel={`:${name}:`} onError={() => setFailedUrl(found.url)}
+          source={{ uri: found.url }} style={{ width: size, height: size, resizeMode: 'contain' }} />
+      ) : (
+        <Text accessibilityLabel={custom ? `:${name}:` : undefined} numberOfLines={1}
+          style={[textStyle, { fontSize: size, lineHeight: size }]}>{custom ? '?' : emoji}</Text>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   inline: { width: 32, height: 32, resizeMode: 'contain' },
   link: { color: colors.accentHover, textDecorationLine: 'underline' },
-  reaction: { width: 22, height: 22, resizeMode: 'contain' },
 });

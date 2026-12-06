@@ -61,7 +61,7 @@ export function PollVotersSheet({ poll, onClose }: PollVotersSheetProps) {
               <Text style={styles.empty}>Nadie votó esta respuesta.</Text>
             )}
             {current?.voterIds.map((voterId) => {
-              const name = profiles[voterId]?.name ?? voterId.slice(0, 8);
+              const name = profiles[voterId]?.name?.trim() || 'Usuario desconocido';
               return (
                 <View key={voterId} style={styles.voter}>
                   <Avatar

@@ -70,6 +70,30 @@ describe("selector (mobile)", () => {
 });
 
 describe("render de mensajes y reacciones", () => {
+  it('renders an animated reaction at fixed size and falls back by name on image failure', async () => {
+    const token = `<a:dance:${ID(1)}>`;
+    vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({ emojis: [{
+      ...emoji(1, 'dance', true), url: 'http://media/emoji/dance.gif', available: false,
+    }] });
+    const { container } = render(<ReactionEmoji emoji={token} size={26} />);
+    expect(container.textContent).not.toContain(token);
+    const image = await screen.findByRole('img', { name: ':dance:' });
+    expect(image).toHaveAttribute('src', 'http://media/emoji/dance.gif');
+    expect(image).toHaveStyle({ width: '26px', height: '26px' });
+    fireEvent.error(image);
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(screen.getByLabelText(':dance:')).toHaveTextContent('?');
+    expect(container.textContent).not.toContain(ID(1));
+  });
+
+  it('keeps unknown and unresolved reaction tokens out of the visible and accessible text', async () => {
+    vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({ emojis: [] });
+    const { container } = render(<ReactionEmoji emoji={`<:missing:${ID(2)}>`} />);
+    expect(screen.getByLabelText(':missing:')).toHaveTextContent('?');
+    await waitFor(() => expect(serversApi.resolveEmojis).toHaveBeenCalled());
+    expect(container.textContent).not.toContain(ID(2));
+  });
+
   it("dibuja la imagen, también de un emoji eliminado (CA3)", async () => {
     vi.spyOn(serversApi, "resolveEmojis").mockResolvedValue({
       emojis: [{ ...emoji(1, "gg"), available: false }],

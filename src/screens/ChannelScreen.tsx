@@ -630,7 +630,7 @@ function fullAuthorName(
 ): string {
   if (profileName) return profileName;
   if (currentUserId && authorId === currentUserId) return 'Tú';
-  return `ID ${authorId.slice(0, 8)}`;
+  return 'Usuario desconocido';
 }
 
 function initialsFor(name: string | undefined, fallback: string): string {
@@ -1372,7 +1372,7 @@ function AuthorizedChannelScreen({
 
   const mentionCandidates: MentionCandidate[] = members.map((member) => ({
     userId: member.userId,
-    name: profiles[member.userId]?.name ?? member.userId.slice(0, 8),
+    name: profiles[member.userId]?.name?.trim() || 'Usuario desconocido',
     avatarUrl: profiles[member.userId]?.avatar_url ?? null,
   }));
   // "Está escribiendo…": los miembros ya están en `profiles`.
@@ -1415,7 +1415,7 @@ function AuthorizedChannelScreen({
     mentions.length > 0 ? mentions[mentions.length - 1] : null;
   const latestMentionAuthor = latestMention
     ? (profiles[latestMention.authorId]?.name ??
-      latestMention.authorId.slice(0, 8))
+      'Usuario desconocido')
     : '';
   // Dónde fue: "#general" o, en un hilo, "Hilo · #general" (como el centro).
   const mentionPlaceOf = useChannelPlaces(latestMention ? [latestMention] : []);
@@ -2207,7 +2207,7 @@ function AuthorizedChannelScreen({
                 <View style={styles.quickReactions}>
                   {quickSuggestions(recentReactions).map((emoji) => (
                     <Pressable
-                      accessibilityLabel={`Reaccionar con ${emoji}`}
+                      accessibilityLabel={`Reaccionar con ${customEmojisAsText(emoji)}`}
                       accessibilityRole="button"
                       key={emoji}
                       onPress={() => void selectReaction(emoji)}
@@ -2216,7 +2216,7 @@ function AuthorizedChannelScreen({
                         pressed && styles.quickReactionButtonPressed,
                       ]}
                     >
-                      <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                      <ReactionEmoji emoji={emoji} size={26} textStyle={styles.quickReactionEmoji} />
                     </Pressable>
                   ))}
                 </View>

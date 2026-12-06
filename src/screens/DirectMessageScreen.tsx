@@ -1009,12 +1009,12 @@ function DirectChat({
             <Pressable
               key={emoji}
               accessibilityRole="button"
-              accessibilityLabel={`Reaccionar con ${emoji}`}
+              accessibilityLabel={`Reaccionar con ${customEmojisAsText(emoji)}`}
               disabled={busy}
               style={styles.emoji}
               onPress={() => reacting && void react(reacting.messageId, emoji)}
             >
-              <Text style={styles.emojiText}>{emoji}</Text>
+              <ReactionEmoji emoji={emoji} size={26} textStyle={styles.emojiText} />
             </Pressable>
           ))}
         </View>
@@ -1088,7 +1088,7 @@ function DirectMessageRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Acciones del mensaje: ${message.content}`}
+      accessibilityLabel={`Acciones del mensaje: ${customEmojisAsText(message.content)}`}
       accessibilityHint="Mantené presionado para ver las acciones"
       disabled={busy}
       onPress={onActions}
@@ -1097,7 +1097,7 @@ function DirectMessageRow({
     >
       {!own ? <Avatar id={message.authorId} name={name} uri={avatarUrl} size={32} /> : null}
       <View style={[styles.body, own && styles.bodyOwn]}>
-        {!own ? <Text style={styles.author}>{name}</Text> : null}
+        {!own ? <Text numberOfLines={1} style={styles.author}>{name}</Text> : null}
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
           <ForwardedFrame forwarded={message.forwarded} light={own}>
             {(message.content.length > 0 || !message.attachments?.length) && (
@@ -1141,9 +1141,8 @@ function DirectMessageRow({
                   onPress={() => onReact(emoji)}
                   style={[styles.reaction, mine && styles.myReaction]}
                 >
-                  <Text style={styles.reactionText}>
-                    <ReactionEmoji emoji={emoji} /> {ids.length}
-                  </Text>
+                  <ReactionEmoji emoji={emoji} />
+                  <Text style={styles.reactionText}>{ids.length}</Text>
                 </Pressable>
               );
               })}
@@ -1271,6 +1270,9 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   reaction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: colors.panelSunken,
     borderWidth: 1,
     borderColor: colors.border,

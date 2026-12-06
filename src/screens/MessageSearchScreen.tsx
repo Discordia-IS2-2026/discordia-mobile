@@ -55,7 +55,7 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
   ];
   const profiles = useUserProfiles(authorIds);
   const name = (id: string) =>
-    profiles[id]?.name ?? `Usuario ${id.slice(0, 8)}`;
+    profiles[id]?.name?.trim() || 'Usuario desconocido';
   const visibleAuthors = authorIds.filter((id) =>
     name(id)
       .toLocaleLowerCase()
