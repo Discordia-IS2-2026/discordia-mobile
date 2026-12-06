@@ -1,5 +1,5 @@
-import { useEffect, useId } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle } from "react";
+import type { ReactNode, Ref } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
 // rendered in jsdom. Native layout and gestures still need a device check.
@@ -184,6 +184,29 @@ export function setVisibleListKeys(keys: string[] | null) {
   visibleListKeys = keys ? new Set(keys) : null;
   visibilityListeners.forEach((listener) => listener());
 }
+type ListScrollEvent = {
+  nativeEvent: {
+    contentOffset: { y: number };
+    contentSize: { height: number };
+    layoutMeasurement: { height: number };
+  };
+};
+/**
+ * Lo que hizo la lista con el scroll: "offset:N", "index:N", "estimated" (el
+ * `scrollToEnd` de la FlatList, que estima la última fila) o "end" (el del ScrollView).
+ */
+export const listScrolls: string[] = [];
+let lastListOnScroll: ((event: ListScrollEvent) => void) | undefined;
+/** Simula que el usuario scrolleó la última lista montada hasta `y`. */
+export function scrollList(y: number) {
+  lastListOnScroll?.({
+    nativeEvent: {
+      contentOffset: { y },
+      contentSize: { height: 3000 },
+      layoutMeasurement: { height: 600 },
+    },
+  });
+}
 export function FlatList<T>({
   data,
   renderItem,
@@ -191,12 +214,18 @@ export function FlatList<T>({
   ListEmptyComponent,
   ListFooterComponent,
   onViewableItemsChanged,
+  onContentSizeChange,
+  onScroll,
+  ref,
 }: {
   data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
   keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
+  onContentSizeChange?: (width: number, height: number) => void;
+  onScroll?: (event: ListScrollEvent) => void;
+  ref?: Ref<unknown>;
   onViewableItemsChanged?: (info: {
     viewableItems: {
       item: T;
@@ -206,6 +235,18 @@ export function FlatList<T>({
     }[];
   }) => void;
 }) {
+  useImperativeHandle(ref, () => ({
+    scrollToEnd: () => listScrolls.push("estimated"),
+    scrollToIndex: ({ index }: { index: number }) => listScrolls.push(`index:${index}`),
+    scrollToOffset: ({ offset }: { offset: number }) => listScrolls.push(`offset:${offset}`),
+    getNativeScrollRef: () => ({ scrollToEnd: () => listScrolls.push("end") }),
+  }));
+  lastListOnScroll = onScroll;
+  // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
+  const rowKeys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join("|");
+  useEffect(() => {
+    onContentSizeChange?.(390, data.length * 60);
+  }, [rowKeys]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!onViewableItemsChanged) return;
     const update = () =>

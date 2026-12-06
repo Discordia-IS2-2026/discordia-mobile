@@ -38,7 +38,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
-import { setVisibleListKeys } from "./nativeTestHost";
+import { listScrolls, scrollList, setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -1228,6 +1228,79 @@ describe("Mobile direct messages", () => {
     );
     expect(posts).toHaveLength(2);
     expect(posts[0].body).toEqual(posts[1].body);
+  });
+  describe("scroll al enviar", () => {
+    // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
+    const fromJuan = {
+      ...initial,
+      messageId: "591d3c50-bccb-11f1-8de9-0242ac120009",
+      authorId: B,
+      content: "Mensaje nuevo de Juan",
+      createdAt: "2026-10-08T15:05:00Z",
+    };
+    const sendHola = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.type(screen.getByRole("textbox", { name: "Mensaje para Juan" }), "hola");
+      await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+      await screen.findByText("hola");
+    };
+    const lastScroll = () => listScrolls[listScrolls.length - 1];
+
+    it("al enviar y al confirmarse queda abajo, mostrando el mensaje nuevo", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() =>
+        expect(requests.some((request) => request.path === "/direct-messages")).toBe(true),
+      );
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+      expect(listScrolls).not.toContain("estimated");
+    });
+
+    it("leyendo mensajes viejos, enviar baja hasta el mensaje propio", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
+
+    it("leyendo mensajes viejos, un mensaje de la otra persona no mueve la lista", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("abajo de todo, un mensaje de la otra persona se ve sin scrollear", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(0);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
   });
   it("receives messages, edits, reaction snapshots and deletion live", async () => {
     open();

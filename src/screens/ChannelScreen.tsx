@@ -1205,7 +1205,21 @@ function AuthorizedChannelScreen({
   };
 
   const listRef = useRef<FlatList<Message>>(null);
+  // Si la lista sigue el final: se apaga al scrollear lejos de abajo (leyendo viejos) y se
+  // prende al enviar, porque el mensaje propio siempre se muestra.
   const stickToBottom = useRef(true);
+  /**
+   * Al final REAL del contenido. No `FlatList.scrollToEnd`: ese calcula dónde está la
+   * última fila con alturas estimadas y, si no está medida (el mensaje recién enviado, o
+   * el confirmado, que entra con otra key), usa alto promedio × índice e ignora la
+   * cabecera: en un canal largo eso cae muy arriba, en un mensaje viejo. El ScrollView
+   * de abajo usa el tamaño medido del contenido.
+   */
+  const scrollToLatest = () => {
+    // Una FlatList vertical siempre está sobre un ScrollView (el tipo admite también un View).
+    const scrollView = listRef.current?.getNativeScrollRef() as ScrollView | null | undefined;
+    scrollView?.scrollToEnd({ animated: false });
+  };
   const focusedMessageRef = useRef<string | null>(null);
   const alignedMessageRef = useRef<string | null>(null);
   const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1244,8 +1258,8 @@ function AuthorizedChannelScreen({
   }).current;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
-  // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
-  // más nuevo, así que van primero (y en orden inverso al de envío).
+  // Los pendientes son lo más nuevo: van primero acá y, dados vuelta, al final de la
+  // lista (que no está invertida: se dibuja de lo más viejo a lo más nuevo).
   const newestFirst: Message[] = [
     ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
@@ -1628,6 +1642,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    stickToBottom.current = true;
     try {
       await send(content, { ...reply, attachments });
       rememberEmojisInText(content);
@@ -1653,6 +1668,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    stickToBottom.current = true;
     try {
       await send('', { ...reply, gif });
     } catch {
@@ -1896,7 +1912,7 @@ function AuthorizedChannelScreen({
             centerFocusedMessage(focusIndex);
             return;
           }
-          if (stickToBottom.current) listRef.current?.scrollToEnd({ animated: false });
+          if (stickToBottom.current) scrollToLatest();
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           focusedMessageRef.current = null;

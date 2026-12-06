@@ -32,6 +32,25 @@ const conversation = vi.hoisted(() => ({
   discard: vi.fn(),
 }));
 
+/**
+ * Lo que hizo la lista con el scroll. Como la FlatList de RN: su `scrollToEnd` va a una
+ * posición ESTIMADA de la última fila (alto promedio × índice si no está medida, ver
+ * VirtualizedList.scrollToEnd), y el ScrollView de abajo (`getNativeScrollRef`) va al
+ * final real del contenido.
+ */
+const list = vi.hoisted(() => ({
+  scrolls: [] as string[],
+  onScroll: undefined as
+    | undefined
+    | ((event: {
+        nativeEvent: {
+          contentOffset: { y: number };
+          contentSize: { height: number };
+          layoutMeasurement: { height: number };
+        };
+      }) => void),
+}));
+
 vi.mock('@discordia/core', async (importOriginal) => ({
   ...(await importOriginal<typeof Core>()),
   // Las funciones de menciones se importan del core real: este test reproduce
@@ -60,7 +79,7 @@ vi.mock('@discordia/core', async (importOriginal) => ({
 }));
 
 vi.mock('react-native', async () => {
-  const { createElement: h } = await import('react');
+  const { createElement: h, useEffect, useImperativeHandle } = await import('react');
   const container = ({ children }: { children?: React.ReactNode }) =>
     h('div', null, children);
   return {
@@ -142,16 +161,36 @@ vi.mock('react-native', async () => {
           });
         },
       }),
-    FlatList: ({
+    FlatList: function FlatList({
       data,
       renderItem,
       ListEmptyComponent,
+      keyExtractor,
+      onContentSizeChange,
+      onScroll,
+      ref,
     }: {
       data: unknown[];
       renderItem: (row: { item: unknown; index: number }) => React.ReactNode;
       ListEmptyComponent: React.ReactNode;
-    }) =>
-      h(
+      keyExtractor?: (item: unknown, index: number) => string;
+      onContentSizeChange?: (width: number, height: number) => void;
+      onScroll?: typeof list.onScroll;
+      ref?: React.Ref<unknown>;
+    }) {
+      useImperativeHandle(ref, () => ({
+        scrollToEnd: () => list.scrolls.push('estimated'),
+        scrollToIndex: ({ index }: { index: number }) => list.scrolls.push(`index:${index}`),
+        scrollToOffset: ({ offset }: { offset: number }) => list.scrolls.push(`offset:${offset}`),
+        getNativeScrollRef: () => ({ scrollToEnd: () => list.scrolls.push('end') }),
+      }));
+      list.onScroll = onScroll;
+      // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
+      const keys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join('|');
+      useEffect(() => {
+        onContentSizeChange?.(390, data.length * 60);
+      }, [keys]); // eslint-disable-line react-hooks/exhaustive-deps
+      return h(
         'div',
         null,
         data.length
@@ -159,7 +198,8 @@ vi.mock('react-native', async () => {
               h('div', { key: index }, renderItem({ item, index })),
             )
           : ListEmptyComponent,
-      ),
+      );
+    },
     Modal: ({
       children,
       visible,
@@ -264,6 +304,8 @@ afterEach(() => {
   conversation.retry.mockClear();
   conversation.discard.mockClear();
   conversation.pending = [];
+  list.scrolls = [];
+  list.onScroll = undefined;
   clearUserProfilesCache();
   clearServerMembersCache();
 });
@@ -675,5 +717,113 @@ describe('ChannelScreen con el core compartido', () => {
     fireEvent.contextMenu((await screen.findAllByText('mi mensaje'))[0]!.closest('button')!);
     expect(screen.getByText('Reaccionar')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Reportar mensaje' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ChannelScreen: scroll al enviar', () => {
+  const message = (index: number, authorId = OTHER): Core.Message => ({
+    messageId: `old-${index}`,
+    channelId: channel.id,
+    authorId,
+    content: `mensaje viejo ${index}`,
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt: `2026-10-20T00:${String(index).padStart(2, '0')}:00Z`,
+    reactionsCount: 0,
+  });
+  const history = Array.from({ length: 30 }, (_, index) => message(index));
+  const tree = () => (
+    <AuthProvider>
+      <NavigationProvider>
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>
+  );
+
+  /** El usuario se fue a leer arriba: lejos del final. */
+  const scrollUp = () =>
+    list.onScroll?.({
+      nativeEvent: {
+        contentOffset: { y: 200 },
+        contentSize: { height: 3000 },
+        layoutMeasurement: { height: 600 },
+      },
+    });
+
+  /** Manda "hola" y lo devuelve como pendiente, como hace el core. */
+  const sendHola = async (rerender: (ui: React.ReactElement) => void) => {
+    fireEvent.change(screen.getByPlaceholderText('Mensaje en #general'), {
+      target: { value: 'hola' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalled());
+    conversation.pending = [
+      { clientMsgId: 'client-1', content: 'hola', status: 'pending', error: null },
+    ];
+    rerender(tree());
+  };
+
+  /** El servidor lo confirma: sale de pendientes y entra al historial con su id. */
+  const confirmHola = (rerender: (ui: React.ReactElement) => void) => {
+    conversation.pending = [];
+    conversation.messages = [
+      ...history,
+      { ...message(99, ME), messageId: 'mine', clientMsgId: 'client-1', content: 'hola' },
+    ];
+    rerender(tree());
+  };
+
+  it('al enviar y al confirmarse queda al final real, sin saltar a una posición estimada', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+
+    list.scrolls = [];
+    await sendHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+
+    list.scrolls = [];
+    confirmHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    expect(list.scrolls).not.toContain('estimated');
+  });
+
+  it('leyendo mensajes viejos, enviar baja hasta el mensaje propio', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+    scrollUp();
+
+    list.scrolls = [];
+    await sendHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    confirmHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+  });
+
+  it('leyendo mensajes viejos, un mensaje de otro no mueve la lista', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+    scrollUp();
+
+    list.scrolls = [];
+    conversation.messages = [...history, { ...message(40), content: 'de Bruno' }];
+    rerender(tree());
+    await screen.findByText('de Bruno');
+    expect(list.scrolls).toEqual([]);
+  });
+
+  it('abajo de todo, un mensaje de otro se ve sin scrollear', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+
+    list.scrolls = [];
+    conversation.messages = [...history, { ...message(40), content: 'de Bruno' }];
+    rerender(tree());
+    await screen.findByText('de Bruno');
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
   });
 });

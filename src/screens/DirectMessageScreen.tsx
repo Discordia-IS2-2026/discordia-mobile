@@ -349,6 +349,7 @@ function DirectChat({
     }
     if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
+    stickToBottom.current = true;
     setSending(true);
     setDraft("");
     const attachments = attachmentDraft.take();
@@ -367,6 +368,7 @@ function DirectChat({
     setPickerTab(null);
     if (!inputEnabled) return;
     typing.resetTyping();
+    stickToBottom.current = true;
     await chat.send("", { gif });
   }
 
@@ -423,6 +425,11 @@ function DirectChat({
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatRow>>(null);
+  // Si la lista sigue lo más nuevo: se apaga al scrollear arriba (leyendo viejos) y se
+  // prende al enviar, porque el mensaje propio siempre se muestra (como en el canal).
+  const stickToBottom = useRef(true);
+  // Lista invertida: el offset 0 es exacto, lo más nuevo abajo de todo (no hay estimación).
+  const scrollToLatest = () => listRef.current?.scrollToOffset({ offset: 0, animated: false });
   async function openPins() {
     if (!chat.loadPins) return;
     setPinsOpen(true);
@@ -616,6 +623,15 @@ function DirectChat({
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
         inverted
+        // Leyendo arriba, un mensaje nuevo (que entra abajo) no corre lo que se está leyendo.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onContentSizeChange={() => {
+          if (stickToBottom.current) scrollToLatest();
+        }}
+        onScroll={(event) => {
+          stickToBottom.current = event.nativeEvent.contentOffset.y <= 140;
+        }}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
         keyExtractor={(row) =>
