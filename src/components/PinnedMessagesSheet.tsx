@@ -108,7 +108,7 @@ export function PinnedMessagesSheet({
                 const authorName =
                   message.authorId === currentUserId
                     ? 'Tú'
-                    : (author?.name ?? message.authorId.slice(0, 8));
+                    : (author?.name?.trim() || 'Usuario desconocido');
                 const pinnerName =
                   pinnedBy === currentUserId ? 'vos' : (profiles[pinnedBy]?.name ?? 'alguien');
                 const attachments = message.attachments?.length ?? 0;
@@ -120,7 +120,7 @@ export function PinnedMessagesSheet({
                   <View key={messageId} style={styles.card}>
                     <View style={styles.cardHeader}>
                       <Avatar
-                        name={author?.name ?? message.authorId}
+                        name={authorName}
                         size={32}
                         uri={author?.avatar_url ?? null}
                       />
