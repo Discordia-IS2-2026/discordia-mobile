@@ -1099,13 +1099,28 @@ function DirectMessageRow({
     loadReactions,
     notifyReaction,
   ]);
+  const own = message.authorId === currentUserId;
+  const time = new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  // Como en la web: la burbuja de siempre, del lado de quien lo mandó, con la hora y
+  // el texto en cursiva. Sin acciones (no se responde, reacciona ni abre el menú).
   if (message.deleted)
     return (
-      <View style={styles.deletedRow}>
-        <Text style={styles.deleted}>Este mensaje fue eliminado.</Text>
+      <View style={[styles.messageRow, own && styles.messageRowOwn]}>
+        {!own ? <Avatar id={message.authorId} name={name} uri={avatarUrl} size={32} /> : null}
+        <View style={[styles.body, own && styles.bodyOwn]}>
+          {!own ? <Text numberOfLines={1} style={styles.author}>{name}</Text> : null}
+          <View style={[styles.bubble, own && styles.bubbleOwn]}>
+            <Text style={[styles.deleted, own && styles.deletedOwn]}>
+              Este mensaje fue eliminado.
+            </Text>
+            <Text style={[styles.time, own && styles.timeOwn]}>{time}</Text>
+          </View>
+        </View>
       </View>
     );
-  const own = message.authorId === currentUserId;
   return (
     <Pressable
       accessibilityRole="button"
@@ -1139,10 +1154,7 @@ function DirectMessageRow({
             <MessageEmbeds embeds={message.embeds} light={own} />
           </ForwardedFrame>
           <Text style={[styles.time, own && styles.timeOwn]}>
-            {new Date(message.createdAt).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            {time}
             {message.edited ? " · editado" : ""}
             {message.pinned ? " · fijado" : ""}
           </Text>
@@ -1288,8 +1300,9 @@ const styles = StyleSheet.create({
   content: { color: colors.text, fontSize: 13, lineHeight: 19 },
   contentOwn: { color: colors.textStrong },
   linkOwn: { color: colors.textStrong },
-  deletedRow: { paddingVertical: spacing.sm, paddingHorizontal: spacing.xs },
-  deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13 },
+  deleted: { color: colors.textMuted, fontStyle: "italic", fontSize: 13, lineHeight: 19 },
+  // Sobre el violeta de la burbuja propia, el gris no se lee: el blanco suave de la hora.
+  deletedOwn: { color: "rgba(255, 255, 255, 0.75)" },
   reactions: {
     flexDirection: "row",
     flexWrap: "wrap",

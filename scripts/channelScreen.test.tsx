@@ -861,3 +861,89 @@ describe('ChannelScreen: orden de la caja de mensajes', () => {
     );
   });
 });
+
+describe('ChannelScreen: mensajes eliminados y "Tú", como en la web', () => {
+  const base: Core.Message = {
+    messageId: 'm1',
+    channelId: channel.id,
+    authorId: OTHER,
+    content: '',
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt: '2026-10-20T15:30:00Z',
+    reactionsCount: 0,
+  };
+  const timeOf = (iso: string) =>
+    new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  it('un eliminado muestra el autor y la hora, con el texto en cursiva y sin acciones', async () => {
+    conversation.messages = [{ ...base, deleted: true, edited: true }];
+    openChannel();
+
+    const text = await screen.findByText('Mensaje eliminado.');
+    const row = text.closest('button')!;
+    expect(await within(row).findByText('Bruno')).toBeInTheDocument();
+    expect(within(row).getByText(timeOf(base.createdAt))).toBeInTheDocument();
+    // Sin marcas de editado ni menú al mantener presionado.
+    expect(within(row).queryByText('(editado)')).toBeNull();
+    fireEvent.contextMenu(row);
+    expect(screen.queryByText('Reaccionar')).toBeNull();
+  });
+
+  it('varios eliminados seguidos del mismo autor llevan cada uno su autor, como los normales', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'm1', deleted: true },
+      { ...base, messageId: 'm2', deleted: true, createdAt: '2026-10-20T15:31:00Z' },
+      { ...base, messageId: 'm3', content: 'sigo acá', createdAt: '2026-10-20T15:32:00Z' },
+    ];
+    openChannel();
+    await screen.findByText('sigo acá');
+    expect(screen.getAllByText('Mensaje eliminado.')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Bruno')).toHaveLength(3));
+  });
+
+  it('los mensajes propios dicen "Tú" (también eliminados y pendientes); los ajenos, el nombre', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'mine', authorId: ME, content: 'hola, soy yo' },
+      { ...base, messageId: 'mine-deleted', authorId: ME, deleted: true },
+      { ...base, messageId: 'other', content: 'hola, soy Bruno' },
+    ];
+    conversation.pending = [
+      { clientMsgId: 'c1', content: 'enviando esto', status: 'pending', error: null },
+    ];
+    openChannel();
+
+    const own = (await screen.findByText('hola, soy yo')).closest('button')!;
+    expect(within(own).getByText('Tú')).toBeInTheDocument();
+    expect(within(own).queryByText('Ana')).toBeNull();
+    const ownDeleted = screen.getByText('Mensaje eliminado.').closest('button')!;
+    expect(within(ownDeleted).getByText('Tú')).toBeInTheDocument();
+    const pending = screen.getByText('enviando esto').closest('button')!;
+    expect(within(pending).getByText('Tú')).toBeInTheDocument();
+    const other = screen.getByText('hola, soy Bruno').closest('button')!;
+    await waitFor(() => expect(within(other).getByText('Bruno')).toBeInTheDocument());
+    expect(within(other).queryByText('Tú')).toBeNull();
+  });
+
+  it('la cita de un mensaje propio dice "@Tú"', async () => {
+    conversation.messages = [
+      { ...base, messageId: 'mine', authorId: ME, content: 'original mío' },
+      {
+        ...base,
+        messageId: 'reply',
+        content: 'te respondo',
+        replyTo: {
+          messageId: 'mine',
+          authorId: ME,
+          content: 'original mío',
+          mentions: [],
+          deleted: false,
+        },
+      } as Core.Message,
+    ];
+    openChannel();
+    const reply = (await screen.findByText('te respondo')).closest('button')!;
+    expect(within(reply).getByText('@Tú')).toBeInTheDocument();
+  });
+});

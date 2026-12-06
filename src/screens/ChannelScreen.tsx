@@ -315,17 +315,9 @@ function MessageRow({
     });
   }, [canReact, hasUnloadedReactions, messageId, onLoadReactions, notifyReaction]);
 
-  if (isDeleted) {
-    return (
-      <View onLayout={onLayout} style={[styles.row, focused && styles.rowFocused]}>
-        <Text style={styles.deletedText}>
-          {deletedMessageText({ byModerator: 'byModerator' in message && message.byModerator })}
-        </Text>
-      </View>
-    );
-  }
-
   const isOwn = 'authorId' in message && message.authorId === currentUserId;
+  // Como la web: en los mensajes propios (también los que se están enviando) el autor es "Tú".
+  const isMine = isPending || isOwn;
   const content = message.content ?? '';
   // Enviado: los del servidor; pendiente: lo elegido, con su vista previa local.
   const rowAttachments =
@@ -423,15 +415,15 @@ function MessageRow({
           </Pressable>
         )}
         <View style={styles.messageHeader}>
-          {'authorId' in message && (
+          {(isMine || 'authorId' in message) && (
             <Text
               numberOfLines={1}
               style={[
                 styles.author,
-                { color: isOwn ? colors.accentSoft : avatarColor(authorName || '?') },
+                isMine ? styles.authorOwn : { color: avatarColor(authorName || '?') },
               ]}
             >
-              {authorName}
+              {isMine ? 'Tú' : authorName}
             </Text>
           )}
           {'createdAt' in message && message.createdAt && (
@@ -442,10 +434,11 @@ function MessageRow({
               })}
             </Text>
           )}
-          {'edited' in message && message.edited && (
+          {/* Un eliminado no lleva marcas (editado, fijado), como en la web. */}
+          {!isDeleted && 'edited' in message && message.edited && (
             <Text style={styles.timestamp}>(editado)</Text>
           )}
-          {'pinned' in message && message.pinned && (
+          {!isDeleted && 'pinned' in message && message.pinned && (
             <View accessibilityLabel="Mensaje fijado" style={styles.pinnedMark}>
               <PinIcon color={colors.textTertiary} size={11} strokeWidth={1.6} />
               <Text style={styles.timestamp}>Fijado</Text>
@@ -458,7 +451,12 @@ function MessageRow({
             </View>
           )}
         </View>
-        {'poll' in message && message.poll && messageId ? (
+        {isDeleted ? (
+          // Avatar, nombre y hora como cualquier mensaje; el texto, en cursiva (como la web).
+          <Text style={styles.deletedText}>
+            {deletedMessageText({ byModerator: 'byModerator' in message && message.byModerator })}
+          </Text>
+        ) : 'poll' in message && message.poll && messageId ? (
           <PollCard
             currentUserId={currentUserId}
             disabledReason={reactionsLocked}
@@ -530,7 +528,7 @@ function MessageRow({
         )}
         </ForwardedFrame>
         )}
-        {detailEntries.length > 0 && (
+        {!isDeleted && detailEntries.length > 0 && (
           <View style={styles.reactionsRow}>
             {detailEntries.map(([emoji, users]) => {
               const mine = Boolean(
@@ -1579,8 +1577,11 @@ function AuthorizedChannelScreen({
     return {
       deleted,
       attachmentOnly,
+      // Como la web: la cita de un mensaje propio dice "@Tú".
       authorName: authorId
-        ? fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
+        ? authorId === user?.id
+          ? 'Tú'
+          : fullAuthorName(authorId, user?.id ?? null, profiles[authorId]?.name)
         : '',
       text: attachmentOnly ? attachmentsLabel(original?.attachments) : excerpt,
     };
@@ -2989,6 +2990,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
     lineHeight: 20,
+  },
+  // "Tú": en el color del texto (como en la web), con el peso de los demás nombres.
+  authorOwn: {
+    color: colors.text,
   },
   timestamp: {
     flexShrink: 0,

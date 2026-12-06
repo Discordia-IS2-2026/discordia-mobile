@@ -1392,10 +1392,17 @@ describe("Mobile direct messages", () => {
       conversation,
       message: { ...incoming, content: "", deleted: true, reactionsCount: 0 },
     });
-    expect(
-      await screen.findByText("Este mensaje fue eliminado."),
-    ).toBeVisible();
+    const deleted = await screen.findByText("Este mensaje fue eliminado.");
+    expect(deleted).toBeVisible();
     expect(screen.queryByText("Editado desde Web")).not.toBeInTheDocument();
+    // Como en la web: en su burbuja, con la hora, el nombre de quien lo mandó y sin acciones.
+    const bubble = deleted.parentElement!;
+    expect(bubble).toHaveTextContent(
+      new Date(incoming.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    );
+    expect(bubble).not.toHaveTextContent("editado");
+    expect(bubble.parentElement).toHaveTextContent("Juan");
+    expect(deleted.closest("button")).toBeNull();
   });
   it("reconciles the history when returning from the background without polling", async () => {
     open();
