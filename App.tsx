@@ -311,7 +311,9 @@ function AuthenticatedContent() {
         <ServerScreen
           key={`${route.server.id}:${route.key ?? 0}`}
           openDefaultChannel={route.openDefaultChannel}
+          openSettings={route.openSettings}
           server={route.server}
+          settingsBack={route.settingsBack}
         />
       );
     case "home":

@@ -118,6 +118,10 @@ import { NotificationBell } from '../components/NotificationBell';
 import { ScreenBackButton } from '../components/ScreenBackButton';
 import { ServerRail } from '../components/ServerRail';
 import {
+  ServerNotificationsSheet,
+  serverOptionsPressProps,
+} from '../components/ServerNotificationSettings';
+import {
   ArrowLeftIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -380,7 +384,12 @@ function MessageRow({
         focused && styles.rowFocused,
       ]}
     >
-      <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
+      <Avatar
+        id={authorId}
+        name={authorName || avatarLetter || '?'}
+        size={32}
+        uri={avatarUrl}
+      />
       <View style={styles.messageBody}>
         {replyPreview && (
           <Pressable
@@ -768,6 +777,17 @@ function AuthorizedChannelScreen({
   const isThread = Boolean(parentChannel);
   const [threads, setThreads] = useState<ThreadChannel[]>([]);
   const [threadsOpen, setThreadsOpen] = useState(false);
+  // Mantener apretado el nombre (en un canal, no en un hilo): las opciones del servidor.
+  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
+  // La flechita y "Ajustes del servidor" de la hoja, como sin chat; cerrarlos vuelve acá.
+  const openServerSettings = () =>
+    go({
+      name: 'server',
+      server,
+      key: Date.now(),
+      openSettings: true,
+      settingsBack: { name: 'channel', channel, server },
+    });
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
@@ -1679,6 +1699,7 @@ function AuthorizedChannelScreen({
                 go({ name: 'server', server, key: Date.now() });
               }
             }}
+            {...(isThread ? {} : serverOptionsPressProps(() => setIsServerOptionsOpen(true)))}
             style={styles.titleBlock}
           >
             <Text numberOfLines={1} style={styles.title}>
@@ -1696,7 +1717,17 @@ function AuthorizedChannelScreen({
                   : 'Reconectando…')}
             </Text>
           </Pressable>
-          {!isThread && <ChevronDownIcon size={14} />}
+          {!isThread && (
+            <Pressable
+              accessibilityLabel="Menú del servidor"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={openServerSettings}
+              style={styles.headerIconButton}
+            >
+              <ChevronDownIcon size={14} />
+            </Pressable>
+          )}
           <View style={styles.spacer} />
           {canManageThread && (
             <Pressable
@@ -2053,8 +2084,8 @@ function AuthorizedChannelScreen({
               style={styles.mentionChip}
             >
               <Avatar
+                id={commandBot.id}
                 name={commandBot.name}
-                shape="circle"
                 size={32}
                 uri={commandBot.avatar_url}
               />
@@ -2372,6 +2403,14 @@ function AuthorizedChannelScreen({
         threads={threads}
         visible={threadsOpen}
       />
+
+      {isServerOptionsOpen && (
+        <ServerNotificationsSheet
+          onClose={() => setIsServerOptionsOpen(false)}
+          onOpenSettings={openServerSettings}
+          server={server}
+        />
+      )}
 
       <EmojiPicker
         customEmojis={serverEmojis}

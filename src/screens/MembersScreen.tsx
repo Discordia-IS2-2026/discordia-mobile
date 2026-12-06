@@ -571,6 +571,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 ]}
               >
                 <Avatar
+                  id={member.userId}
                   name={profile?.name ?? member.userId}
                   uri={profile?.avatar_url}
                   size={36}

@@ -241,9 +241,11 @@ export function ProfileScreen() {
               ]}
             >
               <Avatar
+                id={user?.id}
                 name={displayName || '?'}
                 status={toAvatarStatus(user ? presence[user.id] : undefined)}
                 statusBorderColor={colors.background}
+                tone="self"
                 uri={shownAvatar}
                 size={104}
               />
@@ -253,10 +255,12 @@ export function ProfileScreen() {
             </Pressable>
           ) : (
             <Avatar
+              id={user?.id}
               name={displayName || '?'}
               status={toAvatarStatus(user ? presence[user.id] : undefined)}
               statusBorderColor={colors.background}
               style={styles.avatar}
+              tone="self"
               uri={shownAvatar}
               size={104}
             />

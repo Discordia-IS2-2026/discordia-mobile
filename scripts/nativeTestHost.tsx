@@ -242,12 +242,15 @@ export function FlatList<T>({
 export function Image({
   source,
   accessibilityLabel,
+  onError,
 }: {
   source?: { uri?: string };
   accessibilityLabel?: string;
+  /** Una foto que no carga (los avatares vuelven a las iniciales). */
+  onError?: () => void;
 }) {
   return source?.uri ? (
-    <img src={source.uri} alt={accessibilityLabel ?? ""} />
+    <img src={source.uri} alt={accessibilityLabel ?? ""} onError={onError} />
   ) : null;
 }
 export function ActivityIndicator({ accessibilityLabel }: NativeProps) {

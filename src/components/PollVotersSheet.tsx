@@ -64,7 +64,12 @@ export function PollVotersSheet({ poll, onClose }: PollVotersSheetProps) {
               const name = profiles[voterId]?.name ?? voterId.slice(0, 8);
               return (
                 <View key={voterId} style={styles.voter}>
-                  <Avatar name={name} size={32} uri={profiles[voterId]?.avatar_url ?? null} />
+                  <Avatar
+                    id={voterId}
+                    name={name}
+                    size={32}
+                    uri={profiles[voterId]?.avatar_url ?? null}
+                  />
                   <Text numberOfLines={1} style={styles.voterName}>
                     {name}
                   </Text>

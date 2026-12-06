@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth, useNotificationSettings, useUnread, useUserProfiles } from '@discordia/core';
+import type { ServerSummary } from '@discordia/core';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logo from '../../assets/icon.png';
 import { mentionCountLabel } from '../mentionCount';
-import { useNav } from '../navigation';
+import { settingsReturnRoute, useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, spacing } from '../theme';
-import { avatarColor, initialsOf } from './Avatar';
+import { avatarColor, avatarInitials, initialsOf, SELF_TONE } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
 import { PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
@@ -32,8 +34,10 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   const selfAvatarUrl = useUserProfiles(user ? [user.id] : [])[user?.id ?? '']?.avatar_url;
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
+  // Una foto que no carga vuelve a las iniciales, como el resto de los avatares.
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
-  const [optionsServer, setOptionsServer] = useState<{ id: string; name: string } | null>(null);
+  const [optionsServer, setOptionsServer] = useState<ServerSummary | null>(null);
 
   const userName = user?.name?.trim() || 'Vos';
 
@@ -145,20 +149,46 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         onPress={() => go({ name: 'profile' })}
         style={styles.userButton}
       >
-        {selfAvatarUrl ? (
-          <Image source={{ uri: selfAvatarUrl }} style={styles.userAvatar} />
-        ) : (
-          <View style={[styles.userAvatar, { backgroundColor: avatarColor(userName) }]}>
-            <Text numberOfLines={1} style={styles.userInitials}>
-              {initialsOf(userName)}
-            </Text>
-          </View>
-        )}
+        {/* Como el botón de perfil del rail de la web: marco con el degradado del usuario
+            actual y, adentro, la foto o dos iniciales sobre el fondo de campo. */}
+        <LinearGradient
+          colors={SELF_TONE}
+          end={{ x: 1, y: 1 }}
+          start={{ x: 0, y: 0 }}
+          style={styles.userFrame}
+        >
+          {selfAvatarUrl && selfAvatarUrl !== failedAvatar ? (
+            <Image
+              onError={() => setFailedAvatar(selfAvatarUrl)}
+              source={{ uri: selfAvatarUrl }}
+              style={styles.userAvatar}
+            />
+          ) : (
+            <View style={styles.userAvatar}>
+              <Text numberOfLines={1} style={styles.userInitials}>
+                {avatarInitials(userName, 2)}
+              </Text>
+            </View>
+          )}
+        </LinearGradient>
       </Pressable>
 
       {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
       {optionsServer ? (
-        <ServerNotificationsSheet onClose={() => setOptionsServer(null)} server={optionsServer} />
+        <ServerNotificationsSheet
+          onClose={() => setOptionsServer(null)}
+          // Como la flechita: Ajustes del servidor; al cerrarlos vuelve a la pantalla actual.
+          onOpenSettings={() =>
+            go({
+              name: 'server',
+              server: optionsServer,
+              key: Date.now(),
+              openSettings: true,
+              settingsBack: settingsReturnRoute(route),
+            })
+          }
+          server={optionsServer}
+        />
       ) : null}
     </View>
   );
@@ -280,20 +310,24 @@ const styles = StyleSheet.create({
   userButton: {
     marginTop: spacing.sm,
   },
-  userAvatar: {
+  userFrame: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: colors.accent,
+    padding: 2,
+    borderRadius: 14,
+  },
+  userAvatar: {
+    flex: 1,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    backgroundColor: colors.panelElevated,
   },
   userInitials: {
     color: colors.textStrong,
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
     includeFontPadding: false,
   },
 });

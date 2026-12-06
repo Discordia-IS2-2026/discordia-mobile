@@ -43,6 +43,7 @@ import type {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useNav } from "../navigation";
+import type { Route } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
 import { ServerRail } from "../components/ServerRail";
@@ -89,6 +90,10 @@ interface ServerScreenProps {
   server: ServerSummary;
   /** Recién entrado al servidor: abrir su canal predeterminado. */
   openDefaultChannel?: boolean;
+  /** Abrir Ajustes del servidor al entrar ("Ajustes del servidor" de la hoja del long press). */
+  openSettings?: boolean;
+  /** Con openSettings: a dónde vuelve al cerrar los ajustes. */
+  settingsBack?: Route;
 }
 
 function SettingsModal({
@@ -767,7 +772,12 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server: routeServer, openDefaultChannel = false }: ServerScreenProps) {
+export function ServerScreen({
+  server: routeServer,
+  openDefaultChannel = false,
+  openSettings = false,
+  settingsBack,
+}: ServerScreenProps) {
   // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
   // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
   // la ruta solo sirve hasta que la lista la tenga.
@@ -806,7 +816,19 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(openSettings);
+  // Abiertos desde otra pantalla: cerrarlos (X o atrás) vuelve ahí, una sola vez. Las
+  // acciones que siguen en el servidor (roles, invitar…) olvidan el regreso.
+  const settingsReturn = useRef<Route | null>(openSettings ? (settingsBack ?? null) : null);
+  const dismissSettings = () => {
+    settingsReturn.current = null;
+    setIsSettingsOpen(false);
+  };
+  const closeSettings = () => {
+    const back = settingsReturn.current;
+    dismissSettings();
+    if (back) go(back);
+  };
   const [isDeleting, setIsDeleting] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
@@ -1350,31 +1372,32 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
       {isServerOptionsOpen && (
         <ServerNotificationsSheet
           onClose={() => setIsServerOptionsOpen(false)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
           server={server}
         />
       )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
-          onClose={() => setIsSettingsOpen(false)}
+          onClose={closeSettings}
           onDelete={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsDeleting(true);
           }}
           onLeave={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             confirmLeave();
           }}
           onOpenRoles={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "roles", server });
           }}
           onOpenTransfers={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "transfers", serverId: server.id, server });
           }}
           onOpenInvite={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsInviteOpen(true);
           }}
           onServerSaved={updateServer}

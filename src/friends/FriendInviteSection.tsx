@@ -199,6 +199,7 @@ export function FriendInviteSection() {
       {preview ? (
         <View style={styles.preview}>
           <Avatar
+            id={preview.inviter.id}
             name={preview.inviter.name}
             size={40}
             uri={preview.inviter.avatar_url}

@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Core from '@discordia/core';
@@ -20,7 +21,7 @@ import {
   storeSession,
   usersApi,
 } from '@discordia/core';
-import { NavigationProvider } from '../src/navigation';
+import { NavigationProvider, useNav } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
 
 const conversation = vi.hoisted(() => ({
@@ -98,6 +99,23 @@ vi.mock('react-native', async () => {
         },
         children,
       ),
+    // Silenciar servidor, en la hoja de opciones del servidor.
+    Switch: ({
+      accessibilityLabel,
+      value,
+      onValueChange,
+    }: {
+      accessibilityLabel?: string;
+      value?: boolean;
+      onValueChange?: (value: boolean) => void;
+    }) =>
+      h('input', {
+        type: 'checkbox',
+        role: 'switch',
+        'aria-label': accessibilityLabel,
+        checked: Boolean(value),
+        onChange: () => onValueChange?.(!value),
+      }),
     TextInput: ({
       value,
       placeholder,
@@ -258,6 +276,76 @@ const openChannel = () =>
       </NavigationProvider>
     </AuthProvider>,
   );
+
+/** La ruta actual, para ver a dónde lleva la cabecera. */
+function RouteProbe() {
+  const { route } = useNav();
+  return <span data-testid="route">{JSON.stringify(route)}</span>;
+}
+
+const openChannelWithRoute = () =>
+  render(
+    <AuthProvider>
+      <NavigationProvider>
+        <RouteProbe />
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>,
+  );
+
+const currentRoute = () => JSON.parse(screen.getByTestId('route').textContent ?? '{}');
+
+describe('ChannelScreen: cabecera del servidor con un chat abierto', () => {
+  it('mantener apretado el nombre abre las opciones del servidor, como sin chat', async () => {
+    openChannelWithRoute();
+    const title = await screen.findByText('general');
+
+    fireEvent.contextMenu(title.closest('button')!);
+
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Opciones de Servidor')).toBeInTheDocument();
+    expect(within(sheet).getByRole('switch', { name: 'Silenciar servidor' })).toBeInTheDocument();
+  });
+
+  it('"Ajustes del servidor" de la hoja cierra la hoja y abre los ajustes de ese servidor', async () => {
+    openChannelWithRoute();
+    fireEvent.contextMenu((await screen.findByText('general')).closest('button')!);
+    const sheet = await screen.findByRole('dialog');
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Ajustes del servidor' }));
+
+    expect(screen.queryByText('Opciones de Servidor')).toBeNull();
+    expect(currentRoute()).toMatchObject({
+      name: 'server',
+      server: { id: server.id },
+      openSettings: true,
+      // Al cerrar los ajustes vuelve al chat.
+      settingsBack: { name: 'channel', channel: { id: channel.id } },
+    });
+  });
+
+  it('la flechita abre Ajustes del servidor y al cerrarlos vuelve al chat', async () => {
+    openChannelWithRoute();
+    await screen.findByText('general');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menú del servidor' }));
+
+    expect(currentRoute()).toMatchObject({
+      name: 'server',
+      server: { id: server.id },
+      openSettings: true,
+      settingsBack: { name: 'channel', channel: { id: channel.id } },
+    });
+  });
+
+  it('un toque en el nombre sigue llevando a la lista de canales', async () => {
+    openChannelWithRoute();
+    fireEvent.click(await screen.findByText('general'));
+
+    expect(currentRoute()).toMatchObject({ name: 'server', server: { id: server.id } });
+    expect(currentRoute().openSettings).toBeUndefined();
+  });
+});
 
 describe('ChannelScreen con el core compartido', () => {
   it('conserva el texto de roles y @everyone al usar el core actualizado', async () => {

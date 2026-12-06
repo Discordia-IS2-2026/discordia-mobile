@@ -504,6 +504,7 @@ function DirectChat({
           <ArrowLeftIcon size={20} strokeWidth={1.5} />
         </Pressable>
         <Avatar
+          id={recipientId}
           name={name}
           uri={peer?.avatar_url}
           size={36}
@@ -634,7 +635,7 @@ function DirectChat({
         ListFooterComponent={
           <>
             <View style={styles.intro}>
-              <Avatar name={name} uri={peer?.avatar_url} size={104} />
+              <Avatar id={recipientId} name={name} uri={peer?.avatar_url} size={104} />
               <Text style={styles.introName}>{name}</Text>
               <Text style={styles.introText}>
                 Este es el comienzo de tu conversación privada con {name}.
@@ -1053,7 +1054,7 @@ function DirectMessageRow({
       onLongPress={onActions}
       style={[styles.messageRow, own && styles.messageRowOwn]}
     >
-      {!own ? <Avatar name={name} uri={avatarUrl} size={32} /> : null}
+      {!own ? <Avatar id={message.authorId} name={name} uri={avatarUrl} size={32} /> : null}
       <View style={[styles.body, own && styles.bodyOwn]}>
         {!own ? <Text style={styles.author}>{name}</Text> : null}
         <View style={[styles.bubble, own && styles.bubbleOwn]}>

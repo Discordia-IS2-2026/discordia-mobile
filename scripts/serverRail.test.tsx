@@ -183,6 +183,19 @@ describe("ServerRail: después del +", () => {
   });
 });
 
+describe("ServerRail: tu perfil, como en la web", () => {
+  it("sin foto muestra hasta dos iniciales (como el botón de perfil del rail de la web)", async () => {
+    auth.user.name = "Luka García";
+    try {
+      renderRail(<ServerRail />, { name: "home" });
+      const button = await screen.findByRole("button", { name: "Tu perfil" });
+      expect(within(button).getByText("LG")).toBeInTheDocument();
+    } finally {
+      auth.user.name = "Ana";
+    }
+  });
+});
+
 describe("ServerRail: no leídos y menciones por servidor (como la web)", () => {
   const pill = (tab: HTMLElement) =>
     within(tab).queryByRole("img", { name: "tiene mensajes sin leer" });

@@ -265,6 +265,7 @@ function FriendRow({
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <Avatar
+        id={entry.user.id}
         name={entry.user.name}
         size={40}
         status={showPresence ? toAvatarStatus(presenceStatus) : null}
