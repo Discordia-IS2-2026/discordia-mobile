@@ -83,7 +83,7 @@ export function ServerMediaScreen({
     return () => controller.abort();
   }, [server.id]);
 
-  const authorName = (id: string) => profiles[id]?.name ?? `Usuario ${id.slice(0, 8)}`;
+  const authorName = (id: string) => profiles[id]?.name?.trim() || 'Usuario desconocido';
   const channelOf = (id: string) => channels.find((channel) => channel.id === id);
   const meta = (item: ServerMediaItem) =>
     `${authorName(item.authorId)} · #${channelOf(item.channelId)?.name ?? 'canal'} · ${new Date(

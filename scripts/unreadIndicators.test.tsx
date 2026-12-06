@@ -637,7 +637,7 @@ describe('Banner de mención en vivo', () => {
     );
 
     const banner = await screen.findByRole('button', {
-      name: /Te mencionó bruno en Plan de release · #general/,
+      name: /Te mencionó Usuario desconocido en Plan de release · #general/,
     });
     fireEvent.click(banner);
     expect(mocks.dismissMention).toHaveBeenCalledWith('mt');
@@ -656,12 +656,12 @@ describe('Banner de mención en vivo', () => {
     const { unmount } = render(
       providers(<ChannelScreen channel={channels[1]!} server={servers[0]!} />, unreadValue()),
     );
-    expect(await screen.findByRole('button', { name: /Te mencionó bruno en #general/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Te mencionó Usuario desconocido en #general/ })).toBeInTheDocument();
     unmount();
 
     mocks.mentions = [mentionIn('t-borrado')];
     render(providers(<ChannelScreen channel={channels[1]!} server={servers[0]!} />, unreadValue()));
-    expect(await screen.findByRole('button', { name: /Te mencionó bruno en un hilo/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Te mencionó Usuario desconocido en un hilo/ })).toBeInTheDocument();
   });
 });
 
