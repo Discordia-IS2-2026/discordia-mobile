@@ -28,6 +28,7 @@ interface EmojiPickerProps {
   /** Unicode, o el token `<:nombre:id>` de un emoji personalizado. */
   onSelect: (emoji: string) => void;
   onClose: () => void;
+  isCustomEmojiLocked?: (token: string) => boolean;
   /** Emojis personalizados del servidor actual; sin esto no hay pestaña. */
   customEmojis?: readonly Pick<ServerEmoji, 'id' | 'name' | 'url' | 'animated'>[];
   /** Dentro del popup del composer (pestaña Emojis): sin hoja ni encabezado propios. */
@@ -76,6 +77,7 @@ export function EmojiPicker({
   onSelect,
   onClose,
   customEmojis = [],
+  isCustomEmojiLocked = () => false,
   embedded = false,
 }: EmojiPickerProps) {
   // Los personalizados no van en "Reciente": están en su pestaña, con su imagen.
@@ -225,7 +227,8 @@ export function EmojiPicker({
         numColumns={COLUMNS}
         renderItem={({ item }) => (
           <Pressable
-            accessibilityLabel={'custom' in item ? `:${item.custom.name}:` : item.label}
+            accessibilityLabel={'custom' in item ? `:${item.custom.name}:${isCustomEmojiLocked(formatCustomEmojiToken(item.custom)) ? ', requiere Premium' : ''}` : item.label}
+            disabled={'custom' in item && isCustomEmojiLocked(formatCustomEmojiToken(item.custom))}
             accessibilityRole="button"
             onPress={() =>
               onSelect('custom' in item ? formatCustomEmojiToken(item.custom) : item.emoji)
@@ -237,7 +240,12 @@ export function EmojiPicker({
             ]}
           >
             {'custom' in item ? (
-              <Image source={{ uri: item.custom.url }} style={styles.customEmoji} />
+              <View>
+                <Image source={{ uri: item.custom.url }} style={styles.customEmoji} />
+                {isCustomEmojiLocked(formatCustomEmojiToken(item.custom)) && (
+                  <Text style={{ position: 'absolute', right: 0, bottom: 0 }}>🔒</Text>
+                )}
+              </View>
             ) : (
               <Text style={styles.emoji}>{item.emoji}</Text>
             )}

@@ -21,6 +21,8 @@ import {
   createMemoryStorage,
   removeStoredSession,
   storeSession,
+  serversApi,
+  resetEmojiCache,
 } from "@discordia/core";
 import type {
   AuthContextValue,
@@ -255,6 +257,7 @@ async function answerConfirmation(text: string) {
 }
 
 beforeEach(() => {
+  resetEmojiCache();
   vi.clearAllMocks();
   mocks.appState = "active";
   setVisibleListKeys(null);
@@ -1607,4 +1610,21 @@ describe("Mobile direct messages", () => {
     expect(mocks.appListeners.size).toBe(0);
     expect(mocks.backListeners.size).toBe(0);
   });
+});
+
+it.each([false, true])('protects unavailable DM reaction additions while allowing own removal (mine=%s)', async (mine) => {
+  const id = 'aaaaaaaa-0000-4000-8000-aaaaaaaaaaaa';
+  const token = `<a:dance:${id}>`;
+  messages = [{...initial, reactionsCount: 1}];
+  reactions = [{emoji: token, count: 1, userIds: [mine ? A : B]}];
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'departed', name: 'dance', animated: true, available: false, url: 'https://media.test/dance.gif'}]});
+  open();
+  const chip = await screen.findByRole('button', {name: `${mine ? 'Quitar mi reacción' : 'Reaccionar'} :dance:`});
+  expect(await screen.findByRole('img', {name: ':dance:'})).toHaveAttribute('src', 'https://media.test/dance.gif');
+  expect(chip.getAttribute('aria-disabled')).toBe(mine ? null : 'true');
+  fireEvent.click(chip);
+  if (mine) {
+    await waitFor(() => expect(requests.some((request) => request.method === 'DELETE' && request.path.includes('/reactions/'))).toBe(true));
+  }
+  expect(requests.filter((request) => request.method === 'PUT' && request.path.includes('/reactions/'))).toHaveLength(0);
 });

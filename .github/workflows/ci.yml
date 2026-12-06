@@ -32,7 +32,7 @@ jobs:
         with:
           repository: Discordia-IS2-2026/discordia-web
           # Tested Core contracts + Vitest/React DOM aliases; update together.
-          ref: a061aa966e1c788d17cd8f1ef570109f64699c41
+          ref: dev
           path: discordia-web
           token: ${{ secrets.CORE_REPOSITORY_TOKEN || github.token }}
           persist-credentials: false
