@@ -164,6 +164,25 @@ describe("ServerRail: pestaña de inicio", () => {
   });
 });
 
+describe("ServerRail: después del +", () => {
+  it("solo quedan Crear servidor y, abajo de todo, tu perfil (sin Explorar, Premium, Estado ni Puntos)", async () => {
+    renderRail(<ServerRail />, { name: "home" });
+    await screen.findByRole("tab", { name: "Alpha" });
+
+    expect(
+      screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Crear servidor", "Tu perfil"]);
+    for (const name of [
+      "Explorar servidores",
+      "Discordia Premium",
+      "Estado de la plataforma",
+      "Tienda de puntos",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+});
+
 describe("ServerRail: no leídos y menciones por servidor (como la web)", () => {
   const pill = (tab: HTMLElement) =>
     within(tab).queryByRole("img", { name: "tiene mensajes sin leer" });

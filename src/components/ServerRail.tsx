@@ -11,10 +11,9 @@ import { useServers } from '../servers';
 import { colors, spacing } from '../theme';
 import { avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
-import { CompassIcon, CrownIcon, GiftIcon, PlusIcon } from './icons';
+import { PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
-import { PlatformStatusButton } from '../platformStatus';
 import { ServerNotificationsSheet, serverOptionsPressProps } from './ServerNotificationSettings';
 
 interface ServerRailProps {
@@ -137,34 +136,6 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
           style={styles.button}
         >
           <PlusIcon size={18} />
-        </Pressable>
-
-        <Pressable
-          accessibilityLabel="Explorar servidores"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'home' })}
-          style={styles.button}
-        >
-          <CompassIcon size={18} />
-        </Pressable>
-
-        {/* Premium entry below Explore; preserve the current screen as return destination. */}
-        <Pressable
-          accessibilityLabel="Discordia Premium"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'premium', back: route })}
-          style={styles.button}
-        >
-          <CrownIcon color="#fbbf24" filled size={18} strokeWidth={1.5} />
-        </Pressable>
-        <PlatformStatusButton />
-        <Pressable
-          accessibilityLabel="Tienda de puntos"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'points', back: route })}
-          style={styles.button}
-        >
-          <GiftIcon color={colors.accentSoft} size={18} />
         </Pressable>
       </ScrollView>
 

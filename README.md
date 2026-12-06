@@ -9,8 +9,8 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ## Tienda de puntos
 
-Disponible desde **Mi perfil → Tienda de puntos** y el regalo del rail, junto a
-Premium. Consulta catálogo, saldo y ledger en Billing por Gateway; abre el checkout
+Disponible desde **Mi perfil → Puntos**, como la sección Puntos de Ajustes de la
+cuenta en la web. Consulta catálogo, saldo y ledger en Billing por Gateway; abre el checkout
 en el navegador y recupera compras de Web/u otros dispositivos con el listado propio.
 Permite varias compras pendientes, reintentos con la misma clave, descartes visuales
 persistentes y consultas al volver al primer plano. El retorno nunca acredita puntos.
@@ -63,10 +63,10 @@ npm run test:editor -- scripts/premium.test.tsx scripts/bans.test.tsx
 
 ### Incidencias de la plataforma
 
-El escudo de la barra lateral de servidores permite consultar el estado actual
+**Mi perfil → Ayuda → Estado de la plataforma** permite consultar el estado actual
 (operativo, degradado o en mantenimiento) y los incidentes activos con descripción,
 servicios afectados y fecha. Los avisos aparecen arriba a la derecha, de uno en uno,
-con botones para navegar y cerrar. Cerrar un aviso no elimina el incidente: sigue
+con botones para navegar y cerrar, y **Ver estado** abre esa misma pantalla. Cerrar un aviso no elimina el incidente: sigue
 disponible en la consulta durante la sesión.
 
 La consulta usa `GET /platform/status`. Los cambios se reciben por el WebSocket

@@ -7,8 +7,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  Compass,
-  Crown,
   EllipsisVertical,
   FileText,
   Gift,
@@ -75,25 +73,12 @@ export function PlusIcon({ size = 18, color = defaults.color, strokeWidth = defa
   return <Plus color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
-export function CompassIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
-  return <Compass color={color} size={size} strokeWidth={strokeWidth} />;
-}
-
 export function ChevronDownIcon({ size = 14, color = colors.textTertiary, strokeWidth = 1.05 }: IconProps) {
   return <ChevronDown color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function XIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <X color={color} size={size} strokeWidth={strokeWidth} />;
-}
-
-export function CrownIcon({
-  size = 18,
-  color = defaults.color,
-  strokeWidth = defaults.strokeWidth,
-  filled = false,
-}: IconProps & { filled?: boolean }) {
-  return <Crown color={color} fill={filled ? color : 'none'} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function FileTextIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
