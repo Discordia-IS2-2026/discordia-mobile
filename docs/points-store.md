@@ -1,7 +1,7 @@
 # Tienda de puntos nativa
 
-Acceso desde **Tienda de puntos** en el perfil propio y el icono de regalo del
-rail, junto a Premium. La ruta `points` conserva `back`; usa la misma navegación
+Acceso desde **Puntos** en el perfil propio (como la sección Puntos de Ajustes de
+la cuenta en la web). La ruta `points` conserva `back`; usa la misma navegación
 Android y saneamiento de destinos revocados que Premium. No modifica DM, voz,
 roles, Premium ni la contratación de suscripciones.
 
@@ -143,7 +143,7 @@ de `storage.ts` se usan para timestamps de avisos, no para puntos ni precios.
 
 Para prueba manual **sandbox autorizado**, actualizar Billing/Gateway con el
 listado, habilitar checkout de Puntos y usar credenciales de prueba en backend.
-No configurar secretos de MP en Mobile. Entrar desde perfil/rail, comprobar saldo,
+No configurar secretos de MP en Mobile. Entrar desde el perfil, comprobar saldo,
 catálogo, bonus y paginación; comprar, volver sin pagar y comprobar que no aparece
 éxito. Dejar varias compras, cerrar avisos, reiniciar y reingresar; deben conservarse
 claves/descartes. Abrir con la misma cuenta una compra creada en Web y continuar

@@ -43,6 +43,7 @@ import type {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useNav } from "../navigation";
+import type { Route } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
 import { ServerRail } from "../components/ServerRail";
@@ -57,15 +58,10 @@ import {
   UsersIcon,
   VolumeIcon,
 } from "../components/icons";
-import { ActionSheet } from "../components/ActionSheet";
+import { ChannelOptionsSheet } from "../components/ChannelOptionsSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
-import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
-import {
-  ServerNotificationSettings,
-  ServerNotificationsSheet,
-  serverOptionsPressProps,
-} from "../components/ServerNotificationSettings";
+import { ServerNotificationSettings } from "../components/ServerNotificationSettings";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { LoadingStatus } from "../components/LoadingStatus";
@@ -89,6 +85,10 @@ interface ServerScreenProps {
   server: ServerSummary;
   /** Recién entrado al servidor: abrir su canal predeterminado. */
   openDefaultChannel?: boolean;
+  /** Abrir Ajustes del servidor al entrar ("Ajustes del servidor" de la hoja del long press). */
+  openSettings?: boolean;
+  /** Con openSettings: a dónde vuelve al cerrar los ajustes. */
+  settingsBack?: Route;
 }
 
 function SettingsModal({
@@ -767,7 +767,12 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server: routeServer, openDefaultChannel = false }: ServerScreenProps) {
+export function ServerScreen({
+  server: routeServer,
+  openDefaultChannel = false,
+  openSettings = false,
+  settingsBack,
+}: ServerScreenProps) {
   // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
   // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
   // la ruta solo sirve hasta que la lista la tenga.
@@ -795,9 +800,6 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
   useEffect(() => setOptionsChannel(null), [server.id]);
-  // Mantener apretado el nombre: silenciar y notificaciones del servidor.
-  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
-  useEffect(() => setIsServerOptionsOpen(false), [server.id]);
   const permissionContext = useServerPermissions(server.id);
   const canManageChannelPermissions =
     permissionContext.permissions?.canManage === true &&
@@ -806,7 +808,19 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(openSettings);
+  // Abiertos desde otra pantalla: cerrarlos (X o atrás) vuelve ahí, una sola vez. Las
+  // acciones que siguen en el servidor (roles, invitar…) olvidan el regreso.
+  const settingsReturn = useRef<Route | null>(openSettings ? (settingsBack ?? null) : null);
+  const dismissSettings = () => {
+    settingsReturn.current = null;
+    setIsSettingsOpen(false);
+  };
+  const closeSettings = () => {
+    const back = settingsReturn.current;
+    dismissSettings();
+    if (back) go(back);
+  };
   const [isDeleting, setIsDeleting] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
@@ -1003,9 +1017,16 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               <View style={styles.bannerShade} />
             </View>
           ) : null}
+          {/* Mantener apretado el nombre abre Ajustes del servidor, igual que la flechita
+              (el rail y el inicio abren la hoja de opciones). */}
           <Pressable
+            accessibilityActions={[{ name: "longpress", label: "Ajustes del servidor" }]}
+            accessibilityHint="Mantené presionado para abrir Ajustes del servidor"
             disabled={order.editing}
-            {...serverOptionsPressProps(() => setIsServerOptionsOpen(true))}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === "longpress") setIsSettingsOpen(true);
+            }}
+            onLongPress={() => setIsSettingsOpen(true)}
             style={styles.titleBlock}
           >
             <View style={styles.titleRow}>
@@ -1283,98 +1304,34 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
         channels.some((item) => item.id === optionsChannel.id) && (
-          <ActionSheet
-            title={`Opciones de ${optionsChannel.name}`}
-            visible
+          <ChannelOptionsSheet
+            channel={optionsChannel}
             onClose={() => setOptionsChannel(null)}
-          >
-            {/* Chat de texto del canal de voz, sin unirse a la llamada (como en Discord). */}
-            {optionsChannel.type === "VOICE" && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Abrir chat"
-                style={[styles.secondaryButton, { minHeight: 48 }]}
-                onPress={() => {
-                  const channel = optionsChannel;
-                  setOptionsChannel(null);
-                  go({ name: "channel", channel, server });
-                }}
-              >
-                <Text style={styles.secondaryButtonText}>Abrir chat</Text>
-              </Pressable>
-            )}
-            {canManageChannelPermissions && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Editar permisos"
-                style={[styles.secondaryButton, { minHeight: 48 }]}
-                onPress={() => {
-                  const channel = optionsChannel;
-                  setOptionsChannel(null);
-                  go({ name: "channel-permissions", channel, server });
-                }}
-              >
-                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-              </Pressable>
-            )}
-            {/* También en los de voz: su chat de texto avisa igual que un canal de texto. */}
-            <NotificationSettingsOptions
-              muteLabel="Silenciar canal"
-              setting={
-                notificationSettings.channelSetting(optionsChannel.id) ?? {
-                  level: null,
-                  muted: false,
-                }
-              }
-              inherit={{
-                label: "Usar la del servidor",
-                level: notificationSettings.effectiveLevel(server.id).level,
-              }}
-              onChange={(setting) =>
-                notificationSettings.updateChannel(
-                  server.id,
-                  optionsChannel.id,
-                  setting,
-                )
-              }
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setOptionsChannel(null)}
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-            >
-              <Text style={styles.secondaryButtonText}>Cerrar</Text>
-            </Pressable>
-          </ActionSheet>
+            server={server}
+          />
         )}
-      {isServerOptionsOpen && (
-        <ServerNotificationsSheet
-          onClose={() => setIsServerOptionsOpen(false)}
-          server={server}
-        />
-      )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
-          onClose={() => setIsSettingsOpen(false)}
+          onClose={closeSettings}
           onDelete={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsDeleting(true);
           }}
           onLeave={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             confirmLeave();
           }}
           onOpenRoles={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "roles", server });
           }}
           onOpenTransfers={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "transfers", serverId: server.id, server });
           }}
           onOpenInvite={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsInviteOpen(true);
           }}
           onServerSaved={updateServer}

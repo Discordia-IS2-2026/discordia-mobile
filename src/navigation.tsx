@@ -37,6 +37,10 @@ export type Route =
       key?: number;
       /** Entrar al servidor: abre #general (o el primer canal de texto) en vez de la lista. */
       openDefaultChannel?: boolean;
+      /** Abre Ajustes del servidor (la hoja del long press desde el rail, el inicio o un chat). */
+      openSettings?: boolean;
+      /** Con openSettings: a dónde vuelve al cerrar los ajustes (el rail, el inicio o el chat). */
+      settingsBack?: Route;
     }
   | {
       name: "channel";
@@ -163,6 +167,15 @@ interface NavigationValue {
 }
 
 const NavigationContext = createContext<NavigationValue | null>(null);
+
+/**
+ * La pantalla a la que vuelven los Ajustes del servidor abiertos desde otra: la misma,
+ * pero sin volver a abrir ajustes (si ya era un servidor abierto con openSettings).
+ */
+export function settingsReturnRoute(route: Route): Route {
+  if (route.name !== "server") return route;
+  return { ...route, openSettings: undefined, settingsBack: undefined };
+}
 
 export function useNav(): NavigationValue {
   const context = useContext(NavigationContext);

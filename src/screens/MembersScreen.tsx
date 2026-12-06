@@ -572,7 +572,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 ]}
               >
                 <Avatar
-                  name={displayName}
+                  id={member.userId}
+                  name={profile?.name?.trim() || displayName}
                   uri={profile?.avatar_url}
                   size={36}
                   status={toAvatarStatus(presence[member.userId])}

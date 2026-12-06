@@ -197,7 +197,10 @@ vi.mock('react-native', async () => {
       fontScale: 1,
     }),
     Platform: { OS: 'android' },
-    Keyboard: { dismiss: vi.fn() },
+    Keyboard: {
+      dismiss: vi.fn(),
+      addListener: () => ({ remove: vi.fn() }),
+    },
     BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
     AppState: {
       currentState: 'active',
@@ -321,7 +324,9 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     expect(alert).toHaveBeenCalledTimes(1);
     // El Alert lleva el texto completo, no el corto de la barra.
     expect(alert).toHaveBeenCalledWith('Estás aislado', full);
-    for (const name of ['Más opciones', 'Enviar', 'Emojis y GIFs']) {
+    // Sin nada escrito no hay Enviar (como en la web): quedan + y Emojis.
+    expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+    for (const name of ['Más opciones', 'Emojis y GIFs']) {
       const button = screen.getByRole('button', { name });
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAttribute('aria-description', full);
@@ -385,7 +390,7 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     // Vuelve el TextInput de siempre, editable, sin la línea corta.
     await waitFor(() => expect(document.querySelector('textarea')).not.toBeNull());
     await waitFor(() => expect(input()).toBeEnabled());
-    expect(input()).toHaveAttribute('placeholder', 'Mandale un mensaje a #general');
+    expect(input()).toHaveAttribute('placeholder', 'Mensaje en #general');
     expect(screen.queryByText(memberTimeoutLabel(UNTIL))).toBeNull();
     // (Enviar sigue deshabilitado como siempre con el campo vacío.)
     for (const name of ['Más opciones', 'Emojis y GIFs'])

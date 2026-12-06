@@ -25,16 +25,36 @@ export function ServerNotificationSettings({ serverId }: { serverId: string }) {
   );
 }
 
-/** Lo que abre mantener apretado un servidor: como "Opciones de" un canal. */
+/**
+ * Lo que abre mantener apretado un servidor: como "Opciones de" un canal. Arriba,
+ * "Ajustes del servidor" (lo mismo que la flechita, a la que entra cualquier miembro:
+ * como mínimo tiene esta sección de notificaciones); después, las notificaciones.
+ */
 export function ServerNotificationsSheet({
   server,
   onClose,
+  onOpenSettings,
 }: {
   server: { id: string; name: string };
   onClose: () => void;
+  /** Cierra la hoja y abre Ajustes del servidor de este servidor. */
+  onOpenSettings: () => void;
 }) {
   return (
     <ActionSheet title={`Opciones de ${server.name}`} visible onClose={onClose}>
+      <Pressable
+        accessibilityHint="Abre los ajustes de este servidor"
+        accessibilityLabel="Ajustes del servidor"
+        accessibilityRole="button"
+        onPress={() => {
+          onClose();
+          onOpenSettings();
+        }}
+        style={({ pressed }) => [styles.settingsRow, pressed && styles.settingsRowPressed]}
+      >
+        <Text style={styles.settingsText}>Ajustes del servidor</Text>
+        <Text style={styles.settingsChevron}>›</Text>
+      </Pressable>
       <ServerNotificationSettings serverId={server.id} />
       <Pressable
         accessibilityRole="button"
@@ -66,6 +86,20 @@ export function serverOptionsPressProps(open: () => void) {
 }
 
 const styles = StyleSheet.create({
+  // Como las opciones de la hoja (NotificationSettingsOptions).
+  settingsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    backgroundColor: colors.panelElevated,
+    marginBottom: spacing.sm,
+  },
+  settingsRowPressed: { opacity: 0.7 },
+  settingsText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  settingsChevron: { color: colors.textMuted, fontSize: 20 },
   // Igual que "Cerrar" en las opciones del canal.
   closeButton: {
     minWidth: 96,

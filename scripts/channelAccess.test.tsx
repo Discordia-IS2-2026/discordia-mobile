@@ -299,12 +299,16 @@ describe("Mobile effective channel access", () => {
       "placeholder",
       "No podés enviar mensajes en #general",
     );
-    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+    // Como en la web: sin nada escrito no hay Enviar, y Emojis se ve deshabilitado.
+    expect(screen.queryByRole("button", { name: "Enviar" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("⊘")).toBeInTheDocument();
     expect(
       screen.queryByText("No tenés permiso para enviar mensajes en este canal"),
     ).toBeNull();
-    fireEvent.click(sendButton());
     expect(messagesApi.send).not.toHaveBeenCalled();
   });
 

@@ -28,10 +28,10 @@ function Decoration({ option }: { option: AuditFilterOption }) {
   return option.userId ? (
     <Avatar
       key={option.userId}
+      id={option.userId}
       name={option.label}
       uri={option.avatarUrl}
       size={32}
-      color={colors.avatar}
     />
   ) : Icon ? (
     <Icon size={18} />

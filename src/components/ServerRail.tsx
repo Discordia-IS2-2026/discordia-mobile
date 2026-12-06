@@ -2,19 +2,19 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth, useNotificationSettings, useUnread, useUserProfiles } from '@discordia/core';
+import type { ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logo from '../../assets/icon.png';
 import { mentionCountLabel } from '../mentionCount';
-import { useNav } from '../navigation';
+import { settingsReturnRoute, useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, spacing } from '../theme';
-import { avatarColor, initialsOf } from './Avatar';
+import { Avatar, avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
-import { CompassIcon, CrownIcon, GiftIcon, PlusIcon } from './icons';
+import { PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
 import { MutedIcon } from './MutedIcon';
-import { PlatformStatusButton } from '../platformStatus';
 import { ServerNotificationsSheet, serverOptionsPressProps } from './ServerNotificationSettings';
 
 interface ServerRailProps {
@@ -34,9 +34,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
   // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
-  const [optionsServer, setOptionsServer] = useState<{ id: string; name: string } | null>(null);
-
-  const userName = user?.name?.trim() || 'Vos';
+  const [optionsServer, setOptionsServer] = useState<ServerSummary | null>(null);
 
   return (
     <View
@@ -138,34 +136,6 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         >
           <PlusIcon size={18} />
         </Pressable>
-
-        <Pressable
-          accessibilityLabel="Explorar servidores"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'home' })}
-          style={styles.button}
-        >
-          <CompassIcon size={18} />
-        </Pressable>
-
-        {/* Premium entry below Explore; preserve the current screen as return destination. */}
-        <Pressable
-          accessibilityLabel="Discordia Premium"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'premium', back: route })}
-          style={styles.button}
-        >
-          <CrownIcon color="#fbbf24" filled size={18} strokeWidth={1.5} />
-        </Pressable>
-        <PlatformStatusButton />
-        <Pressable
-          accessibilityLabel="Tienda de puntos"
-          accessibilityRole="button"
-          onPress={() => go({ name: 'points', back: route })}
-          style={styles.button}
-        >
-          <GiftIcon color={colors.accentSoft} size={18} />
-        </Pressable>
       </ScrollView>
 
       <Pressable
@@ -174,20 +144,26 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         onPress={() => go({ name: 'profile' })}
         style={styles.userButton}
       >
-        {selfAvatarUrl ? (
-          <Image source={{ uri: selfAvatarUrl }} style={styles.userAvatar} />
-        ) : (
-          <View style={[styles.userAvatar, { backgroundColor: avatarColor(userName) }]}>
-            <Text numberOfLines={1} style={styles.userInitials}>
-              {initialsOf(userName)}
-            </Text>
-          </View>
-        )}
+        {/* El mismo avatar que el de arriba a la derecha del inicio, más grande. */}
+        <Avatar id={user?.id} name={user?.name ?? '?'} size={40} tone="self" uri={selfAvatarUrl} />
       </Pressable>
 
       {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
       {optionsServer ? (
-        <ServerNotificationsSheet onClose={() => setOptionsServer(null)} server={optionsServer} />
+        <ServerNotificationsSheet
+          onClose={() => setOptionsServer(null)}
+          // Como la flechita: Ajustes del servidor; al cerrarlos vuelve a la pantalla actual.
+          onOpenSettings={() =>
+            go({
+              name: 'server',
+              server: optionsServer,
+              key: Date.now(),
+              openSettings: true,
+              settingsBack: settingsReturnRoute(route),
+            })
+          }
+          server={optionsServer}
+        />
       ) : null}
     </View>
   );
@@ -308,21 +284,5 @@ const styles = StyleSheet.create({
   },
   userButton: {
     marginTop: spacing.sm,
-  },
-  userAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  userInitials: {
-    color: colors.textStrong,
-    fontSize: 14,
-    fontWeight: '600',
-    includeFontPadding: false,
   },
 });

@@ -28,6 +28,7 @@ export const FileText = Icon;
 export const Gift = Icon;
 export const Hash = Icon;
 export const Image = Icon;
+export const Lock = Icon;
 export const LogOut = Icon;
 export const Mic = Icon;
 export const MicOff = Icon;
