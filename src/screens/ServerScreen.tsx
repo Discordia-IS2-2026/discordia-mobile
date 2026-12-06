@@ -23,6 +23,7 @@ import {
   serversApi,
   useAuth,
   useNotificationSettings,
+  useOwnershipTransfers,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
@@ -60,6 +61,11 @@ import { ActionSheet } from "../components/ActionSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
 import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import {
+  ServerNotificationSettings,
+  ServerNotificationsSheet,
+  serverOptionsPressProps,
+} from "../components/ServerNotificationSettings";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { LoadingStatus } from "../components/LoadingStatus";
@@ -95,6 +101,7 @@ function SettingsModal({
   onOpenTransfers,
   onOpenInvite,
   onServerSaved,
+  pendingTransferCount,
 }: {
   server: ServerSummary;
   isOwner: boolean;
@@ -105,6 +112,8 @@ function SettingsModal({
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
   onOpenInvite: () => void;
+  /** Solicitudes recibidas y pendientes de ESTE servidor (las enviadas no piden nada). */
+  pendingTransferCount: number;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
@@ -115,7 +124,6 @@ function SettingsModal({
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const metricInsets = useSafeAreaInsets();
-  const notificationSettings = useNotificationSettings();
   // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
   const requestClose = () => {
     if (!isSavingProfile) onClose();
@@ -241,22 +249,7 @@ function SettingsModal({
               silenciar el servidor apaga los avisos de todos sus canales. Los no
               leídos y las menciones se siguen contando.
             </Text>
-            <NotificationSettingsOptions
-              muteLabel="Silenciar servidor"
-              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
-              levelHints={{
-                none: "Sin avisos, salvo en los canales que configures aparte",
-              }}
-              setting={
-                notificationSettings.serverSetting(server.id) ?? {
-                  level: null,
-                  muted: false,
-                }
-              }
-              onChange={(setting) =>
-                notificationSettings.updateServer(server.id, setting)
-              }
-            />
+            <ServerNotificationSettings serverId={server.id} />
 
             <Text style={styles.sectionTitle}>Menciones a roles</Text>
             <Text style={styles.sectionHint}>
@@ -362,10 +355,28 @@ function SettingsModal({
             <Text style={styles.sectionHint}>
               Revisa las solicitudes pendientes enviadas o recibidas.
             </Text>
-            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+            <Pressable
+              accessibilityLabel={
+                pendingTransferCount > 0
+                  ? "Ver transferencias pendientes, tiene solicitudes pendientes"
+                  : "Ver transferencias pendientes"
+              }
+              accessibilityRole="button"
+              onPress={onOpenTransfers}
+              style={[styles.secondaryButton, styles.transfersButton]}
+            >
               <Text style={styles.secondaryButtonText}>
                 Ver transferencias pendientes
               </Text>
+              {/* Un punto rojo, sin número (como la corona de la web). */}
+              {pendingTransferCount > 0 ? (
+                <View
+                  accessible
+                  accessibilityLabel="tiene solicitudes pendientes"
+                  pointerEvents="none"
+                  style={styles.transfersPendingDot}
+                />
+              ) : null}
             </Pressable>
 
             <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
@@ -765,11 +776,28 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  // Solicitudes recibidas y pendientes de ESTE servidor: el punto de la flechita y el
+  // badge de "Ver transferencias pendientes" (que abre las de este servidor).
+  const { transfers: ownershipTransfers } = useOwnershipTransfers();
+  const pendingTransferCount = useMemo(() => {
+    const me = user?.id.toLowerCase();
+    if (!me || server.status === "suspended") return 0;
+    return ownershipTransfers.filter(
+      (transfer) =>
+        transfer.status === "PENDING" &&
+        transfer.serverId === server.id &&
+        transfer.toUserId.toLowerCase() === me,
+    ).length;
+  }, [ownershipTransfers, server.id, server.status, user?.id]);
+  const hasPendingTransfer = pendingTransferCount > 0;
   const boosts = useServerBoosts(server.id);
   const access = useVisibleChannels(server.id);
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
   useEffect(() => setOptionsChannel(null), [server.id]);
+  // Mantener apretado el nombre: silenciar y notificaciones del servidor.
+  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
+  useEffect(() => setIsServerOptionsOpen(false), [server.id]);
   const permissionContext = useServerPermissions(server.id);
   const canManageChannelPermissions =
     permissionContext.permissions?.canManage === true &&
@@ -975,7 +1003,11 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
               <View style={styles.bannerShade} />
             </View>
           ) : null}
-          <View style={styles.titleBlock}>
+          <Pressable
+            disabled={order.editing}
+            {...serverOptionsPressProps(() => setIsServerOptionsOpen(true))}
+            style={styles.titleBlock}
+          >
             <View style={styles.titleRow}>
               <Text
                 numberOfLines={1}
@@ -991,7 +1023,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             <Text style={styles.subtitle}>
               {members.length} {members.length === 1 ? "miembro" : "miembros"}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityLabel="Ajustes"
             disabled={order.editing}
@@ -1000,11 +1032,18 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             <ShieldIcon size={16} strokeWidth={1.2} />
           </Pressable>
           <Pressable
-            accessibilityLabel="Menú del servidor"
+            accessibilityLabel={
+              hasPendingTransfer
+                ? "Menú del servidor, tiene transferencias pendientes"
+                : "Menú del servidor"
+            }
             disabled={order.editing}
             onPress={() => setIsSettingsOpen(true)}
           >
             <ChevronDownIcon size={14} />
+            {hasPendingTransfer ? (
+              <View pointerEvents="none" style={styles.transferDot} />
+            ) : null}
           </Pressable>
           <View style={styles.spacer} />
           <NotificationBell
@@ -1308,6 +1347,12 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             </Pressable>
           </ActionSheet>
         )}
+      {isServerOptionsOpen && (
+        <ServerNotificationsSheet
+          onClose={() => setIsServerOptionsOpen(false)}
+          server={server}
+        />
+      )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
@@ -1333,6 +1378,7 @@ export function ServerScreen({ server: routeServer, openDefaultChannel = false }
             setIsInviteOpen(true);
           }}
           onServerSaved={updateServer}
+          pendingTransferCount={pendingTransferCount}
           server={server}
         />
       )}
@@ -1770,6 +1816,28 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.textMuted,
     fontWeight: "700",
+  },
+  transfersButton: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  transfersPendingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.mention,
+  },
+  // Arriba a la derecha de la flechita, con anillo del color de la cabecera (como la campana).
+  transferDot: {
+    position: "absolute",
+    top: -4,
+    right: -5,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 2,
+    borderColor: colors.panelSunken,
+    backgroundColor: colors.mention,
   },
   dangerButton: {
     minHeight: 44,

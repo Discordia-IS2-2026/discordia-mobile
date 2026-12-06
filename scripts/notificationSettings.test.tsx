@@ -548,6 +548,87 @@ describe("ServerRail: servidores silenciados", () => {
   });
 });
 
+describe("opciones del servidor con long press", () => {
+  it("en el rail: abre Opciones del servidor, sin entrar, y guarda para ese servidor", async () => {
+    const { api } = renderWith(<ServerRail />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    fireEvent.contextMenu(await screen.findByRole("tab", { name: "Beta" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de Beta")).toBeInTheDocument();
+    // Las mismas opciones que en Ajustes del servidor.
+    expect(
+      within(sheet).getByText(
+        "No te avisa de nada en este servidor hasta que lo vuelvas a activar",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("radio", { name: "Solo menciones" }),
+    ).toHaveTextContent("●");
+
+    fireEvent.click(
+      within(sheet).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+    expect(api.putServer).toHaveBeenCalledWith("s2", {
+      level: null,
+      muted: true,
+    });
+    expect(
+      await screen.findByRole("tab", { name: "Beta, silenciado" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("en el inicio: mantener apretado un servidor abre sus opciones", async () => {
+    const { api } = renderWith(<HomeScreen />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    longPress(await screen.findByText("Alpha").then((el) => el.textContent!));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de Alpha")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Todos" }));
+    expect(api.putServer).toHaveBeenCalledWith("s1", {
+      level: "all",
+      muted: false,
+    });
+  });
+
+  it("en la cabecera: el nombre abre las opciones y la flechita sigue abriendo Ajustes", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+
+    longPress("Alpha");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de Alpha")).toBeInTheDocument();
+    expect(within(sheet).queryByText("Ajustes del servidor")).toBeNull();
+    fireEvent.click(
+      within(sheet).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+    expect(api.putServer).toHaveBeenCalledWith("s1", {
+      level: null,
+      muted: true,
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Un toque en el nombre no hace nada, como antes.
+    fireEvent.click(screen.getByText("Alpha"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // La flechita: igual que antes, abre Ajustes del servidor.
+    fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
+    const settings = await screen.findByRole("dialog");
+    expect(
+      within(settings).getByText("Ajustes del servidor"),
+    ).toBeInTheDocument();
+    expect(
+      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
+    ).toBeChecked();
+  });
+});
+
 describe("pushDestination: mensajes de canales con nivel Todos", () => {
   it("un push de tipo message abre su canal como una mención", () => {
     expect(

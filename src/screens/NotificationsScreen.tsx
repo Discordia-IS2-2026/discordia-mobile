@@ -16,19 +16,32 @@ import {
   directMessagesApi,
   formatChannelPlace,
   getUserErrorMessage,
+  NOTIFICATION_HISTORY_ALL_TYPES,
   serversApi,
   useAuth,
   useChannelPlaces,
   useNotificationHistory,
+  useOwnershipTransfers,
   useUnread,
+  useUnreadOwnershipNotices,
   useUserProfiles,
 } from '@discordia/core';
-import type { ChannelPlace, NotificationHistoryItem, ServerSummary } from '@discordia/core';
+import type {
+  AnyNotificationHistoryItem,
+  ChannelPlace,
+  OwnershipHistoryItem,
+  ServerSummary,
+} from '@discordia/core';
 
 import { MentionBadge } from '../components/MentionBadge';
 import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import type { NotificationsTab, Route } from '../navigation';
+import {
+  describeOwnershipNotice,
+  ownershipNoticeDetail,
+  ownershipNoticeRoute,
+} from '../ownershipNotice';
 import { formatRelativeTime } from '../relativeTime';
 import { colors, radius, spacing } from '../theme';
 
@@ -37,8 +50,12 @@ const TABS: ReadonlyArray<{ id: NotificationsTab; label: string }> = [
   { id: 'history', label: 'Historial' },
 ];
 
+/** Quien aparece en el ítem: autor, remitente o el otro usuario de la transferencia. */
+const actorOf = (item: AnyNotificationHistoryItem): string =>
+  item.type === 'mention' ? item.authorId : item.type === 'dm' ? item.senderId : item.actorId;
+
 /** Nombres de tus servidores (los ids vienen sin nombre en read-states e historial). */
-function useServerNames(): (serverId: string) => string {
+function useServerNames(): (serverId: string, fallback?: string) => string {
   const [servers, setServers] = useState<ServerSummary[]>([]);
   useEffect(() => {
     const controller = new AbortController();
@@ -50,14 +67,15 @@ function useServerNames(): (serverId: string) => string {
       });
     return () => controller.abort();
   }, []);
-  return (serverId) => servers.find((server) => server.id === serverId)?.name ?? 'Servidor';
+  return (serverId, fallback = 'Servidor') =>
+    servers.find((server) => server.id === serverId)?.name ?? fallback;
 }
 
 /**
  * Centro de notificaciones, como el panel de la campana de la web: "No leídos"
- * (canales y DMs sin leer, con "marcar todo como leído") e "Historial"
- * (menciones y DMs de los últimos 30 días). Cada pestaña se monta al elegirla:
- * el historial se recarga cada vez.
+ * (canales, DMs y avisos de transferencia sin leer, con "marcar todo como leído") e "Historial"
+ * (menciones, DMs y transferencias de los últimos 30 días). Cada pestaña se monta
+ * al elegirla: el historial se recarga cada vez.
  */
 export function NotificationsScreen({
   initialTab = 'unread',
@@ -123,16 +141,28 @@ export function NotificationsScreen({
 
 interface TabProps {
   bottomInset: number;
-  serverName: (serverId: string) => string;
+  /** `fallback`: lo que se muestra si el servidor no está en tu lista ("Servidor"). */
+  serverName: (serverId: string, fallback?: string) => string;
   /** El "volver" de Notificaciones: se conserva al abrir un canal y regresar. */
   back?: Route;
 }
 
-/** Canales sin leer agrupados por servidor y DMs sin leer; el ack-all limpia los dos. */
+/**
+ * Avisos de transferencia sin leer, canales sin leer agrupados por servidor y DMs sin
+ * leer; el ack-all limpia todo.
+ */
 function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
   const { go } = useNav();
   const { user } = useAuth();
   const { unreadByServer, unreadDirects, markAllRead } = useUnread();
+  // Salen de la lista en el acto al pasar a leídos (ack, transferencias, "marcar todo").
+  const { notices: ownershipNotices, isLoading: isLoadingNotices } = useUnreadOwnershipNotices();
+  const { markRead: markOwnershipRead } = useOwnershipTransfers();
+  const noticeActorIds = useMemo(
+    () => ownershipNotices.map((notice) => notice.actorId),
+    [ownershipNotices],
+  );
+  const noticeActors = useUserProfiles(noticeActorIds);
   const [isMarking, setIsMarking] = useState(false);
   const [participants, setParticipants] = useState<Record<string, string[]>>({});
   const back: Route = { name: 'notifications', tab: 'unread', back: origin };
@@ -185,7 +215,17 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
     }
   }
 
-  const isEmpty = unreadByServer.length === 0 && unreadDirects.length === 0;
+  // Mientras llegan los avisos no se muestra "No tenés mensajes sin leer".
+  const isEmpty =
+    unreadByServer.length === 0 &&
+    unreadDirects.length === 0 &&
+    ownershipNotices.length === 0 &&
+    !isLoadingNotices;
+
+  const openNotice = (notice: OwnershipHistoryItem) => {
+    void markOwnershipRead();
+    go(ownershipNoticeRoute(notice, back));
+  };
 
   return (
     <ScrollView contentContainerStyle={[styles.list, { paddingBottom: bottomInset + spacing.lg }]}>
@@ -202,6 +242,38 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
         <Text style={styles.empty}>No tenés mensajes sin leer.</Text>
       ) : (
         <>
+          {ownershipNotices.length > 0 && (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
+              {ownershipNotices.map((notice) => {
+                const title = describeOwnershipNotice(
+                  notice,
+                  noticeActors[notice.actorId]?.name,
+                  serverName(notice.serverId, '') || undefined,
+                );
+                const detail = ownershipNoticeDetail(notice);
+                const when = formatRelativeTime(notice.createdAt);
+                return (
+                  <Pressable
+                    accessibilityLabel={[title, detail, when, 'sin leer'].filter(Boolean).join(', ')}
+                    accessibilityRole="button"
+                    key={notice.id}
+                    onPress={() => openNotice(notice)}
+                    style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                  >
+                    <View style={styles.unreadDot} />
+                    <View style={styles.rowText}>
+                      <Text numberOfLines={2} style={[styles.rowTitle, styles.rowTitleUnread]}>
+                        {title}
+                      </Text>
+                      {detail && <Text style={styles.muted}>{detail}</Text>}
+                    </View>
+                    <Text style={styles.time}>{when}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
           {unreadDirects.length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Mensajes directos</Text>
@@ -260,21 +332,22 @@ function UnreadTab({ bottomInset, serverName, back: origin }: TabProps) {
   );
 }
 
-/** Menciones y DMs de los últimos 30 días, del más nuevo al más viejo. Sin contenido. */
+/**
+ * Menciones, DMs y avisos de transferencia de propiedad de los últimos 30 días, del
+ * más nuevo al más viejo. Sin contenido.
+ */
 function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
   const { go } = useNav();
   const { items, isLoading, isLoadingMore, error, hasMore, hasLoaded, refresh, loadMore, retry } =
-    useNotificationHistory();
+    useNotificationHistory<AnyNotificationHistoryItem>({ types: NOTIFICATION_HISTORY_ALL_TYPES });
+  const { markRead: markOwnershipRead } = useOwnershipTransfers();
 
   // Se monta al abrir la pestaña: cada vez que se abre, primera página fresca.
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  const userIds = useMemo(
-    () => items.map((item) => (item.type === 'mention' ? item.authorId : item.senderId)),
-    [items],
-  );
+  const userIds = useMemo(() => items.map(actorOf), [items]);
   const profiles = useUserProfiles(userIds);
   const mentionChannels = useMemo(
     () => items.flatMap((item) => (item.type === 'mention' ? [item] : [])),
@@ -282,15 +355,36 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
   );
   const placeOf = useChannelPlaces(mentionChannels);
 
-  const describe = (item: NotificationHistoryItem): string => {
+  const describe = (item: AnyNotificationHistoryItem): string => {
     if (item.type === 'mention') {
       const author = profiles[item.authorId]?.name ?? 'Alguien';
       return `${author} te mencionó en ${formatChannelPlace(placeOf(item.channelId))}`;
     }
+    if (item.type === 'ownership') {
+      return describeOwnershipNotice(
+        item,
+        profiles[item.actorId]?.name,
+        serverName(item.serverId, '') || undefined,
+      );
+    }
     return `${profiles[item.senderId]?.name ?? 'Alguien'} te mandó un mensaje directo`;
   };
 
-  const open = (item: NotificationHistoryItem) =>
+  /** Segunda línea: el servidor de una mención; el estado de una solicitud. */
+  const detail = (item: AnyNotificationHistoryItem): string | null => {
+    if (item.type === 'mention') return serverName(item.serverId);
+    if (item.type === 'ownership') return ownershipNoticeDetail(item);
+    return null;
+  };
+
+  const historyBack: Route = { name: 'notifications', tab: 'history', back: origin };
+
+  const open = (item: AnyNotificationHistoryItem) => {
+    if (item.type === 'ownership') {
+      void markOwnershipRead();
+      go(ownershipNoticeRoute(item, historyBack));
+      return;
+    }
     go(
       item.type === 'mention'
         ? {
@@ -299,10 +393,11 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
             channelId: item.channelId,
             // En un hilo, ChannelLinkScreen abre el hilo con scroll a este mensaje.
             messageId: item.messageId,
-            back: { name: 'notifications', tab: 'history', back: origin },
+            back: historyBack,
           }
         : { name: 'direct-message', conversationId: item.conversationId },
     );
+  };
 
   const isEmpty = hasLoaded && !isLoading && !error && items.length === 0;
 
@@ -347,10 +442,11 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
       }
       renderItem={({ item }) => {
         const title = describe(item);
+        const secondLine = detail(item);
         const when = formatRelativeTime(item.createdAt);
         return (
           <Pressable
-            accessibilityLabel={[title, item.type === 'mention' && serverName(item.serverId), when, !item.read && 'sin leer']
+            accessibilityLabel={[title, secondLine, when, !item.read && 'sin leer']
               .filter(Boolean)
               .join(', ')}
             accessibilityRole="button"
@@ -362,7 +458,7 @@ function HistoryTab({ bottomInset, serverName, back: origin }: TabProps) {
               <Text numberOfLines={2} style={[styles.rowTitle, !item.read && styles.rowTitleUnread]}>
                 {title}
               </Text>
-              {item.type === 'mention' && <Text style={styles.muted}>{serverName(item.serverId)}</Text>}
+              {secondLine && <Text style={styles.muted}>{secondLine}</Text>}
             </View>
             <Text style={styles.time}>{when}</Text>
           </Pressable>

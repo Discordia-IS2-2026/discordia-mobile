@@ -137,6 +137,25 @@ describe('pushDestination (deep link)', () => {
     expect(pushDestination({ type: 'call', callId: CHANNEL })).toBeNull();
   });
 
+  it('an ownership request opens the transfers of its server; a result opens the server', () => {
+    const transferId = CONVERSATION;
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'request', serverId: SERVER, transferId }),
+    ).toEqual({ name: 'transfers', serverId: SERVER });
+    for (const kind of ['accepted', 'rejected']) {
+      expect(
+        pushDestination({ type: 'ownership_transfer', kind, serverId: SERVER, transferId }),
+      ).toEqual({ name: 'server-link', serverId: SERVER });
+    }
+    // Un kind desconocido o un serverId inválido se ignoran, como cualquier otro tipo.
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'cancelled', serverId: SERVER, transferId }),
+    ).toBeNull();
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'request', serverId: 'nope', transferId }),
+    ).toBeNull();
+  });
+
   it('ignores invalid data', () => {
     for (const data of [
       null,

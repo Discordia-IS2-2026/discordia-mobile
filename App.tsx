@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 // Antes que nada: qué hacer con un push que llega con la app abierta.
@@ -8,6 +8,7 @@ import {
   AuthProvider,
   FriendsProvider,
   NotificationSettingsProvider,
+  OwnershipTransfersProvider,
   configureDiscordia,
   getUserErrorMessage,
   PresenceProvider,
@@ -32,7 +33,7 @@ import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
 import { buildConfig } from "./src/config";
 import { NavigationProvider, useNav } from "./src/navigation";
 import { PinGate } from "./src/pin/PinGate";
-import { ServersProvider } from "./src/servers";
+import { ServersProvider, useServers } from "./src/servers";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
@@ -62,6 +63,7 @@ import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
 import { ServerScreen } from "./src/screens/ServerScreen";
+import { ServerLinkScreen } from "./src/screens/ServerLinkScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
@@ -135,11 +137,32 @@ function Screens() {
         <FriendRequestWatcher />
         <PlatformStatusProvider key={user.id}>
           <PremiumProvider>
-            <AuthenticatedContent />
+            <ServerScopedOwnershipTransfers>
+              <AuthenticatedContent />
+            </ServerScopedOwnershipTransfers>
           </PremiumProvider>
         </PlatformStatusProvider>
       </DirectMessagesProvider>
     </ServersProvider>
+  );
+}
+
+/**
+ * Transferencias de propiedad (como AppShell de la web): necesita la lista de
+ * servidores para que las solicitudes de un servidor suspendido no cuenten.
+ * Escucha el socket de notificaciones de MobileUnreadProvider.
+ */
+function ServerScopedOwnershipTransfers({ children }: PropsWithChildren) {
+  const { servers } = useServers();
+  const isServerSuspended = useCallback(
+    (id: string) =>
+      servers.some((server) => server.id === id && server.status === "suspended"),
+    [servers],
+  );
+  return (
+    <OwnershipTransfersProvider isServerSuspended={isServerSuspended}>
+      {children}
+    </OwnershipTransfersProvider>
   );
 }
 
@@ -264,6 +287,14 @@ function AuthenticatedContent() {
           serverId={route.serverId}
           channelId={route.channelId}
           messageId={route.messageId}
+          back={route.back}
+        />
+      );
+    case "server-link":
+      return (
+        <ServerLinkScreen
+          key={route.serverId}
+          serverId={route.serverId}
           back={route.back}
         />
       );
