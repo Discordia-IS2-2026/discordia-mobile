@@ -195,6 +195,7 @@ export function DirectMessagesScreen() {
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
               <Avatar
+                id={peer}
                 name={name}
                 uri={profile?.avatar_url}
                 size={40}

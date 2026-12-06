@@ -150,10 +150,10 @@ export function AuditLogScreen({
       {id && (
         <Avatar
           key={id}
+          id={id}
           name={nameOf(id)}
           uri={profiles[id]?.avatar_url}
           size={36}
-          color={colors.avatar}
         />
       )}
       <Text style={styles.personName}>{nameOf(id)}</Text>

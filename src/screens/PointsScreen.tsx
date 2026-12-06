@@ -125,7 +125,7 @@ function PointsSession({ actor, back }: { actor: string; back?: Route }) {
       />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>
-          Tienda de puntos
+          Puntos
         </Text>
         <View style={styles.balance}>
           <Coins color={colors.accentSoft} size={28} />

@@ -37,6 +37,10 @@ export type Route =
       key?: number;
       /** Entrar al servidor: abre #general (o el primer canal de texto) en vez de la lista. */
       openDefaultChannel?: boolean;
+      /** Abre Ajustes del servidor (la hoja del long press desde el rail, el inicio o un chat). */
+      openSettings?: boolean;
+      /** Con openSettings: a dónde vuelve al cerrar los ajustes (el rail, el inicio o el chat). */
+      settingsBack?: Route;
     }
   | {
       name: "channel";
@@ -57,6 +61,11 @@ export type Route =
    * Si es un hilo, abre el hilo (desde su canal padre) con scroll a `messageId`.
    */
   | { name: "channel-link"; serverId: string; channelId: string; messageId?: string; back?: Route }
+  /**
+   * Servidor con solo su id (push e historial de una transferencia ya resuelta):
+   * ServerLinkScreen lo busca entre tus servidores y abre su lista de canales.
+   */
+  | { name: "server-link"; serverId: string; back?: Route }
   /** `back`: a dónde vuelve (la pantalla que abrió la campana); sin él, al inicio. */
   | { name: "notifications"; tab?: NotificationsTab; back?: Route }
   | { name: "message-search"; server: ServerSummary }
@@ -117,6 +126,7 @@ export function routeServerId(route: Route): string | undefined {
     case "channel-permissions":
       return route.server.id;
     case "channel-link":
+    case "server-link":
       return route.serverId;
     case "transfers":
       return route.serverId ?? route.server?.id;
@@ -157,6 +167,15 @@ interface NavigationValue {
 }
 
 const NavigationContext = createContext<NavigationValue | null>(null);
+
+/**
+ * La pantalla a la que vuelven los Ajustes del servidor abiertos desde otra: la misma,
+ * pero sin volver a abrir ajustes (si ya era un servidor abierto con openSettings).
+ */
+export function settingsReturnRoute(route: Route): Route {
+  if (route.name !== "server") return route;
+  return { ...route, openSettings: undefined, settingsBack: undefined };
+}
 
 export function useNav(): NavigationValue {
   const context = useContext(NavigationContext);

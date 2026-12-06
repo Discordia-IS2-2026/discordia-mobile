@@ -7,7 +7,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  Compass,
   Crown,
   EllipsisVertical,
   FileText,
@@ -15,6 +14,7 @@ import {
   Hash,
   Image as ImageGlyph,
   Heart,
+  Lock,
   LogOut,
   Mic,
   Pencil,
@@ -75,25 +75,12 @@ export function PlusIcon({ size = 18, color = defaults.color, strokeWidth = defa
   return <Plus color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
-export function CompassIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
-  return <Compass color={color} size={size} strokeWidth={strokeWidth} />;
-}
-
 export function ChevronDownIcon({ size = 14, color = colors.textTertiary, strokeWidth = 1.05 }: IconProps) {
   return <ChevronDown color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function XIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <X color={color} size={size} strokeWidth={strokeWidth} />;
-}
-
-export function CrownIcon({
-  size = 18,
-  color = defaults.color,
-  strokeWidth = defaults.strokeWidth,
-  filled = false,
-}: IconProps & { filled?: boolean }) {
-  return <Crown color={color} fill={filled ? color : 'none'} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function FileTextIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
@@ -130,6 +117,14 @@ export function SendIcon({ size = 16, color = colors.textStrong, strokeWidth = 1
 
 export function SmileIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Smile color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function CrownIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Crown color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function LockIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Lock color={color} size={size} strokeWidth={strokeWidth} />;
 }
 
 export function GiftIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {

@@ -66,7 +66,17 @@ import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { useVoice } from "../voice/useVoice";
+import {
+  COMPOSER_CONTROL_SIZE,
+  COMPOSER_EDGE_GAP,
+  COMPOSER_FONT_SIZE,
+  COMPOSER_HIT_SLOP,
+  composerInputStyle,
+  fitPlaceholder,
+  useComposerLayout,
+} from "../composerLayout";
 import { colors, radius, spacing } from "../theme";
+import { useKeyboardOpen } from "../useKeyboardOpen";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
@@ -163,7 +173,10 @@ function DirectChat({
   const block = useDirectBlock(recipientId, user?.id);
   const recipientIds = useMemo(() => [recipientId], [recipientId]);
   const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
+  const keyboardOpen = useKeyboardOpen();
   const [draft, setDraft] = useState("");
+  // Una línea de alto y botones centrados hasta que el texto crece (ver composerLayout).
+  const composerLayout = useComposerLayout(draft.length === 0);
   // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const recentReactions = useRecentReactions();
@@ -328,6 +341,8 @@ function DirectChat({
   // Con adjuntos el texto puede ir vacío.
   // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
   const draftLength = draft.trim().length;
+  // Hay algo para mandar (texto o un adjunto): como en la web, recién ahí aparece Enviar.
+  const hasContent = draftLength > 0 || attachmentDraft.attachments.length > 0;
   const tooLong = isMessageTooLong(draftLength);
   const canSend =
     inputEnabled &&
@@ -346,6 +361,7 @@ function DirectChat({
     }
     if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
+    stickToBottom.current = true;
     setSending(true);
     setDraft("");
     const attachments = attachmentDraft.take();
@@ -364,6 +380,7 @@ function DirectChat({
     setPickerTab(null);
     if (!inputEnabled) return;
     typing.resetTyping();
+    stickToBottom.current = true;
     await chat.send("", { gif });
   }
 
@@ -426,6 +443,11 @@ function DirectChat({
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatRow>>(null);
+  // Si la lista sigue lo más nuevo: se apaga al scrollear arriba (leyendo viejos) y se
+  // prende al enviar, porque el mensaje propio siempre se muestra (como en el canal).
+  const stickToBottom = useRef(true);
+  // Lista invertida: el offset 0 es exacto, lo más nuevo abajo de todo (no hay estimación).
+  const scrollToLatest = () => listRef.current?.scrollToOffset({ offset: 0, animated: false });
   async function openPins() {
     if (!chat.loadPins) return;
     setPinsOpen(true);
@@ -517,6 +539,7 @@ function DirectChat({
           <ArrowLeftIcon size={20} strokeWidth={1.5} />
         </Pressable>
         <Avatar
+          id={recipientId}
           name={name}
           uri={peer?.avatar_url}
           size={36}
@@ -618,6 +641,15 @@ function DirectChat({
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
         inverted
+        // Leyendo arriba, un mensaje nuevo (que entra abajo) no corre lo que se está leyendo.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onContentSizeChange={() => {
+          if (stickToBottom.current) scrollToLatest();
+        }}
+        onScroll={(event) => {
+          stickToBottom.current = event.nativeEvent.contentOffset.y <= 140;
+        }}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.list}
         keyExtractor={(row) =>
@@ -647,7 +679,7 @@ function DirectChat({
         ListFooterComponent={
           <>
             <View style={styles.intro}>
-              <Avatar name={name} uri={peer?.avatar_url} size={104} />
+              <Avatar id={recipientId} name={name} uri={peer?.avatar_url} size={104} />
               <Text style={styles.introName}>{name}</Text>
               <Text style={styles.introText}>
                 Este es el comienzo de tu conversación privada con {name}.
@@ -784,7 +816,11 @@ function DirectChat({
         </View>
       )}
       <View
-        style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}
+        style={[
+          styles.composer,
+          // Con el teclado abierto el área de gestos queda tapada: no se suma.
+          { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + COMPOSER_EDGE_GAP },
+        ]}
       >
         <TypingIndicator names={typingNames} />
         <AttachmentTray
@@ -794,28 +830,17 @@ function DirectChat({
         <MarkdownPreview text={draft} />
         <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={draftLength} />
-        <View style={styles.inputPill}>
+        <View style={[styles.inputPill, composerLayout.grown && styles.inputPillGrown]}>
           <Pressable
             accessibilityLabel="Adjuntar"
             accessibilityRole="button"
             accessibilityState={{ disabled: !inputEnabled }}
             disabled={!inputEnabled}
-            hitSlop={6}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={attachmentDraft.pick}
             style={styles.attach}
           >
             <PlusIcon size={16} strokeWidth={1.2} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Emojis y GIFs"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !inputEnabled }}
-            disabled={!inputEnabled}
-            hitSlop={6}
-            onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
-            style={[styles.attach, !inputEnabled && styles.gifDisabled]}
-          >
-            <SmileIcon size={18} />
           </Pressable>
           <TextInput
             accessibilityLabel={`Mensaje para ${name}`}
@@ -825,22 +850,39 @@ function DirectChat({
               setDraft(text);
               if (inputEnabled && text.trim().length > 0) typing.notifyTyping();
             }}
-            placeholder={
-              sendingUnavailable
-                ? "No podés enviar mensajes"
-                : `Mensaje para ${name}`
-            }
+            onContentSizeChange={composerLayout.onContentSizeChange}
+            onLayout={composerLayout.onLayout}
+            // Recortado al ancho: en Android no se corta solo y la caja vacía crecería.
+            placeholder={fitPlaceholder(
+              sendingUnavailable ? "No podés enviar mensajes" : `Mensaje para ${name}`,
+              composerLayout.inputWidth,
+              COMPOSER_FONT_SIZE,
+            )}
             placeholderTextColor={colors.textTertiary}
             style={styles.input}
             value={draft}
           />
-          {!sendingUnavailable && (canSend || (tooLong && inputEnabled)) ? (
-            // Pasado del límite se ve deshabilitado (no desaparece) pero es tocable: avisa por qué.
+          {/* Entre el campo y Enviar, como en la web y en los canales. */}
+          <Pressable
+            accessibilityLabel="Emojis y GIFs"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !inputEnabled }}
+            disabled={!inputEnabled}
+            hitSlop={COMPOSER_HIT_SLOP}
+            onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
+            style={[styles.attach, !inputEnabled && styles.gifDisabled]}
+          >
+            <SmileIcon size={18} />
+          </Pressable>
+          {!sendingUnavailable && hasContent ? (
+            // Solo con algo para mandar (como en la web). Pasado del límite se ve
+            // deshabilitado pero es tocable: avisa por qué.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Enviar mensaje"
               accessibilityState={{ disabled: !canSend }}
               disabled={!canSend && !tooLongBlocked}
+              hitSlop={COMPOSER_HIT_SLOP}
               onPress={() => void send()}
               style={[styles.send, !canSend && styles.disabled]}
             >
@@ -1074,7 +1116,7 @@ function DirectMessageRow({
       onLongPress={onActions}
       style={[styles.messageRow, own && styles.messageRowOwn]}
     >
-      {!own ? <Avatar name={name} uri={avatarUrl} size={32} /> : null}
+      {!own ? <Avatar id={message.authorId} name={name} uri={avatarUrl} size={32} /> : null}
       <View style={[styles.body, own && styles.bodyOwn]}>
         {!own ? <Text numberOfLines={1} style={styles.author}>{name}</Text> : null}
         <View style={[styles.bubble, own && styles.bubbleOwn]}>
@@ -1267,50 +1309,43 @@ const styles = StyleSheet.create({
   },
   myReaction: { borderColor: colors.accent },
   reactionText: { color: colors.text, fontSize: 13 },
+  // Sin fondo propio: sobre el fondo del chat solo se ve la píldora, con poco aire arriba.
   composer: {
     paddingHorizontal: 14,
-    paddingTop: 12,
-    backgroundColor: colors.panel,
+    paddingTop: COMPOSER_EDGE_GAP,
   },
   gifDisabled: {
     opacity: 0.5,
   },
+  // +, Emoji y Enviar: la misma caja que una línea del campo (ver composerLayout).
   attach: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.input,
   },
+  // Una línea: botones centrados; cuando el texto crece, abajo junto a la última línea.
   inputPill: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 10,
-    minHeight: 42,
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
     borderRadius: radius.full,
-    paddingLeft: 14,
-    paddingRight: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     backgroundColor: colors.panelElevated,
   },
-  input: {
-    flex: 1,
-    maxHeight: 120,
-    color: colors.text,
-    fontSize: 13,
-    lineHeight: 19,
-    paddingTop: 6,
-    paddingBottom: 6,
-  },
+  inputPillGrown: { alignItems: "flex-end" },
+  input: { ...composerInputStyle, color: colors.text },
   send: {
-    width: 30,
-    height: 30,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     backgroundColor: colors.accent,
-    marginBottom: 1,
   },
   disabled: { backgroundColor: colors.borderStrong },
   sendText: { color: "#fff", fontSize: 18 },

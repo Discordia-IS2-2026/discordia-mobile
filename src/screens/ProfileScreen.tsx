@@ -34,8 +34,12 @@ import { PushPreferencesCard } from '../components/PushPreferencesCard';
 import {
   CalendarIcon,
   CameraIcon,
+  CrownIcon,
   LogOutIcon,
   GiftIcon,
+  LockIcon,
+  ShieldIcon,
+  VolumeIcon,
   XIcon,
 } from '../components/icons';
 import { useDirectMessages } from '../directMessages';
@@ -44,9 +48,9 @@ import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { useLogout } from '../useLogout';
 import { colors, radius, spacing } from '../theme';
-import { Crown } from 'lucide-react-native';
 import { usePremium } from '../premium/PremiumProvider';
 import { PremiumBadge } from '../premium/PremiumBadge';
+import { useOpenPlatformStatus } from '../platformStatus';
 
 function formatJoinDate(isoDate: string): string {
   const date = new Date(isoDate);
@@ -70,6 +74,7 @@ export function ProfileScreen() {
   const { presence } = useUserPresence(user ? [user.id] : []);
   const { go } = useNav();
   const confirmLogout = useLogout();
+  const openPlatformStatus = useOpenPlatformStatus();
   const insets = useSafeAreaInsets();
   const { servers } = useServers();
   const { conversations } = useDirectMessages();
@@ -238,9 +243,11 @@ export function ProfileScreen() {
               ]}
             >
               <Avatar
+                id={user?.id}
                 name={displayName || '?'}
                 status={toAvatarStatus(user ? presence[user.id] : undefined)}
                 statusBorderColor={colors.background}
+                tone="self"
                 uri={shownAvatar}
                 size={104}
               />
@@ -250,10 +257,12 @@ export function ProfileScreen() {
             </Pressable>
           ) : (
             <Avatar
+              id={user?.id}
               name={displayName || '?'}
               status={toAvatarStatus(user ? presence[user.id] : undefined)}
               statusBorderColor={colors.background}
               style={styles.avatar}
+              tone="self"
               uri={shownAvatar}
               size={104}
             />
@@ -443,50 +452,19 @@ export function ProfileScreen() {
           <PresenceStatusCard />
           <PushPreferencesCard />
           <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Tienda de puntos"
-            accessibilityHint="Consultar saldo, comprar puntos e historial de movimientos"
-            onPress={() => go({ name: 'points', back: { name: 'profile' } })}
-            style={styles.securityRow}
-          >
-            <GiftIcon size={22} color={colors.accentSoft} />
-            <View style={styles.securityText}>
-              <Text style={styles.securityTitle}>Tienda de puntos</Text>
-              <Text style={styles.securitySubtitle}>Saldo, paquetes e historial</Text>
-            </View>
-            <Text style={styles.securityChevron}>›</Text>
-          </Pressable>
-          <Pressable
             accessibilityHint="Consultar Premium y administrar su renovación"
             onPress={() => go({ name: 'premium' })}
             style={styles.securityRow}
             accessibilityRole="button"
             accessibilityLabel="Discordia Premium"
           >
-            <Crown size={22} color={colors.accentSoft} />
+            <CrownIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Discordia Premium</Text>
               <Text style={styles.securitySubtitle}>
                 {premium?.status === 'error'
                   ? 'Estado sin verificar. Consultá o reintentá.'
                   : 'Suscripción, insignia y renovación'}
-              </Text>
-            </View>
-            <Text style={styles.securityChevron}>›</Text>
-          </Pressable>
-          <Pressable
-            accessibilityHint="Tono de llamada y sonido de mensaje"
-            accessibilityRole="button"
-            onPress={() => go({ name: 'sounds' })}
-            style={({ pressed }) => [
-              styles.securityRow,
-              pressed && styles.pressed,
-            ]}
-          >
-            <View style={styles.securityText}>
-              <Text style={styles.securityTitle}>Sonidos</Text>
-              <Text style={styles.securitySubtitle}>
-                Tono de llamada y sonido de mensaje
               </Text>
             </View>
             <Text style={styles.securityChevron}>›</Text>
@@ -500,10 +478,66 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
+            <LockIcon {...ROW_ICON} />
             <View style={styles.securityText}>
               <Text style={styles.securityTitle}>Seguridad</Text>
               <Text style={styles.securitySubtitle}>
                 Verificación en dos pasos
+              </Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+          <Pressable
+            accessibilityHint="Tono de llamada y sonido de mensaje"
+            accessibilityRole="button"
+            onPress={() => go({ name: 'sounds' })}
+            style={({ pressed }) => [
+              styles.securityRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <VolumeIcon {...ROW_ICON} />
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Sonidos</Text>
+              <Text style={styles.securitySubtitle}>
+                Tono de llamada y sonido de mensaje
+              </Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Puntos"
+            accessibilityHint="Consultar saldo, comprar puntos e historial de movimientos"
+            onPress={() => go({ name: 'points', back: { name: 'profile' } })}
+            style={styles.securityRow}
+          >
+            <GiftIcon {...ROW_ICON} />
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Puntos</Text>
+              <Text style={styles.securitySubtitle}>Saldo, paquetes e historial</Text>
+            </View>
+            <Text style={styles.securityChevron}>›</Text>
+          </Pressable>
+
+          {/* Ayuda, separada al final como en Ajustes de la cuenta de la web. */}
+          <Text accessibilityRole="header" style={[styles.sectionLabel, styles.helpLabel]}>
+            AYUDA
+          </Text>
+          <Pressable
+            accessibilityHint="Estado actual e incidentes activos"
+            accessibilityRole="button"
+            onPress={openPlatformStatus}
+            style={({ pressed }) => [
+              styles.securityRow,
+              pressed && styles.pressed,
+            ]}
+          >
+            <ShieldIcon {...ROW_ICON} />
+            <View style={styles.securityText}>
+              <Text style={styles.securityTitle}>Estado de la plataforma</Text>
+              <Text style={styles.securitySubtitle}>
+                Estado actual e incidentes activos
               </Text>
             </View>
             <Text style={styles.securityChevron}>›</Text>
@@ -520,7 +554,10 @@ export function ProfileScreen() {
               pressed && styles.pressed,
             ]}
           >
-            <LogOutIcon color={colors.danger} />
+            {/* Ícono rojo de siempre, en una caja del ancho de los otros: el texto queda alineado. */}
+            <View style={styles.rowIconBox}>
+              <LogOutIcon color={colors.danger} />
+            </View>
             <Text style={[styles.securityTitle, styles.sheetDangerText]}>
               Cerrar sesión
             </Text>
@@ -590,6 +627,9 @@ export function ProfileScreen() {
   );
 }
 
+/** Ícono de las filas de ajustes (Premium, Seguridad, Sonidos, Puntos, Estado): todos iguales. */
+const ROW_ICON = { size: 22, color: colors.accentSoft, strokeWidth: 1.35 } as const;
+
 const styles = StyleSheet.create({
   securityRow: {
     flexDirection: 'row',
@@ -617,8 +657,16 @@ const styles = StyleSheet.create({
     fontSize: 22,
   },
   // Espacio extra sobre el gap de la pantalla: separa "Cerrar sesión" del resto.
+  rowIconBox: {
+    width: ROW_ICON.size,
+    alignItems: 'center',
+  },
   logoutRow: {
     marginTop: spacing.lg,
+  },
+  helpLabel: {
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.xs,
   },
   container: {
     flex: 1,

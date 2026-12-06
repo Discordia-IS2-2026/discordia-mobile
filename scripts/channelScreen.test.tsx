@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Core from '@discordia/core';
@@ -20,7 +21,7 @@ import {
   storeSession,
   usersApi,
 } from '@discordia/core';
-import { NavigationProvider } from '../src/navigation';
+import { NavigationProvider, useNav } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
 
 const conversation = vi.hoisted(() => ({
@@ -29,6 +30,25 @@ const conversation = vi.hoisted(() => ({
   send: vi.fn(async () => undefined),
   retry: vi.fn(async () => undefined),
   discard: vi.fn(),
+}));
+
+/**
+ * Lo que hizo la lista con el scroll. Como la FlatList de RN: su `scrollToEnd` va a una
+ * posición ESTIMADA de la última fila (alto promedio × índice si no está medida, ver
+ * VirtualizedList.scrollToEnd), y el ScrollView de abajo (`getNativeScrollRef`) va al
+ * final real del contenido.
+ */
+const list = vi.hoisted(() => ({
+  scrolls: [] as string[],
+  onScroll: undefined as
+    | undefined
+    | ((event: {
+        nativeEvent: {
+          contentOffset: { y: number };
+          contentSize: { height: number };
+          layoutMeasurement: { height: number };
+        };
+      }) => void),
 }));
 
 vi.mock('@discordia/core', async (importOriginal) => ({
@@ -59,7 +79,7 @@ vi.mock('@discordia/core', async (importOriginal) => ({
 }));
 
 vi.mock('react-native', async () => {
-  const { createElement: h } = await import('react');
+  const { createElement: h, useEffect, useImperativeHandle } = await import('react');
   const container = ({ children }: { children?: React.ReactNode }) =>
     h('div', null, children);
   return {
@@ -98,6 +118,23 @@ vi.mock('react-native', async () => {
         },
         children,
       ),
+    // Silenciar servidor, en la hoja de opciones del servidor.
+    Switch: ({
+      accessibilityLabel,
+      value,
+      onValueChange,
+    }: {
+      accessibilityLabel?: string;
+      value?: boolean;
+      onValueChange?: (value: boolean) => void;
+    }) =>
+      h('input', {
+        type: 'checkbox',
+        role: 'switch',
+        'aria-label': accessibilityLabel,
+        checked: Boolean(value),
+        onChange: () => onValueChange?.(!value),
+      }),
     TextInput: ({
       value,
       placeholder,
@@ -124,16 +161,36 @@ vi.mock('react-native', async () => {
           });
         },
       }),
-    FlatList: ({
+    FlatList: function FlatList({
       data,
       renderItem,
       ListEmptyComponent,
+      keyExtractor,
+      onContentSizeChange,
+      onScroll,
+      ref,
     }: {
       data: unknown[];
       renderItem: (row: { item: unknown; index: number }) => React.ReactNode;
       ListEmptyComponent: React.ReactNode;
-    }) =>
-      h(
+      keyExtractor?: (item: unknown, index: number) => string;
+      onContentSizeChange?: (width: number, height: number) => void;
+      onScroll?: typeof list.onScroll;
+      ref?: React.Ref<unknown>;
+    }) {
+      useImperativeHandle(ref, () => ({
+        scrollToEnd: () => list.scrolls.push('estimated'),
+        scrollToIndex: ({ index }: { index: number }) => list.scrolls.push(`index:${index}`),
+        scrollToOffset: ({ offset }: { offset: number }) => list.scrolls.push(`offset:${offset}`),
+        getNativeScrollRef: () => ({ scrollToEnd: () => list.scrolls.push('end') }),
+      }));
+      list.onScroll = onScroll;
+      // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
+      const keys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join('|');
+      useEffect(() => {
+        onContentSizeChange?.(390, data.length * 60);
+      }, [keys]); // eslint-disable-line react-hooks/exhaustive-deps
+      return h(
         'div',
         null,
         data.length
@@ -141,7 +198,8 @@ vi.mock('react-native', async () => {
               h('div', { key: index }, renderItem({ item, index })),
             )
           : ListEmptyComponent,
-      ),
+      );
+    },
     Modal: ({
       children,
       visible,
@@ -159,7 +217,10 @@ vi.mock('react-native', async () => {
       fontScale: 1,
     }),
     Platform: { OS: 'android' },
-    Keyboard: { dismiss: vi.fn() },
+    Keyboard: {
+      dismiss: vi.fn(),
+      addListener: () => ({ remove: vi.fn() }),
+    },
     BackHandler: { addEventListener: () => ({ remove: vi.fn() }) },
     AppState: {
       currentState: 'active',
@@ -246,6 +307,8 @@ afterEach(() => {
   conversation.retry.mockClear();
   conversation.discard.mockClear();
   conversation.pending = [];
+  list.scrolls = [];
+  list.onScroll = undefined;
   clearUserProfilesCache();
   clearServerMembersCache();
 });
@@ -258,6 +321,82 @@ const openChannel = () =>
       </NavigationProvider>
     </AuthProvider>,
   );
+
+/** La ruta actual, para ver a dónde lleva la cabecera. */
+function RouteProbe() {
+  const { route } = useNav();
+  return <span data-testid="route">{JSON.stringify(route)}</span>;
+}
+
+const openChannelWithRoute = () =>
+  render(
+    <AuthProvider>
+      <NavigationProvider>
+        <RouteProbe />
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>,
+  );
+
+const currentRoute = () => JSON.parse(screen.getByTestId('route').textContent ?? '{}');
+
+describe('ChannelScreen: cabecera con un chat abierto (opciones del canal)', () => {
+  /** La hoja de "Opciones de general", la misma que en la lista de canales. */
+  const expectChannelSheet = async () => {
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText('Opciones de general')).toBeInTheDocument();
+    expect(within(sheet).getByRole('switch', { name: 'Silenciar canal' })).toBeInTheDocument();
+    // canManage (getDefaultPermissions del beforeEach): también Editar permisos.
+    expect(
+      await within(sheet).findByRole('button', { name: 'Editar permisos' }),
+    ).toBeInTheDocument();
+    // Nada del servidor.
+    expect(within(sheet).queryByText('Opciones de Servidor')).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Ajustes del servidor' })).toBeNull();
+    return sheet;
+  };
+
+  it('mantener apretado el nombre abre las opciones del canal', async () => {
+    openChannelWithRoute();
+    fireEvent.contextMenu((await screen.findByText('general')).closest('button')!);
+
+    await expectChannelSheet();
+    expect(currentRoute().name).not.toBe('server');
+  });
+
+  it('la flechita abre la misma hoja del canal', async () => {
+    openChannelWithRoute();
+    await screen.findByText('general');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Opciones del canal' }));
+
+    const sheet = await expectChannelSheet();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByText('Opciones de general')).toBeNull();
+  });
+
+  it('Editar permisos de la hoja lleva a los permisos del canal, como desde la lista', async () => {
+    openChannelWithRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Opciones del canal' }));
+    const sheet = await expectChannelSheet();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Editar permisos' }));
+
+    expect(currentRoute()).toMatchObject({
+      name: 'channel-permissions',
+      channel: { id: channel.id },
+      server: { id: server.id },
+    });
+  });
+
+  it('un toque en el nombre sigue llevando a la lista de canales', async () => {
+    openChannelWithRoute();
+    fireEvent.click(await screen.findByText('general'));
+
+    expect(currentRoute()).toMatchObject({ name: 'server', server: { id: server.id } });
+    expect(currentRoute().openSettings).toBeUndefined();
+  });
+});
 
 describe('ChannelScreen con el core compartido', () => {
   it('conserva el texto de roles y @everyone al usar el core actualizado', async () => {
@@ -285,7 +424,7 @@ describe('ChannelScreen con el core compartido', () => {
   it('abre un canal de texto sin invocar funciones inexistentes', async () => {
     openChannel();
     expect(
-      await screen.findByPlaceholderText('Mandale un mensaje a #general'),
+      await screen.findByPlaceholderText('Mensaje en #general'),
     ).toBeVisible();
     await waitFor(() =>
       expect(serversApi.listMembers).toHaveBeenCalledWith(server.id, undefined),
@@ -295,7 +434,7 @@ describe('ChannelScreen con el core compartido', () => {
   it('autocompleta una mención real y envía el token del usuario seleccionado', async () => {
     openChannel();
     const input = await screen.findByPlaceholderText(
-      'Mandale un mensaje a #general',
+      'Mensaje en #general',
     );
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '@bru' } });
@@ -319,7 +458,7 @@ describe('ChannelScreen con el core compartido', () => {
       { id: BOT, name: 'MusicBot', avatar_url: null, is_bot: true },
     ]);
     openChannel();
-    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
 
     fireEvent.change(input, { target: { value: '!' } });
@@ -340,7 +479,7 @@ describe('ChannelScreen con el core compartido', () => {
 
   it('sin el bot en el servidor, ! no sugiere comandos', async () => {
     openChannel();
-    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '!' } });
     expect(screen.queryByRole('button', { name: '!play' })).not.toBeInTheDocument();
@@ -391,7 +530,7 @@ describe('ChannelScreen con el core compartido', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
 
       expect(screen.getByText(/Respondiendo a/)).toHaveTextContent('Respondiendo a Bruno');
-      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      const input = screen.getByPlaceholderText('Mensaje en #general');
       fireEvent.change(input, { target: { value: 'yo!' } });
       fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
 
@@ -420,7 +559,7 @@ describe('ChannelScreen con el core compartido', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Mención a Bruno activada' }));
       expect(screen.getByRole('button', { name: 'Mención a Bruno desactivada' })).toBeVisible();
 
-      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      const input = screen.getByPlaceholderText('Mensaje en #general');
       fireEvent.change(input, { target: { value: 'sin avisar' } });
       fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
       await waitFor(() =>
@@ -581,5 +720,144 @@ describe('ChannelScreen con el core compartido', () => {
     fireEvent.contextMenu((await screen.findAllByText('mi mensaje'))[0]!.closest('button')!);
     expect(screen.getByText('Reaccionar')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Reportar mensaje' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ChannelScreen: scroll al enviar', () => {
+  const message = (index: number, authorId = OTHER): Core.Message => ({
+    messageId: `old-${index}`,
+    channelId: channel.id,
+    authorId,
+    content: `mensaje viejo ${index}`,
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt: `2026-10-20T00:${String(index).padStart(2, '0')}:00Z`,
+    reactionsCount: 0,
+  });
+  const history = Array.from({ length: 30 }, (_, index) => message(index));
+  const tree = () => (
+    <AuthProvider>
+      <NavigationProvider>
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>
+  );
+
+  /** El usuario se fue a leer arriba: lejos del final. */
+  const scrollUp = () =>
+    list.onScroll?.({
+      nativeEvent: {
+        contentOffset: { y: 200 },
+        contentSize: { height: 3000 },
+        layoutMeasurement: { height: 600 },
+      },
+    });
+
+  /** Manda "hola" y lo devuelve como pendiente, como hace el core. */
+  const sendHola = async (rerender: (ui: React.ReactElement) => void) => {
+    fireEvent.change(screen.getByPlaceholderText('Mensaje en #general'), {
+      target: { value: 'hola' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalled());
+    conversation.pending = [
+      { clientMsgId: 'client-1', content: 'hola', status: 'pending', error: null },
+    ];
+    rerender(tree());
+  };
+
+  /** El servidor lo confirma: sale de pendientes y entra al historial con su id. */
+  const confirmHola = (rerender: (ui: React.ReactElement) => void) => {
+    conversation.pending = [];
+    conversation.messages = [
+      ...history,
+      { ...message(99, ME), messageId: 'mine', clientMsgId: 'client-1', content: 'hola' },
+    ];
+    rerender(tree());
+  };
+
+  it('al enviar y al confirmarse queda al final real, sin saltar a una posición estimada', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+
+    list.scrolls = [];
+    await sendHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+
+    list.scrolls = [];
+    confirmHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    expect(list.scrolls).not.toContain('estimated');
+  });
+
+  it('leyendo mensajes viejos, enviar baja hasta el mensaje propio', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+    scrollUp();
+
+    list.scrolls = [];
+    await sendHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    confirmHola(rerender);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+  });
+
+  it('leyendo mensajes viejos, un mensaje de otro no mueve la lista', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+    scrollUp();
+
+    list.scrolls = [];
+    conversation.messages = [...history, { ...message(40), content: 'de Bruno' }];
+    rerender(tree());
+    await screen.findByText('de Bruno');
+    expect(list.scrolls).toEqual([]);
+  });
+
+  it('abajo de todo, un mensaje de otro se ve sin scrollear', async () => {
+    conversation.messages = history;
+    const { rerender } = render(tree());
+    await screen.findByText('mensaje viejo 29');
+
+    list.scrolls = [];
+    conversation.messages = [...history, { ...message(40), content: 'de Bruno' }];
+    rerender(tree());
+    await screen.findByText('de Bruno');
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+  });
+});
+
+describe('ChannelScreen: orden de la caja de mensajes', () => {
+  it('como en la web: Emojis siempre y Enviar solo con algo para mandar', async () => {
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
+    expect(screen.getByRole('button', { name: 'Emojis y GIFs' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'hola' } });
+    expect(screen.getByRole('button', { name: 'Emojis y GIFs' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enviar' })).toBeVisible();
+
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(screen.queryByRole('button', { name: 'Enviar' })).toBeNull();
+  });
+
+  it('como en la web: +, el campo, Emojis y Enviar', async () => {
+    openChannel();
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
+    fireEvent.change(input, { target: { value: 'hola' } });
+    const order = [
+      screen.getByRole('button', { name: 'Más opciones' }),
+      input,
+      screen.getByRole('button', { name: 'Emojis y GIFs' }),
+      screen.getByRole('button', { name: 'Enviar' }),
+    ];
+    order.slice(1).forEach((element, index) =>
+      expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(),
+    );
   });
 });

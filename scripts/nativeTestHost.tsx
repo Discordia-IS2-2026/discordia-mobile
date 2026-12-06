@@ -1,5 +1,5 @@
-import { useEffect, useId } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle } from "react";
+import type { ReactNode, Ref } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
 // rendered in jsdom. Native layout and gestures still need a device check.
@@ -185,6 +185,29 @@ export function setVisibleListKeys(keys: string[] | null) {
   visibleListKeys = keys ? new Set(keys) : null;
   visibilityListeners.forEach((listener) => listener());
 }
+type ListScrollEvent = {
+  nativeEvent: {
+    contentOffset: { y: number };
+    contentSize: { height: number };
+    layoutMeasurement: { height: number };
+  };
+};
+/**
+ * Lo que hizo la lista con el scroll: "offset:N", "index:N", "estimated" (el
+ * `scrollToEnd` de la FlatList, que estima la última fila) o "end" (el del ScrollView).
+ */
+export const listScrolls: string[] = [];
+let lastListOnScroll: ((event: ListScrollEvent) => void) | undefined;
+/** Simula que el usuario scrolleó la última lista montada hasta `y`. */
+export function scrollList(y: number) {
+  lastListOnScroll?.({
+    nativeEvent: {
+      contentOffset: { y },
+      contentSize: { height: 3000 },
+      layoutMeasurement: { height: 600 },
+    },
+  });
+}
 export function FlatList<T>({
   data,
   renderItem,
@@ -192,12 +215,18 @@ export function FlatList<T>({
   ListEmptyComponent,
   ListFooterComponent,
   onViewableItemsChanged,
+  onContentSizeChange,
+  onScroll,
+  ref,
 }: {
   data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
   keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
+  onContentSizeChange?: (width: number, height: number) => void;
+  onScroll?: (event: ListScrollEvent) => void;
+  ref?: Ref<unknown>;
   onViewableItemsChanged?: (info: {
     viewableItems: {
       item: T;
@@ -207,6 +236,18 @@ export function FlatList<T>({
     }[];
   }) => void;
 }) {
+  useImperativeHandle(ref, () => ({
+    scrollToEnd: () => listScrolls.push("estimated"),
+    scrollToIndex: ({ index }: { index: number }) => listScrolls.push(`index:${index}`),
+    scrollToOffset: ({ offset }: { offset: number }) => listScrolls.push(`offset:${offset}`),
+    getNativeScrollRef: () => ({ scrollToEnd: () => listScrolls.push("end") }),
+  }));
+  lastListOnScroll = onScroll;
+  // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
+  const rowKeys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join("|");
+  useEffect(() => {
+    onContentSizeChange?.(390, data.length * 60);
+  }, [rowKeys]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!onViewableItemsChanged) return;
     const update = () =>
@@ -248,12 +289,17 @@ export function Image({
 }: {
   source?: { uri?: string };
   accessibilityLabel?: string;
+  /** Una foto que no carga (los avatares vuelven a las iniciales). */
   onError?: () => void;
   style?: { width?: number; height?: number };
 }) {
   return source?.uri ? (
-    <img src={source.uri} alt={accessibilityLabel ?? ""} onError={onError}
-      style={{ width: style?.width, height: style?.height }} />
+    <img
+      src={source.uri}
+      alt={accessibilityLabel ?? ""}
+      onError={onError}
+      style={{ width: style?.width, height: style?.height }}
+    />
   ) : null;
 }
 export function ActivityIndicator({ accessibilityLabel }: NativeProps) {
@@ -313,7 +359,20 @@ export const Linking = {
   openURL: async (_url: string) => undefined,
 };
 export const Share = { share: async () => ({ action: "dismissedAction" }) };
-export const Keyboard = { dismiss: () => undefined };
+/** Los oyentes del teclado, para simular que se abre o se cierra (`emitKeyboard`). */
+const keyboardListeners = new Map<string, Set<() => void>>();
+export const Keyboard = {
+  dismiss: () => undefined,
+  addListener: (event: string, listener: () => void) => {
+    const listeners = keyboardListeners.get(event) ?? new Set<() => void>();
+    listeners.add(listener);
+    keyboardListeners.set(event, listeners);
+    return { remove: () => listeners.delete(listener) };
+  },
+};
+export function emitKeyboard(event: "keyboardDidShow" | "keyboardDidHide") {
+  keyboardListeners.get(event)?.forEach((listener) => listener());
+}
 type BackListener = () => boolean | null | undefined;
 const backListeners: BackListener[] = [];
 /** Como en RN: el último registrado responde primero; si devuelve true, corta ahí. */

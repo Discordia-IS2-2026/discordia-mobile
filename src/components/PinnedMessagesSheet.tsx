@@ -120,7 +120,8 @@ export function PinnedMessagesSheet({
                   <View key={messageId} style={styles.card}>
                     <View style={styles.cardHeader}>
                       <Avatar
-                        name={authorName}
+                        id={message.authorId}
+                        name={author?.name?.trim() || authorName}
                         size={32}
                         uri={author?.avatar_url ?? null}
                       />

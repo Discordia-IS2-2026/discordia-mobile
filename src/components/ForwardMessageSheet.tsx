@@ -134,6 +134,8 @@ export function ForwardMessageSheet({
                 ]}
               >
                 <Avatar
+                  id={target.kind === 'dm' ? target.recipientId : target.serverId}
+                  initials={target.kind === 'dm' ? 1 : 2}
                   name={target.kind === 'dm' ? target.name : target.serverName}
                   size={32}
                   uri={target.kind === 'dm' ? target.avatarUrl : target.serverIconUrl}

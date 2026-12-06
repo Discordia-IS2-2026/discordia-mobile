@@ -18,7 +18,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { LayoutChangeEvent, ViewToken } from 'react-native';
+import type { AccessibilityActionEvent, LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
@@ -120,6 +120,7 @@ import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
 import { ScreenBackButton } from '../components/ScreenBackButton';
 import { ServerRail } from '../components/ServerRail';
+import { ChannelOptionsSheet } from '../components/ChannelOptionsSheet';
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -151,6 +152,16 @@ import {
   updateMentionDraft,
 } from '../mentionDraft';
 import type { MentionDraft } from '../mentionDraft';
+import {
+  COMPOSER_CONTROL_SIZE,
+  COMPOSER_EDGE_GAP,
+  COMPOSER_FONT_SIZE,
+  COMPOSER_HIT_SLOP,
+  COMPOSER_LINE_HEIGHT,
+  composerInputStyle,
+  fitPlaceholder,
+  useComposerLayout,
+} from '../composerLayout';
 import { useNav } from '../navigation';
 import {
   quickSuggestions,
@@ -159,6 +170,7 @@ import {
   useRecentReactions,
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
+import { useKeyboardOpen } from '../useKeyboardOpen';
 import { TypingIndicator } from '../components/TypingIndicator';
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
@@ -374,7 +386,12 @@ function MessageRow({
         focused && styles.rowFocused,
       ]}
     >
-      <Avatar name={authorName || avatarLetter || '?'} size={32} uri={avatarUrl} />
+      <Avatar
+        id={authorId}
+        name={authorName || avatarLetter || '?'}
+        size={32}
+        uri={avatarUrl}
+      />
       <View style={styles.messageBody}>
         {replyPreview && (
           <Pressable
@@ -723,10 +740,13 @@ function AuthorizedChannelScreen({
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
   const reactionEmojis = useReactionEmojis(server.id);
   const reactionNotice = useReactionNotice(`${user?.id}:${channel.id}`);
   const pendingReactions = useRef(new Set<string>());
   const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
+  // Una línea de alto y botones centrados hasta que el texto crece (ver composerLayout).
+  const composerLayout = useComposerLayout(draft.text.length === 0);
   const sentDrafts = useRef(new Map<string, MentionDraft>());
   const [deniedRevision, setDeniedRevision] = useState<number | null>(null);
   const deniedRevisionRef = useRef<number | null>(null);
@@ -759,6 +779,9 @@ function AuthorizedChannelScreen({
   const isThread = Boolean(parentChannel);
   const [threads, setThreads] = useState<ThreadChannel[]>([]);
   const [threadsOpen, setThreadsOpen] = useState(false);
+  // Mantener apretado el nombre o tocar la flechita (en un canal, no en un hilo): las
+  // opciones del canal, la misma hoja que mantener apretado el canal en la lista.
+  const [isChannelOptionsOpen, setIsChannelOptionsOpen] = useState(false);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
@@ -1034,8 +1057,9 @@ function AuthorizedChannelScreen({
   // manda al terminar (useChannelConversation). Con adjuntos el texto puede ir vacío.
   // CA4: más de 2000 no se envía (y el contador lo indica); no se corta el texto.
   const tooLong = isMessageTooLong(wireContent.length);
-  const canSend =
-    (wireContent.length > 0 || hasAttachments) && !tooLong && sendingAllowed && !error;
+  // Hay algo para mandar (texto o un adjunto): como en la web, recién ahí aparece Enviar.
+  const hasContent = wireContent.length > 0 || hasAttachments;
+  const canSend = hasContent && !tooLong && sendingAllowed && !error;
   // Pasado del máximo, Enviar se ve deshabilitado pero avisa por qué (CA4). Aislado,
   // el aviso que corresponde es el del aislamiento, que tiene prioridad.
   const tooLongBlocked = tooLong && sendingAllowed && !timeoutBlocked;
@@ -1183,7 +1207,21 @@ function AuthorizedChannelScreen({
   };
 
   const listRef = useRef<FlatList<Message>>(null);
+  // Si la lista sigue el final: se apaga al scrollear lejos de abajo (leyendo viejos) y se
+  // prende al enviar, porque el mensaje propio siempre se muestra.
   const stickToBottom = useRef(true);
+  /**
+   * Al final REAL del contenido. No `FlatList.scrollToEnd`: ese calcula dónde está la
+   * última fila con alturas estimadas y, si no está medida (el mensaje recién enviado, o
+   * el confirmado, que entra con otra key), usa alto promedio × índice e ignora la
+   * cabecera: en un canal largo eso cae muy arriba, en un mensaje viejo. El ScrollView
+   * de abajo usa el tamaño medido del contenido.
+   */
+  const scrollToLatest = () => {
+    // Una FlatList vertical siempre está sobre un ScrollView (el tipo admite también un View).
+    const scrollView = listRef.current?.getNativeScrollRef() as ScrollView | null | undefined;
+    scrollView?.scrollToEnd({ animated: false });
+  };
   const focusedMessageRef = useRef<string | null>(null);
   const alignedMessageRef = useRef<string | null>(null);
   const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1222,8 +1260,8 @@ function AuthorizedChannelScreen({
   }).current;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
-  // La FlatList está invertida: el índice 0 se dibuja abajo. Los pendientes son lo
-  // más nuevo, así que van primero (y en orden inverso al de envío).
+  // Los pendientes son lo más nuevo: van primero acá y, dados vuelta, al final de la
+  // lista (que no está invertida: se dibuja de lo más viejo a lo más nuevo).
   const newestFirst: Message[] = [
     ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
@@ -1606,6 +1644,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    stickToBottom.current = true;
     try {
       await send(content, { ...reply, attachments });
       rememberEmojisInText(content);
@@ -1631,6 +1670,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    stickToBottom.current = true;
     try {
       await send('', { ...reply, gif });
     } catch {
@@ -1677,6 +1717,16 @@ function AuthorizedChannelScreen({
                 go({ name: 'server', server, key: Date.now() });
               }
             }}
+            {...(isThread
+              ? {}
+              : {
+                  onLongPress: () => setIsChannelOptionsOpen(true),
+                  accessibilityHint: 'Mantené presionado para abrir las opciones del canal',
+                  accessibilityActions: [{ name: 'longpress', label: 'Opciones del canal' }],
+                  onAccessibilityAction: (event: AccessibilityActionEvent) => {
+                    if (event.nativeEvent.actionName === 'longpress') setIsChannelOptionsOpen(true);
+                  },
+                })}
             style={styles.titleBlock}
           >
             <Text numberOfLines={1} style={styles.title}>
@@ -1694,7 +1744,17 @@ function AuthorizedChannelScreen({
                   : 'Reconectando…')}
             </Text>
           </Pressable>
-          {!isThread && <ChevronDownIcon size={14} />}
+          {!isThread && (
+            <Pressable
+              accessibilityLabel="Opciones del canal"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setIsChannelOptionsOpen(true)}
+              style={styles.headerIconButton}
+            >
+              <ChevronDownIcon size={14} />
+            </Pressable>
+          )}
           <View style={styles.spacer} />
           {canManageThread && (
             <Pressable
@@ -1854,7 +1914,7 @@ function AuthorizedChannelScreen({
             centerFocusedMessage(focusIndex);
             return;
           }
-          if (stickToBottom.current) listRef.current?.scrollToEnd({ animated: false });
+          if (stickToBottom.current) scrollToLatest();
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           focusedMessageRef.current = null;
@@ -2053,8 +2113,8 @@ function AuthorizedChannelScreen({
               style={styles.mentionChip}
             >
               <Avatar
+                id={commandBot.id}
                 name={commandBot.name}
-                shape="circle"
                 size={32}
                 uri={commandBot.avatar_url}
               />
@@ -2381,6 +2441,15 @@ function AuthorizedChannelScreen({
         visible={threadsOpen}
       />
 
+      {isChannelOptionsOpen && (
+        <ChannelOptionsSheet
+          channel={channel}
+          inChat
+          onClose={() => setIsChannelOptionsOpen(false)}
+          server={server}
+        />
+      )}
+
       <EmojiPicker
         customEmojis={reactionEmojis.emojis}
         isCustomEmojiLocked={(token) => reactionEmojis.access(token) !== 'allowed'}
@@ -2390,7 +2459,13 @@ function AuthorizedChannelScreen({
         visible={isReactionPickerOpen && Boolean(reactionTarget)}
       />
 
-      <View style={[styles.composer, { paddingBottom: insets.bottom + 12 }]}>
+      <View
+        style={[
+          styles.composer,
+          // Con el teclado abierto el área de gestos queda tapada: no se suma.
+          { paddingBottom: (keyboardOpen ? 0 : insets.bottom) + COMPOSER_EDGE_GAP },
+        ]}
+      >
         <TypingIndicator names={typingNames} />
         {replyTarget && (
           <View style={styles.replyBanner}>
@@ -2440,13 +2515,20 @@ function AuthorizedChannelScreen({
         <MarkdownPreview text={draft.text} />
         <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={wireContent.length} />
-        <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
+        <View
+          style={[
+            styles.inputPill,
+            composerLayout.grown && styles.inputPillGrown,
+            !sendingAllowed && styles.inputDisabled,
+          ]}
+        >
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}
             accessibilityLabel="Más opciones"
             accessibilityRole="button"
             accessibilityState={{ disabled: !sendingAllowed || timeoutBlocked }}
             disabled={!sendingAllowed && !timeoutBlocked}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={timeoutBlocked ? alertTimeoutBlocked : () => setPlusMenuOpen(true)}
             style={[styles.plus, timeoutBlocked && styles.composerIconBlocked]}
           >
@@ -2494,59 +2576,73 @@ function AuthorizedChannelScreen({
                 setDraft((current) => updateMentionDraft(current, text));
                 if (sendingAllowed && text.trim().length > 0) notifyTyping();
               }}
+              onContentSizeChange={composerLayout.onContentSizeChange}
+              onLayout={composerLayout.onLayout}
               onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
-              placeholder={
+              // Corto y recortado al ancho: en Android el placeholder de un campo multilínea
+              // no se corta solo y, si no entra, la caja vacía crece a dos líneas.
+              placeholder={fitPlaceholder(
                 channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                   ? `No podés enviar mensajes en #${channel.name}`
                   : !sendingAllowed
                     ? 'Comprobando permisos…'
-                    : `Mandale un mensaje a #${channel.name}`
-              }
+                    : `Mensaje en #${channel.name}`,
+                composerLayout.inputWidth,
+                COMPOSER_FONT_SIZE,
+              )}
               placeholderTextColor={colors.textTertiary}
               ref={inputRef}
               style={styles.input}
               value={draft.text}
             />
           )}
+          {/* Emojis y GIFs: siempre, entre el campo y Enviar (como en la web). Sin permiso
+              se ve deshabilitado; aislado, también, y tocarlo avisa por qué. */}
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}
-            accessibilityLabel="Enviar"
+            accessibilityLabel="Emojis y GIFs"
             accessibilityRole="button"
-            accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend && !timeoutBlocked && !tooLongBlocked}
+            accessibilityState={{ disabled: !sendingAllowed || timeoutBlocked }}
+            disabled={!sendingAllowed && !timeoutBlocked}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={
               timeoutBlocked
                 ? alertTimeoutBlocked
-                : tooLongBlocked
-                  ? tooLongNotice.show
-                  : handleSend
+                : () => setPickerTab(rememberedComposerPickerTab(['emoji', 'custom', 'gif']))
             }
-            style={({ pressed }) => [
-              styles.sendButton,
-              !canSend && styles.sendButtonDisabled,
-              timeoutBlocked && styles.composerIconBlocked,
-              pressed && canSend && styles.pressed,
+            style={[
+              styles.composerIcon,
+              (!sendingAllowed || timeoutBlocked) && styles.composerIconBlocked,
             ]}
           >
-            <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+            <SmileIcon size={18} />
           </Pressable>
-          {/* Emojis y GIFs: con el campo vacío. Aislado, se ve deshabilitado y avisa por qué. */}
-          {((!canSend && !tooLong && sendingAllowed) || timeoutBlocked) && (
-            <>
-              <Pressable
-                accessibilityHint={timeoutBlockedText ?? undefined}
-                accessibilityLabel="Emojis y GIFs"
-                accessibilityState={{ disabled: timeoutBlocked }}
-                onPress={
-                  timeoutBlocked
-                    ? alertTimeoutBlocked
-                    : () => setPickerTab(rememberedComposerPickerTab(['emoji', 'custom', 'gif']))
-                }
-                style={[styles.composerIcon, timeoutBlocked && styles.composerIconBlocked]}
-              >
-                <SmileIcon size={18} />
-              </Pressable>
-            </>
+          {/* Enviar: solo con algo para mandar. Pasado del límite se ve deshabilitado pero
+              avisa por qué; aislado, avisa del aislamiento. */}
+          {hasContent && (
+            <Pressable
+              accessibilityHint={timeoutBlockedText ?? undefined}
+              accessibilityLabel="Enviar"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend && !timeoutBlocked && !tooLongBlocked}
+              hitSlop={COMPOSER_HIT_SLOP}
+              onPress={
+                timeoutBlocked
+                  ? alertTimeoutBlocked
+                  : tooLongBlocked
+                    ? tooLongNotice.show
+                    : handleSend
+              }
+              style={({ pressed }) => [
+                styles.sendButton,
+                !canSend && styles.sendButtonDisabled,
+                timeoutBlocked && styles.composerIconBlocked,
+                pressed && canSend && styles.pressed,
+              ]}
+            >
+              <SendIcon color={colors.textStrong} size={16} strokeWidth={1.6} />
+            </Pressable>
           )}
         </View>
       </View>
@@ -3214,22 +3310,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: spacing.xl,
   },
+  // Sin fondo propio: sobre el fondo del chat solo se ve la píldora, con poco aire arriba.
   composer: {
     paddingHorizontal: 14,
-    paddingTop: 12,
-    backgroundColor: colors.panel,
+    paddingTop: COMPOSER_EDGE_GAP,
   },
+  // Una línea: +, el campo, Enviar y Emoji miden lo mismo (32) y quedan centrados. Cuando
+  // el texto crece, los botones bajan junto a la última línea (como `items-end` en la web).
   inputPill: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    minHeight: 42,
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
     borderRadius: radius.full,
-    paddingLeft: 8,
-    paddingRight: 14,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     backgroundColor: colors.panelElevated,
   },
+  inputPillGrown: { alignItems: 'flex-end' },
   plusMenuAction: {
     alignItems: 'center',
     borderRadius: radius.md,
@@ -3241,13 +3339,12 @@ const styles = StyleSheet.create({
   plusMenuActionPressed: { backgroundColor: colors.panelElevated },
   plusMenuText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   plus: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#2e2e36',
-    marginBottom: 1,
   },
   inputContainer: {
     flex: 1,
@@ -3270,14 +3367,23 @@ const styles = StyleSheet.create({
   inputTimeout: {
     flex: 1,
     minWidth: 0,
-    minHeight: 31,
+    minHeight: COMPOSER_CONTROL_SIZE,
     justifyContent: 'center',
     paddingTop: 6,
     paddingBottom: 6,
   },
-  inputTimeoutText: { color: colors.warning, fontSize: 13, lineHeight: 19 },
-  // Regalo y Emoji: del alto de + y Enviar, centrados con ellos.
-  composerIcon: { height: 30, justifyContent: 'center', marginBottom: 1 },
+  inputTimeoutText: {
+    color: colors.warning,
+    fontSize: COMPOSER_FONT_SIZE,
+    lineHeight: COMPOSER_LINE_HEIGHT,
+  },
+  // Emoji: la misma caja que + y Enviar, sin fondo (como en la web).
+  composerIcon: {
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   composerIconBlocked: { opacity: 0.5 },
   sheetTimeoutNotice: {
     color: colors.warning,
@@ -3287,24 +3393,14 @@ const styles = StyleSheet.create({
     marginVertical: spacing.md,
   },
   reactionChipLocked: { opacity: 0.5 },
-  input: {
-    flex: 1,
-    maxHeight: 120,
-    paddingTop: 6,
-    paddingBottom: 6,
-    color: colors.text,
-    fontSize: 13,
-    lineHeight: 19,
-    backgroundColor: 'transparent',
-  },
+  input: { ...composerInputStyle, color: colors.text },
   sendButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
-    marginBottom: 1,
   },
   sendButtonDisabled: {
     backgroundColor: colors.borderStrong,

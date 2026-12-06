@@ -164,6 +164,39 @@ describe("ServerRail: pestaña de inicio", () => {
   });
 });
 
+describe("ServerRail: después del +", () => {
+  it("solo quedan Crear servidor y, abajo de todo, tu perfil (sin Explorar, Premium, Estado ni Puntos)", async () => {
+    renderRail(<ServerRail />, { name: "home" });
+    await screen.findByRole("tab", { name: "Alpha" });
+
+    expect(
+      screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Crear servidor", "Tu perfil"]);
+    for (const name of [
+      "Explorar servidores",
+      "Discordia Premium",
+      "Estado de la plataforma",
+      "Tienda de puntos",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+});
+
+describe("ServerRail: tu perfil, igual que arriba a la derecha del inicio", () => {
+  it("sin foto muestra el mismo avatar: una inicial, sin marco aparte", async () => {
+    auth.user.name = "Luka García";
+    try {
+      renderRail(<ServerRail />, { name: "home" });
+      const button = await screen.findByRole("button", { name: "Tu perfil" });
+      expect(within(button).getByText("L")).toBeInTheDocument();
+      expect(within(button).queryByText("LG")).toBeNull();
+    } finally {
+      auth.user.name = "Ana";
+    }
+  });
+});
+
 describe("ServerRail: no leídos y menciones por servidor (como la web)", () => {
   const pill = (tab: HTMLElement) =>
     within(tab).queryByRole("img", { name: "tiene mensajes sin leer" });

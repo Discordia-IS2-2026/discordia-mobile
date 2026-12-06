@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { useEffect } from "react";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -39,7 +40,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
-import { setVisibleListKeys } from "./nativeTestHost";
+import { listScrolls, scrollList, setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -90,6 +91,16 @@ const voiceMock = vi.hoisted(() => ({
   },
 }));
 vi.mock("../src/voice/useVoice", () => ({ useVoice: () => voiceMock.value }));
+// Elegir "Archivo" al adjuntar devuelve un .txt, sin abrir el selector nativo.
+vi.mock("../src/attachmentPicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/attachmentPicker")>()),
+  pickDocumentAttachments: async () => ({
+    files: [
+      { id: "file-1", name: "notas.txt", contentType: "text/plain", sizeBytes: 12, body: null },
+    ],
+    problem: null,
+  }),
+}));
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -510,6 +521,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  // Desmontar antes de borrar la sesión: si no, un efecto de core que pide el historial
+  // en ese hueco tira "La sesión expiró" como error no manejado (intermitente).
+  cleanup();
   removeStoredSession();
   clearUserProfilesCache();
   vi.restoreAllMocks();
@@ -1227,6 +1241,114 @@ describe("Mobile direct messages", () => {
     );
     expect(posts).toHaveLength(2);
     expect(posts[0].body).toEqual(posts[1].body);
+  });
+  it("la caja de mensajes sigue el orden de la web: +, el campo, Emojis y Enviar", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await user.type(input, "hola");
+    const order = [
+      screen.getByRole("button", { name: "Adjuntar" }),
+      input,
+      screen.getByRole("button", { name: "Emojis y GIFs" }),
+      screen.getByRole("button", { name: "Enviar mensaje" }),
+    ];
+    order.slice(1).forEach((element, index) =>
+      expect(
+        order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy(),
+    );
+  });
+  it("como en la web: Emojis siempre y Enviar solo con texto o un adjunto", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    await user.type(input, "hola");
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeVisible();
+    await user.clear(input);
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    // Solo un adjunto, sin texto: también hay algo para mandar.
+    await user.click(screen.getByRole("button", { name: "Adjuntar" }));
+    await answerConfirmation("Archivo");
+    expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
+  });
+  describe("scroll al enviar", () => {
+    // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
+    const fromJuan = {
+      ...initial,
+      messageId: "591d3c50-bccb-11f1-8de9-0242ac120009",
+      authorId: B,
+      content: "Mensaje nuevo de Juan",
+      createdAt: "2026-10-08T15:05:00Z",
+    };
+    const sendHola = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.type(screen.getByRole("textbox", { name: "Mensaje para Juan" }), "hola");
+      await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+      await screen.findByText("hola");
+    };
+    const lastScroll = () => listScrolls[listScrolls.length - 1];
+
+    it("al enviar y al confirmarse queda abajo, mostrando el mensaje nuevo", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() =>
+        expect(requests.some((request) => request.path === "/direct-messages")).toBe(true),
+      );
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+      expect(listScrolls).not.toContain("estimated");
+    });
+
+    it("leyendo mensajes viejos, enviar baja hasta el mensaje propio", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
+
+    it("leyendo mensajes viejos, un mensaje de la otra persona no mueve la lista", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("abajo de todo, un mensaje de la otra persona se ve sin scrollear", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(0);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
   });
   it("receives messages, edits, reaction snapshots and deletion live", async () => {
     open();

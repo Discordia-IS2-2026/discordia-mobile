@@ -46,7 +46,7 @@ export function IncomingCallBanner() {
       accessibilityLiveRegion="assertive"
       style={[styles.banner, { top: insets.top + spacing.sm }]}
     >
-      <Avatar name={caller.name} size={40} uri={caller.avatarUrl} />
+      <Avatar id={caller.id} name={caller.name} size={40} uri={caller.avatarUrl} />
       <View style={styles.text}>
         <Text numberOfLines={1} style={styles.name}>
           {caller.name}

@@ -93,6 +93,13 @@ export default {
           new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
         ),
       },
+      // Degradados (el fondo de los avatares sin foto): módulo nativo.
+      {
+        find: /^expo-linear-gradient$/,
+        replacement: fileURLToPath(
+          new URL("scripts/linearGradientStub.tsx", import.meta.url),
+        ),
+      },
       // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
       // GoogleIcon; los tests no verifican el dibujo.
       {
@@ -154,6 +161,7 @@ export default {
       "scripts/serverMedia.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/ownershipTransferNotices.test.tsx",
       "scripts/avatarUpload.test.ts",
       "scripts/bans.test.tsx",
       "scripts/memberTimeout.test.tsx",
@@ -165,6 +173,7 @@ export default {
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
+      "scripts/avatar.test.tsx",
       "scripts/twoFactor.test.tsx",
       "scripts/googleLogin.test.tsx",
       "scripts/logout.test.tsx",

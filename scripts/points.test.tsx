@@ -615,8 +615,10 @@ it('aborts and isolates late responses when the user logs out or switches accoun
   expect(
     screen.queryByRole('button', { name: 'Continuar en Mercado Pago' }),
   ).not.toBeInTheDocument();
+  // El título coincide con la fila del perfil y la sección de la web.
+  expect(screen.getByText('Puntos')).toHaveAttribute('role', 'header');
   view.rerender(<Tree id={null} />);
-  expect(screen.queryByText('Tienda de puntos')).not.toBeInTheDocument();
+  expect(screen.queryByText('Puntos')).not.toBeInTheDocument();
 });
 
 it('deduplicates manual purchase queries and bounds simultaneous queries to two', async () => {

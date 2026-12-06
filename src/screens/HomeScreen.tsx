@@ -31,6 +31,10 @@ import { ServerRail } from '../components/ServerRail';
 import { MessageSquareIcon, PlusIcon } from '../components/icons';
 import { NotificationBell } from '../components/NotificationBell';
 import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
+import {
+  ServerNotificationsSheet,
+  serverOptionsPressProps,
+} from '../components/ServerNotificationSettings';
 import { friendRequestsLabel, mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
@@ -56,6 +60,8 @@ export function HomeScreen() {
   const { servers, loading: isLoading, error, reload, removeServer } = useServers();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
+  // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
+  const [optionsServer, setOptionsServer] = useState<ServerSummary | null>(null);
   const {
     unreadServerIds,
     serverMentionCount,
@@ -120,9 +126,10 @@ export function HomeScreen() {
             onPress={() => go({ name: 'profile' })}
           >
             <Avatar
+              id={user?.id}
               name={user?.name ?? '?'}
               size={32}
-              shape="circle"
+              tone="self"
               uri={selfProfile?.avatar_url}
             />
           </Pressable>
@@ -228,6 +235,7 @@ export function HomeScreen() {
                 onPress={() =>
                   go({ name: 'server', server: item, key: Date.now(), openDefaultChannel: true })
                 }
+                {...serverOptionsPressProps(() => setOptionsServer(item))}
                 style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
               >
                 <View style={styles.avatarWrap}>
@@ -253,6 +261,22 @@ export function HomeScreen() {
 
       {isCreateOpen && <CreateServerModal onClose={() => setIsCreateOpen(false)} />}
       {isJoinOpen && <JoinServerModal onClose={() => setIsJoinOpen(false)} />}
+      {optionsServer && (
+        <ServerNotificationsSheet
+          onClose={() => setOptionsServer(null)}
+          // Como la flechita: Ajustes del servidor; al cerrarlos vuelve al inicio.
+          onOpenSettings={() =>
+            go({
+              name: 'server',
+              server: optionsServer,
+              key: Date.now(),
+              openSettings: true,
+              settingsBack: { name: 'home' },
+            })
+          }
+          server={optionsServer}
+        />
+      )}
       </View>
     </View>
   );

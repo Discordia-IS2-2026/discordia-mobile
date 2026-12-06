@@ -26,7 +26,7 @@ import type {
 } from "@discordia/core";
 
 import { MutedIcon } from "../src/components/MutedIcon";
-import { NavigationProvider } from "../src/navigation";
+import { NavigationProvider, useNav } from "../src/navigation";
 import { colors } from "../src/theme";
 import { pushDestination } from "../src/push/pushDestination";
 import { HomeScreen } from "../src/screens/HomeScreen";
@@ -153,6 +153,20 @@ function renderWith(
   );
   return { api };
 }
+
+/** La ruta actual, para ver a dónde lleva "Ajustes del servidor". */
+function RouteProbe() {
+  const { route } = useNav();
+  return <span data-testid="route">{JSON.stringify(route)}</span>;
+}
+const currentRoute = () =>
+  JSON.parse(screen.getByTestId("route").textContent ?? "{}");
+
+/** La primera opción de una hoja (sin el fondo "Cerrar menú" del ActionSheet). */
+const firstOption = (sheet: HTMLElement) =>
+  within(sheet)
+    .getAllByRole("button")
+    .filter((button) => button.getAttribute("aria-label") !== "Cerrar menú")[0];
 
 const longPress = (name: string) =>
   fireEvent.contextMenu(screen.getByText(name).closest("[tabindex]")!);
@@ -545,6 +559,160 @@ describe("ServerRail: servidores silenciados", () => {
     expect(
       within(header()).getByRole("img", { name: "Silenciado" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("opciones del servidor con long press", () => {
+  it("en el rail: abre Opciones del servidor, sin entrar, y guarda para ese servidor", async () => {
+    const { api } = renderWith(<ServerRail />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    fireEvent.contextMenu(await screen.findByRole("tab", { name: "Beta" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de Beta")).toBeInTheDocument();
+    // Las mismas opciones que en Ajustes del servidor.
+    expect(
+      within(sheet).getByText(
+        "No te avisa de nada en este servidor hasta que lo vuelvas a activar",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("radio", { name: "Solo menciones" }),
+    ).toHaveTextContent("●");
+
+    fireEvent.click(
+      within(sheet).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+    expect(api.putServer).toHaveBeenCalledWith("s2", {
+      level: null,
+      muted: true,
+    });
+    expect(
+      await screen.findByRole("tab", { name: "Beta, silenciado" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("en el rail: Ajustes del servidor va primero, cierra la hoja y abre los ajustes de ese servidor", async () => {
+    const { api } = renderWith(
+      <>
+        <RouteProbe />
+        <ServerRail />
+      </>,
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    const before = currentRoute();
+    fireEvent.contextMenu(await screen.findByRole("tab", { name: "Beta" }));
+    const sheet = await screen.findByRole("dialog");
+    // Primero Ajustes del servidor, después las opciones de notificaciones.
+    expect(firstOption(sheet)).toHaveAccessibleName(
+      "Ajustes del servidor",
+    );
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "Ajustes del servidor" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Al cerrar los ajustes vuelve a la pantalla en la que estaba.
+    expect(currentRoute()).toMatchObject({
+      name: "server",
+      server: { id: "s2" },
+      openSettings: true,
+      settingsBack: before,
+    });
+  });
+
+  it("en el inicio: mantener apretado un servidor abre sus opciones", async () => {
+    const { api } = renderWith(<HomeScreen />);
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    longPress(await screen.findByText("Alpha").then((el) => el.textContent!));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("Opciones de Alpha")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Todos" }));
+    expect(api.putServer).toHaveBeenCalledWith("s1", {
+      level: "all",
+      muted: false,
+    });
+  });
+
+  it("en el inicio: Ajustes del servidor abre los ajustes de ese servidor y vuelve al inicio", async () => {
+    const { api } = renderWith(
+      <>
+        <RouteProbe />
+        <HomeScreen />
+      </>,
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalled());
+
+    longPress(await screen.findByText("Alpha").then((el) => el.textContent!));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "Ajustes del servidor" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(currentRoute()).toMatchObject({
+      name: "server",
+      server: { id: "s1" },
+      openSettings: true,
+      settingsBack: { name: "home" },
+    });
+  });
+
+  it("en la cabecera: mantener apretado el nombre abre Ajustes del servidor, igual que la flechita", async () => {
+    const { api } = renderWith(<ServerScreen server={servers[0]!} />);
+    await screen.findByText("# general");
+
+    longPress("Alpha");
+    const settings = await screen.findByRole("dialog");
+    // Directo a los ajustes, sin la hoja de opciones.
+    expect(within(settings).getByText("Ajustes del servidor")).toBeInTheDocument();
+    expect(within(settings).queryByText("Opciones de Alpha")).toBeNull();
+    fireEvent.click(
+      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
+    );
+    expect(api.putServer).toHaveBeenCalledWith("s1", {
+      level: null,
+      muted: true,
+    });
+    fireEvent.click(within(settings).getByRole("button", { name: "Cerrar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Un toque en el nombre no hace nada, como antes.
+    fireEvent.click(screen.getByText("Alpha"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // La flechita: el mismo diálogo.
+    fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
+    const again = await screen.findByRole("dialog");
+    expect(within(again).getByText("Ajustes del servidor")).toBeInTheDocument();
+    expect(
+      within(again).getByRole("switch", { name: "Silenciar servidor" }),
+    ).toBeChecked();
+  });
+
+  it("abierto con openSettings: al cerrar los ajustes vuelve a la pantalla de origen", async () => {
+    renderWith(
+      <>
+        <RouteProbe />
+        <ServerScreen
+          openSettings
+          server={servers[0]!}
+          settingsBack={{ name: "home" }}
+        />
+      </>,
+    );
+    const settings = await screen.findByRole("dialog");
+    expect(
+      within(settings).getByText("Ajustes del servidor"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(settings).getByRole("button", { name: "Cerrar" }));
+    expect(currentRoute()).toEqual({ name: "home" });
   });
 });
 

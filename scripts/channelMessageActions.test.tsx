@@ -560,8 +560,8 @@ describe('composer del canal: límite de 2000 caracteres (CA4)', () => {
     expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(sendButton());
     expect(send).not.toHaveBeenCalled();
-    // Pasado del límite no aparece el botón de emojis (que es del campo vacío).
-    expect(screen.queryByRole('button', { name: 'Emojis y GIFs' })).toBeNull();
+    // Emojis sigue a mano (como en la web), aunque el texto esté pasado del límite.
+    expect(screen.getByRole('button', { name: 'Emojis y GIFs' })).toBeEnabled();
 
     write('a'.repeat(2000));
     expect(sendButton()).not.toHaveAttribute('aria-disabled', 'true');
