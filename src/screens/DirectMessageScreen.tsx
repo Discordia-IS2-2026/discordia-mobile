@@ -62,6 +62,14 @@ import { PinNotice } from "../components/PinNotice";
 import { useDirectRecipient } from "../useDirectRecipient";
 import { presenceLabel, toAvatarStatus } from "../presence/avatarStatus";
 import { useVoice } from "../voice/useVoice";
+import {
+  COMPOSER_CONTROL_SIZE,
+  COMPOSER_FONT_SIZE,
+  COMPOSER_HIT_SLOP,
+  composerInputStyle,
+  fitPlaceholder,
+  useComposerLayout,
+} from "../composerLayout";
 import { colors, radius, spacing } from "../theme";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
@@ -160,6 +168,8 @@ function DirectChat({
   const recipientIds = useMemo(() => [recipientId], [recipientId]);
   const recipientPresence = useUserPresence(recipientIds).presence[recipientId];
   const [draft, setDraft] = useState("");
+  // Una línea de alto y botones centrados hasta que el texto crece (ver composerLayout).
+  const composerLayout = useComposerLayout(draft.length === 0);
   // Hoja de emojis del composer (Emojis · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const recentReactions = useRecentReactions();
@@ -780,13 +790,13 @@ function DirectChat({
         <MarkdownPreview text={draft} />
         <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={draftLength} />
-        <View style={styles.inputPill}>
+        <View style={[styles.inputPill, composerLayout.grown && styles.inputPillGrown]}>
           <Pressable
             accessibilityLabel="Adjuntar"
             accessibilityRole="button"
             accessibilityState={{ disabled: !inputEnabled }}
             disabled={!inputEnabled}
-            hitSlop={6}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={attachmentDraft.pick}
             style={styles.attach}
           >
@@ -797,7 +807,7 @@ function DirectChat({
             accessibilityRole="button"
             accessibilityState={{ disabled: !inputEnabled }}
             disabled={!inputEnabled}
-            hitSlop={6}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={() => setPickerTab(rememberedComposerPickerTab(["emoji", "gif"]))}
             style={[styles.attach, !inputEnabled && styles.gifDisabled]}
           >
@@ -811,11 +821,14 @@ function DirectChat({
               setDraft(text);
               if (inputEnabled && text.trim().length > 0) typing.notifyTyping();
             }}
-            placeholder={
-              sendingUnavailable
-                ? "No podés enviar mensajes"
-                : `Mensaje para ${name}`
-            }
+            onContentSizeChange={composerLayout.onContentSizeChange}
+            onLayout={composerLayout.onLayout}
+            // Recortado al ancho: en Android no se corta solo y la caja vacía crecería.
+            placeholder={fitPlaceholder(
+              sendingUnavailable ? "No podés enviar mensajes" : `Mensaje para ${name}`,
+              composerLayout.inputWidth,
+              COMPOSER_FONT_SIZE,
+            )}
             placeholderTextColor={colors.textTertiary}
             style={styles.input}
             value={draft}
@@ -827,6 +840,7 @@ function DirectChat({
               accessibilityLabel="Enviar mensaje"
               accessibilityState={{ disabled: !canSend }}
               disabled={!canSend && !tooLongBlocked}
+              hitSlop={COMPOSER_HIT_SLOP}
               onPress={() => void send()}
               style={[styles.send, !canSend && styles.disabled]}
             >
@@ -1247,42 +1261,35 @@ const styles = StyleSheet.create({
   gifDisabled: {
     opacity: 0.5,
   },
+  // +, Emoji y Enviar: la misma caja que una línea del campo (ver composerLayout).
   attach: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.input,
   },
+  // Una línea: botones centrados; cuando el texto crece, abajo junto a la última línea.
   inputPill: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 10,
-    minHeight: 42,
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
     borderRadius: radius.full,
-    paddingLeft: 14,
-    paddingRight: 8,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     backgroundColor: colors.panelElevated,
   },
-  input: {
-    flex: 1,
-    maxHeight: 120,
-    color: colors.text,
-    fontSize: 13,
-    lineHeight: 19,
-    paddingTop: 6,
-    paddingBottom: 6,
-  },
+  inputPillGrown: { alignItems: "flex-end" },
+  input: { ...composerInputStyle, color: colors.text },
   send: {
-    width: 30,
-    height: 30,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     backgroundColor: colors.accent,
-    marginBottom: 1,
   },
   disabled: { backgroundColor: colors.borderStrong },
   sendText: { color: "#fff", fontSize: 18 },

@@ -385,7 +385,7 @@ describe('usuario aislado en un canal de texto (mobile)', () => {
     // Vuelve el TextInput de siempre, editable, sin la línea corta.
     await waitFor(() => expect(document.querySelector('textarea')).not.toBeNull());
     await waitFor(() => expect(input()).toBeEnabled());
-    expect(input()).toHaveAttribute('placeholder', 'Mandale un mensaje a #general');
+    expect(input()).toHaveAttribute('placeholder', 'Mensaje en #general');
     expect(screen.queryByText(memberTimeoutLabel(UNTIL))).toBeNull();
     // (Enviar sigue deshabilitado como siempre con el campo vacío.)
     for (const name of ['Más opciones', 'Emojis y GIFs'])

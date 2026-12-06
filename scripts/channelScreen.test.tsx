@@ -379,7 +379,7 @@ describe('ChannelScreen con el core compartido', () => {
   it('abre un canal de texto sin invocar funciones inexistentes', async () => {
     openChannel();
     expect(
-      await screen.findByPlaceholderText('Mandale un mensaje a #general'),
+      await screen.findByPlaceholderText('Mensaje en #general'),
     ).toBeVisible();
     await waitFor(() =>
       expect(serversApi.listMembers).toHaveBeenCalledWith(server.id, undefined),
@@ -389,7 +389,7 @@ describe('ChannelScreen con el core compartido', () => {
   it('autocompleta una mención real y envía el token del usuario seleccionado', async () => {
     openChannel();
     const input = await screen.findByPlaceholderText(
-      'Mandale un mensaje a #general',
+      'Mensaje en #general',
     );
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '@bru' } });
@@ -413,7 +413,7 @@ describe('ChannelScreen con el core compartido', () => {
       { id: BOT, name: 'MusicBot', avatar_url: null, is_bot: true },
     ]);
     openChannel();
-    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
 
     fireEvent.change(input, { target: { value: '!' } });
@@ -434,7 +434,7 @@ describe('ChannelScreen con el core compartido', () => {
 
   it('sin el bot en el servidor, ! no sugiere comandos', async () => {
     openChannel();
-    const input = await screen.findByPlaceholderText('Mandale un mensaje a #general');
+    const input = await screen.findByPlaceholderText('Mensaje en #general');
     await waitFor(() => expect(usersApi.getByIds).toHaveBeenCalled());
     fireEvent.change(input, { target: { value: '!' } });
     expect(screen.queryByRole('button', { name: '!play' })).not.toBeInTheDocument();
@@ -485,7 +485,7 @@ describe('ChannelScreen con el core compartido', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
 
       expect(screen.getByText(/Respondiendo a/)).toHaveTextContent('Respondiendo a Bruno');
-      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      const input = screen.getByPlaceholderText('Mensaje en #general');
       fireEvent.change(input, { target: { value: 'yo!' } });
       fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
 
@@ -514,7 +514,7 @@ describe('ChannelScreen con el core compartido', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Mención a Bruno activada' }));
       expect(screen.getByRole('button', { name: 'Mención a Bruno desactivada' })).toBeVisible();
 
-      const input = screen.getByPlaceholderText('Mandale un mensaje a #general');
+      const input = screen.getByPlaceholderText('Mensaje en #general');
       fireEvent.change(input, { target: { value: 'sin avisar' } });
       fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
       await waitFor(() =>

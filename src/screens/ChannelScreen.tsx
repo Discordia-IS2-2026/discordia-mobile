@@ -149,6 +149,15 @@ import {
   updateMentionDraft,
 } from '../mentionDraft';
 import type { MentionDraft } from '../mentionDraft';
+import {
+  COMPOSER_CONTROL_SIZE,
+  COMPOSER_FONT_SIZE,
+  COMPOSER_HIT_SLOP,
+  COMPOSER_LINE_HEIGHT,
+  composerInputStyle,
+  fitPlaceholder,
+  useComposerLayout,
+} from '../composerLayout';
 import { useNav } from '../navigation';
 import {
   quickSuggestions,
@@ -738,6 +747,8 @@ function AuthorizedChannelScreen({
   const { go } = useNav();
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<MentionDraft>(emptyMentionDraft);
+  // Una línea de alto y botones centrados hasta que el texto crece (ver composerLayout).
+  const composerLayout = useComposerLayout(draft.text.length === 0);
   // Emojis personalizados del servidor para los selectores (mobile no tiene Premium
   // de emojis: solo los del servidor actual).
   const [serverEmojiList] = useServerEmojiLists([server.id]);
@@ -2469,13 +2480,20 @@ function AuthorizedChannelScreen({
         <MarkdownPreview text={draft.text} />
         <MessageTooLongNotice visible={tooLongNotice.visible} />
         <MessageLengthCounter length={wireContent.length} />
-        <View style={[styles.inputPill, !sendingAllowed && styles.inputDisabled]}>
+        <View
+          style={[
+            styles.inputPill,
+            composerLayout.grown && styles.inputPillGrown,
+            !sendingAllowed && styles.inputDisabled,
+          ]}
+        >
           <Pressable
             accessibilityHint={timeoutBlockedText ?? undefined}
             accessibilityLabel="Más opciones"
             accessibilityRole="button"
             accessibilityState={{ disabled: !sendingAllowed || timeoutBlocked }}
             disabled={!sendingAllowed && !timeoutBlocked}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={timeoutBlocked ? alertTimeoutBlocked : () => setPlusMenuOpen(true)}
             style={[styles.plus, timeoutBlocked && styles.composerIconBlocked]}
           >
@@ -2523,14 +2541,20 @@ function AuthorizedChannelScreen({
                 setDraft((current) => updateMentionDraft(current, text));
                 if (sendingAllowed && text.trim().length > 0) notifyTyping();
               }}
+              onContentSizeChange={composerLayout.onContentSizeChange}
+              onLayout={composerLayout.onLayout}
               onSelectionChange={(event) => setCursor(event.nativeEvent.selection.start)}
-              placeholder={
+              // Corto y recortado al ancho: en Android el placeholder de un campo multilínea
+              // no se corta solo y, si no entra, la caja vacía crece a dos líneas.
+              placeholder={fitPlaceholder(
                 channel.type === 'TEXT' && (!hasSendPermission || sendDenied)
                   ? `No podés enviar mensajes en #${channel.name}`
                   : !sendingAllowed
                     ? 'Comprobando permisos…'
-                    : `Mandale un mensaje a #${channel.name}`
-              }
+                    : `Mensaje en #${channel.name}`,
+                composerLayout.inputWidth,
+                COMPOSER_FONT_SIZE,
+              )}
               placeholderTextColor={colors.textTertiary}
               ref={inputRef}
               style={styles.input}
@@ -2543,6 +2567,7 @@ function AuthorizedChannelScreen({
             accessibilityRole="button"
             accessibilityState={{ disabled: !canSend }}
             disabled={!canSend && !timeoutBlocked && !tooLongBlocked}
+            hitSlop={COMPOSER_HIT_SLOP}
             onPress={
               timeoutBlocked
                 ? alertTimeoutBlocked
@@ -2566,6 +2591,7 @@ function AuthorizedChannelScreen({
                 accessibilityHint={timeoutBlockedText ?? undefined}
                 accessibilityLabel="Emojis y GIFs"
                 accessibilityState={{ disabled: timeoutBlocked }}
+                hitSlop={COMPOSER_HIT_SLOP}
                 onPress={
                   timeoutBlocked
                     ? alertTimeoutBlocked
@@ -3247,17 +3273,19 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     backgroundColor: colors.panel,
   },
+  // Una línea: +, el campo, Enviar y Emoji miden lo mismo (32) y quedan centrados. Cuando
+  // el texto crece, los botones bajan junto a la última línea (como `items-end` en la web).
   inputPill: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 10,
-    minHeight: 42,
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
     borderRadius: radius.full,
-    paddingLeft: 8,
-    paddingRight: 14,
+    paddingHorizontal: 6,
     paddingVertical: 6,
     backgroundColor: colors.panelElevated,
   },
+  inputPillGrown: { alignItems: 'flex-end' },
   plusMenuAction: {
     alignItems: 'center',
     borderRadius: radius.md,
@@ -3269,13 +3297,12 @@ const styles = StyleSheet.create({
   plusMenuActionPressed: { backgroundColor: colors.panelElevated },
   plusMenuText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   plus: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#2e2e36',
-    marginBottom: 1,
   },
   inputContainer: {
     flex: 1,
@@ -3298,14 +3325,23 @@ const styles = StyleSheet.create({
   inputTimeout: {
     flex: 1,
     minWidth: 0,
-    minHeight: 31,
+    minHeight: COMPOSER_CONTROL_SIZE,
     justifyContent: 'center',
     paddingTop: 6,
     paddingBottom: 6,
   },
-  inputTimeoutText: { color: colors.warning, fontSize: 13, lineHeight: 19 },
-  // Regalo y Emoji: del alto de + y Enviar, centrados con ellos.
-  composerIcon: { height: 30, justifyContent: 'center', marginBottom: 1 },
+  inputTimeoutText: {
+    color: colors.warning,
+    fontSize: COMPOSER_FONT_SIZE,
+    lineHeight: COMPOSER_LINE_HEIGHT,
+  },
+  // Emoji: la misma caja que + y Enviar, sin fondo (como en la web).
+  composerIcon: {
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   composerIconBlocked: { opacity: 0.5 },
   sheetTimeoutNotice: {
     color: colors.warning,
@@ -3315,24 +3351,14 @@ const styles = StyleSheet.create({
     marginVertical: spacing.md,
   },
   reactionChipLocked: { opacity: 0.5 },
-  input: {
-    flex: 1,
-    maxHeight: 120,
-    paddingTop: 6,
-    paddingBottom: 6,
-    color: colors.text,
-    fontSize: 13,
-    lineHeight: 19,
-    backgroundColor: 'transparent',
-  },
+  input: { ...composerInputStyle, color: colors.text },
   sendButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: COMPOSER_CONTROL_SIZE,
+    height: COMPOSER_CONTROL_SIZE,
+    borderRadius: COMPOSER_CONTROL_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.accent,
-    marginBottom: 1,
   },
   sendButtonDisabled: {
     backgroundColor: colors.borderStrong,
