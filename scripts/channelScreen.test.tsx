@@ -947,3 +947,111 @@ describe('ChannelScreen: mensajes eliminados y "Tú", como en la web', () => {
     expect(within(reply).getByText('@Tú')).toBeInTheDocument();
   });
 });
+
+describe('ChannelScreen: separadores por día', () => {
+  // Mediodía local: el mismo día en cualquier zona horaria.
+  const at = (month: number, day: number, hour = 12) =>
+    new Date(2026, month - 1, day, hour).toISOString();
+  const message = (id: string, createdAt: string, content: string): Core.Message => ({
+    messageId: id,
+    channelId: channel.id,
+    authorId: OTHER,
+    content,
+    mentions: [],
+    edited: false,
+    deleted: false,
+    createdAt,
+    reactionsCount: 0,
+  });
+  const follows = (before: Element, after: Element) =>
+    Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const tree = () => (
+    <AuthProvider>
+      <NavigationProvider>
+        <ChannelScreen channel={channel} server={server} />
+      </NavigationProvider>
+    </AuthProvider>
+  );
+
+  it('una línea con la fecha entre días distintos y ninguna entre mensajes del mismo día', async () => {
+    conversation.messages = [
+      message('a', at(10, 29, 10), 'del 29 a la mañana'),
+      message('b', at(10, 29, 18), 'del 29 a la tarde'),
+      message('c', at(10, 30), 'del 30'),
+    ];
+    openChannel();
+    await screen.findByText('del 30');
+
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+    expect(screen.getAllByText('30 de octubre de 2026')).toHaveLength(1);
+    const day29 = screen.getByText('29 de octubre de 2026');
+    const day30 = screen.getByText('30 de octubre de 2026');
+    expect(follows(day29, screen.getByText('del 29 a la mañana'))).toBe(true);
+    // Entre los dos del 29 no hay otra línea; la del 30 va justo antes de su mensaje.
+    expect(follows(screen.getByText('del 29 a la tarde'), day30)).toBe(true);
+    expect(follows(day30, screen.getByText('del 30'))).toBe(true);
+  });
+
+  it('cargar mensajes viejos del mismo día no duplica la línea', async () => {
+    conversation.messages = [message('b', at(10, 29, 18), 'del 29 a la tarde')];
+    const { rerender } = render(tree());
+    await screen.findByText('del 29 a la tarde');
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+
+    conversation.messages = [
+      message('a', at(10, 29, 10), 'del 29 a la mañana'),
+      message('b', at(10, 29, 18), 'del 29 a la tarde'),
+    ];
+    rerender(tree());
+    await screen.findByText('del 29 a la mañana');
+    expect(screen.getAllByText('29 de octubre de 2026')).toHaveLength(1);
+  });
+
+  it('tocar una cita sigue yendo al índice del mensaje citado, no a un separador', async () => {
+    conversation.messages = [
+      message('x', at(10, 28), 'del 28'),
+      message('target', at(10, 29), 'el original'),
+      message('y', at(10, 30), 'del 30'),
+      {
+        ...message('reply', at(10, 30, 15), 'te respondo'),
+        replyTo: {
+          messageId: 'target',
+          authorId: OTHER,
+          content: 'el original',
+          mentions: [],
+          deleted: false,
+        },
+      } as Core.Message,
+    ];
+    openChannel();
+    await screen.findByText('te respondo');
+    list.scrolls = [];
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Responde a .*el original$/ }));
+    expect(list.scrolls.at(-1)).toBe('index:1');
+  });
+
+  it('el mensaje que se envía va en el día de hoy y la lista queda al final', async () => {
+    conversation.messages = [message('old', at(10, 29), 'de otro día')];
+    const { rerender } = render(tree());
+    await screen.findByText('de otro día');
+    list.scrolls = [];
+
+    fireEvent.change(screen.getByPlaceholderText('Mensaje en #general'), {
+      target: { value: 'hola' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(conversation.send).toHaveBeenCalled());
+    conversation.pending = [
+      { clientMsgId: 'client-1', content: 'hola', status: 'pending', error: null },
+    ];
+    rerender(tree());
+
+    const now = new Date();
+    const today = `${now.getDate()} de ${now.toLocaleDateString('es', { month: 'long' })} de ${now.getFullYear()}`;
+    expect(await screen.findByText(today)).toBeInTheDocument();
+    expect(follows(screen.getByText(today), screen.getByText('hola'))).toBe(true);
+    await waitFor(() => expect(list.scrolls.at(-1)).toBe('end'));
+    expect(list.scrolls).not.toContain('estimated');
+  });
+});

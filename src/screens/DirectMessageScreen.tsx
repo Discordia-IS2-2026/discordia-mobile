@@ -77,6 +77,8 @@ import {
 } from "../composerLayout";
 import { colors, radius, spacing } from "../theme";
 import { useKeyboardOpen } from "../useKeyboardOpen";
+import { dayKey, startsDay } from "../messageDays";
+import { DayDivider } from "../components/DayDivider";
 import { ActionSheet as Sheet } from "../components/ActionSheet";
 import { EditMessageSheet } from "../components/EditMessageSheet";
 import { isMessageTooLong, MessageLengthCounter } from "../components/MessageLengthCounter";
@@ -91,6 +93,10 @@ const NO_CONVERSATION_HINT = "Enviá un mensaje para poder llamar.";
 type ChatRow =
   | { kind: "message"; message: Message }
   | { kind: "pending"; pending: PendingMessage };
+
+/** Día local de una fila: el del mensaje; uno pendiente (sin fecha todavía) va en hoy. */
+const chatRowDay = (row: ChatRow | undefined): string =>
+  !row ? "" : dayKey(row.kind === "message" ? row.message.createdAt : null);
 
 export function DirectMessageScreen({
   conversationId,
@@ -706,89 +712,105 @@ function DirectChat({
             )}
           </>
         }
-        renderItem={({ item }) => {
-          if (item.kind === "pending")
-            return (
-              <View style={[styles.messageRow, styles.messageRowOwn]}>
-                <View style={[styles.body, styles.bodyOwn]}>
-                  <View style={[styles.bubble, styles.bubbleOwn]}>
-                    {item.pending.content.length > 0 && (
-                      <Text style={[styles.content, styles.contentOwn]}>
-                        {item.pending.content}
+        renderItem={({ item, index }) => {
+          // Separador del día (como la web), dentro de la celda: la lista está invertida, así
+          // que va en el mensaje más viejo de cada día (el de abajo en los datos) y se dibuja
+          // arriba de él. No cambia ni los índices ni las keys de las filas.
+          const day = chatRowDay(item);
+          const divider = startsDay(day, chatRowDay(rows[index + 1]) || null) ? (
+            <DayDivider day={day} />
+          ) : null;
+          const row = (() => {
+            if (item.kind === "pending")
+              return (
+                <View style={[styles.messageRow, styles.messageRowOwn]}>
+                  <View style={[styles.body, styles.bodyOwn]}>
+                    <View style={[styles.bubble, styles.bubbleOwn]}>
+                      {item.pending.content.length > 0 && (
+                        <Text style={[styles.content, styles.contentOwn]}>
+                          {item.pending.content}
+                        </Text>
+                      )}
+                      <MessageAttachments
+                        attachments={pendingAttachments(
+                          item.pending.attachments,
+                          item.pending.gif,
+                        )}
+                        pending
+                      />
+                      <Text style={[styles.time, styles.timeOwn]}>
+                        {item.pending.status === "failed"
+                          ? "No enviado"
+                          : "Enviando…"}
                       </Text>
+                    </View>
+                    {item.pending.status === "failed" && (
+                      <>
+                        <Text style={styles.error}>{item.pending.error}</Text>
+                        {item.pending.blocked && chat.discard ? (
+                          // Un adjunto rechazado (formato o tamaño) no se reintenta igual.
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => chat.discard?.(item.pending.clientMsgId)}
+                          >
+                            <Text style={styles.link}>Descartar</Text>
+                          </Pressable>
+                        ) : (
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={!inputEnabled || sending}
+                            onPress={() => void chat.retry(item.pending.clientMsgId)}
+                          >
+                            <Text style={styles.link}>Reintentar envío</Text>
+                          </Pressable>
+                        )}
+                      </>
                     )}
-                    <MessageAttachments
-                      attachments={pendingAttachments(
-                        item.pending.attachments,
-                        item.pending.gif,
-                      )}
-                      pending
-                    />
-                    <Text style={[styles.time, styles.timeOwn]}>
-                      {item.pending.status === "failed"
-                        ? "No enviado"
-                        : "Enviando…"}
-                    </Text>
                   </View>
-                  {item.pending.status === "failed" && (
-                    <>
-                      <Text style={styles.error}>{item.pending.error}</Text>
-                      {item.pending.blocked && chat.discard ? (
-                        // Un adjunto rechazado (formato o tamaño) no se reintenta igual.
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => chat.discard?.(item.pending.clientMsgId)}
-                        >
-                          <Text style={styles.link}>Descartar</Text>
-                        </Pressable>
-                      ) : (
-                        <Pressable
-                          accessibilityRole="button"
-                          disabled={!inputEnabled || sending}
-                          onPress={() => void chat.retry(item.pending.clientMsgId)}
-                        >
-                          <Text style={styles.link}>Reintentar envío</Text>
-                        </Pressable>
-                      )}
-                    </>
-                  )}
                 </View>
-              </View>
-            );
-          const message = item.message;
-          const profile = profiles[message.authorId];
-          // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
-          if (message.system) {
-            if (message.deleted) return null;
+              );
+            const message = item.message;
+            const profile = profiles[message.authorId];
+            // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
+            if (message.system) {
+              if (message.deleted) return null;
+              return (
+                <PinNotice
+                  actorName={profile?.name ?? name}
+                  isOwn={message.authorId === user?.id}
+                  message={message}
+                  onJump={jumpToMessage}
+                  onOpenPins={() => void openPins()}
+                  onRemove={(id) => void removeNotice(id)}
+                  scope="este chat"
+                />
+              );
+            }
             return (
-              <PinNotice
-                actorName={profile?.name ?? name}
-                isOwn={message.authorId === user?.id}
+              <DirectMessageRow
                 message={message}
-                onJump={jumpToMessage}
-                onOpenPins={() => void openPins()}
-                onRemove={(id) => void removeNotice(id)}
-                scope="este chat"
+                name={
+                  profile?.name ??
+                  (message.authorId === user?.id ? user.name : name)
+                }
+                avatarUrl={profile?.avatar_url}
+                currentUserId={user?.id}
+                details={chat.reactionDetails[message.messageId]}
+                reactionAccess={reactionEmojis.access}
+                notifyReaction={reactionNotice.show}
+                loadReactions={chat.loadReactions}
+                busy={busy}
+                onActions={() => setSelectedId(message.messageId)}
+                onReact={(emoji) => void react(message.messageId, emoji)}
               />
             );
-          }
+          })();
+          if (!divider) return row;
           return (
-            <DirectMessageRow
-              message={message}
-              name={
-                profile?.name ??
-                (message.authorId === user?.id ? user.name : name)
-              }
-              avatarUrl={profile?.avatar_url}
-              currentUserId={user?.id}
-              details={chat.reactionDetails[message.messageId]}
-              reactionAccess={reactionEmojis.access}
-              notifyReaction={reactionNotice.show}
-              loadReactions={chat.loadReactions}
-              busy={busy}
-              onActions={() => setSelectedId(message.messageId)}
-              onReact={(emoji) => void react(message.messageId, emoji)}
-            />
+            <>
+              {divider}
+              {row}
+            </>
           );
         }}
       />

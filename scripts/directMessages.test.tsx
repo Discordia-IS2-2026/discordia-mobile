@@ -1277,6 +1277,37 @@ describe("Mobile direct messages", () => {
     await answerConfirmation("Archivo");
     expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
   });
+  it("separa los días con la fecha, arriba de los mensajes de su día en la lista invertida", async () => {
+    // Mediodía local: el mismo día en cualquier zona horaria.
+    const at = (day: number, hour = 12) => new Date(2026, 9, day, hour).toISOString();
+    const dayLabel = (day: number) => `${day} de octubre de 2026`;
+    open();
+    await screen.findByText(initial.content);
+    const create = (id: string, createdAt: string, content: string) =>
+      event("dm.created", {
+        eventId: `create-${id}`,
+        type: "dm.created",
+        conversation,
+        message: { ...initial, messageId: id, authorId: B, content, createdAt },
+      });
+    create("591d3c50-bccb-11f1-8de9-0242ac120011", at(9, 10), "del 9 a la mañana");
+    create("591d3c50-bccb-11f1-8de9-0242ac120012", at(9, 18), "del 9 a la tarde");
+    create("591d3c50-bccb-11f1-8de9-0242ac120013", at(10), "del 10");
+    await screen.findByText("del 10");
+
+    expect(screen.getAllByText(dayLabel(9))).toHaveLength(1);
+    expect(screen.getAllByText(dayLabel(10))).toHaveLength(1);
+    // Invertida: en los datos lo más nuevo va primero, pero cada celda se dibuja derecha.
+    // La línea del 9 va en la celda del mensaje más viejo de ese día, arriba de él.
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const morning = screen.getByText("del 9 a la mañana");
+    const afternoon = screen.getByText("del 9 a la tarde");
+    const day9 = screen.getByText(dayLabel(9));
+    expect(before(day9, morning)).toBe(true);
+    expect(before(afternoon, day9)).toBe(true);
+    expect(before(screen.getByText(dayLabel(10)), screen.getByText("del 10"))).toBe(true);
+  });
   describe("scroll al enviar", () => {
     // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
     const fromJuan = {

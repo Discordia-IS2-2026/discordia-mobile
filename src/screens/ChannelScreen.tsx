@@ -171,6 +171,8 @@ import {
 } from '../recentReactions';
 import { colors, radius, spacing } from '../theme';
 import { useKeyboardOpen } from '../useKeyboardOpen';
+import { dayKey, startsDay } from '../messageDays';
+import { DayDivider } from '../components/DayDivider';
 import { TypingIndicator } from '../components/TypingIndicator';
 import { CONNECTION_NOTICE_DELAY_MS, useDelayedFlag } from '../useDelayedFlag';
 import { useVisibleChannels } from '../useVisibleChannels';
@@ -621,6 +623,12 @@ function fullAuthorName(
   if (profileName) return profileName;
   if (currentUserId && authorId === currentUserId) return 'Tú';
   return 'Usuario desconocido';
+}
+
+/** Día local de una fila: el de su fecha; un pendiente (sin fecha todavía) va en hoy. */
+function rowDay(row: Message | PendingMessage | undefined): string {
+  if (!row) return '';
+  return dayKey('createdAt' in row ? row.createdAt : null);
 }
 
 function initialsFor(name: string | undefined, fallback: string): string {
@@ -1956,11 +1964,6 @@ function AuthorizedChannelScreen({
                 ? 'Este es el comienzo del hilo. Respondé para continuar la conversación.'
                 : 'Este es el comienzo del canal. Compartí ideas, avances y todo lo que estás creando.'}
             </Text>
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerLabel}>HOY</Text>
-              <View style={styles.dividerLine} />
-            </View>
           </View>
         }
         ListEmptyComponent={
@@ -1993,11 +1996,18 @@ function AuthorizedChannelScreen({
               ? placedNotices.trailing
               : undefined;
           const sourceThread = rowMessageId ? threadsBySource.get(rowMessageId) : undefined;
+          // Separador del día (como la web): dentro de la celda del primer mensaje de cada
+          // día, arriba de sus avisos. Así no cambian ni los índices ni las keys de la lista.
+          const day = rowDay(item);
+          const dayDivider = startsDay(day, index > 0 ? rowDay(oldestFirst[index - 1]) : null) ? (
+            <DayDivider day={day} />
+          ) : null;
 
           // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
           if (!pendingItem && 'system' in resolved && resolved.system) {
             return (
               <>
+                {dayDivider}
                 {notices?.map(renderNotice)}
                 {!resolved.deleted && (
                   <PinNotice
@@ -2016,6 +2026,7 @@ function AuthorizedChannelScreen({
 
           return (
             <>
+              {dayDivider}
               {notices?.map(renderNotice)}
               <MessageRow
                 focused={
@@ -2869,23 +2880,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     marginTop: -8,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerLabel: {
-    color: colors.textTertiary,
-    fontSize: 10,
-    lineHeight: 14,
-    fontWeight: '600',
-    letterSpacing: 0.6,
   },
   errorBar: {
     flexDirection: 'row',
