@@ -3,7 +3,6 @@ import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { useAuth, useNotificationSettings, useUnread, useUserProfiles } from '@discordia/core';
 import type { ServerSummary } from '@discordia/core';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import logo from '../../assets/icon.png';
@@ -11,7 +10,7 @@ import { mentionCountLabel } from '../mentionCount';
 import { settingsReturnRoute, useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, spacing } from '../theme';
-import { avatarColor, avatarInitials, initialsOf, SELF_TONE } from './Avatar';
+import { Avatar, avatarColor, initialsOf } from './Avatar';
 import { CreateServerModal } from './CreateServerModal';
 import { PlusIcon } from './icons';
 import { MentionBadge } from './MentionBadge';
@@ -34,12 +33,8 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
   const selfAvatarUrl = useUserProfiles(user ? [user.id] : [])[user?.id ?? '']?.avatar_url;
   const insets = useSafeAreaInsets();
   const [creating, setCreating] = useState(false);
-  // Una foto que no carga vuelve a las iniciales, como el resto de los avatares.
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
   const [optionsServer, setOptionsServer] = useState<ServerSummary | null>(null);
-
-  const userName = user?.name?.trim() || 'Vos';
 
   return (
     <View
@@ -149,28 +144,8 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         onPress={() => go({ name: 'profile' })}
         style={styles.userButton}
       >
-        {/* Como el botón de perfil del rail de la web: marco con el degradado del usuario
-            actual y, adentro, la foto o dos iniciales sobre el fondo de campo. */}
-        <LinearGradient
-          colors={SELF_TONE}
-          end={{ x: 1, y: 1 }}
-          start={{ x: 0, y: 0 }}
-          style={styles.userFrame}
-        >
-          {selfAvatarUrl && selfAvatarUrl !== failedAvatar ? (
-            <Image
-              onError={() => setFailedAvatar(selfAvatarUrl)}
-              source={{ uri: selfAvatarUrl }}
-              style={styles.userAvatar}
-            />
-          ) : (
-            <View style={styles.userAvatar}>
-              <Text numberOfLines={1} style={styles.userInitials}>
-                {avatarInitials(userName, 2)}
-              </Text>
-            </View>
-          )}
-        </LinearGradient>
+        {/* El mismo avatar que el de arriba a la derecha del inicio, más grande. */}
+        <Avatar id={user?.id} name={user?.name ?? '?'} size={40} tone="self" uri={selfAvatarUrl} />
       </Pressable>
 
       {creating ? <CreateServerModal onClose={() => setCreating(false)} /> : null}
@@ -309,25 +284,5 @@ const styles = StyleSheet.create({
   },
   userButton: {
     marginTop: spacing.sm,
-  },
-  userFrame: {
-    width: 40,
-    height: 40,
-    padding: 2,
-    borderRadius: 14,
-  },
-  userAvatar: {
-    flex: 1,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    backgroundColor: colors.panelElevated,
-  },
-  userInitials: {
-    color: colors.textStrong,
-    fontSize: 12,
-    fontWeight: '700',
-    includeFontPadding: false,
   },
 });

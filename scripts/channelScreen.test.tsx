@@ -295,46 +295,52 @@ const openChannelWithRoute = () =>
 
 const currentRoute = () => JSON.parse(screen.getByTestId('route').textContent ?? '{}');
 
-describe('ChannelScreen: cabecera del servidor con un chat abierto', () => {
-  it('mantener apretado el nombre abre las opciones del servidor, como sin chat', async () => {
-    openChannelWithRoute();
-    const title = await screen.findByText('general');
-
-    fireEvent.contextMenu(title.closest('button')!);
-
+describe('ChannelScreen: cabecera con un chat abierto (opciones del canal)', () => {
+  /** La hoja de "Opciones de general", la misma que en la lista de canales. */
+  const expectChannelSheet = async () => {
     const sheet = await screen.findByRole('dialog');
-    expect(within(sheet).getByText('Opciones de Servidor')).toBeInTheDocument();
-    expect(within(sheet).getByRole('switch', { name: 'Silenciar servidor' })).toBeInTheDocument();
-  });
+    expect(within(sheet).getByText('Opciones de general')).toBeInTheDocument();
+    expect(within(sheet).getByRole('switch', { name: 'Silenciar canal' })).toBeInTheDocument();
+    // canManage (getDefaultPermissions del beforeEach): también Editar permisos.
+    expect(
+      await within(sheet).findByRole('button', { name: 'Editar permisos' }),
+    ).toBeInTheDocument();
+    // Nada del servidor.
+    expect(within(sheet).queryByText('Opciones de Servidor')).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Ajustes del servidor' })).toBeNull();
+    return sheet;
+  };
 
-  it('"Ajustes del servidor" de la hoja cierra la hoja y abre los ajustes de ese servidor', async () => {
+  it('mantener apretado el nombre abre las opciones del canal', async () => {
     openChannelWithRoute();
     fireEvent.contextMenu((await screen.findByText('general')).closest('button')!);
-    const sheet = await screen.findByRole('dialog');
 
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Ajustes del servidor' }));
-
-    expect(screen.queryByText('Opciones de Servidor')).toBeNull();
-    expect(currentRoute()).toMatchObject({
-      name: 'server',
-      server: { id: server.id },
-      openSettings: true,
-      // Al cerrar los ajustes vuelve al chat.
-      settingsBack: { name: 'channel', channel: { id: channel.id } },
-    });
+    await expectChannelSheet();
+    expect(currentRoute().name).not.toBe('server');
   });
 
-  it('la flechita abre Ajustes del servidor y al cerrarlos vuelve al chat', async () => {
+  it('la flechita abre la misma hoja del canal', async () => {
     openChannelWithRoute();
     await screen.findByText('general');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Menú del servidor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Opciones del canal' }));
+
+    const sheet = await expectChannelSheet();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByText('Opciones de general')).toBeNull();
+  });
+
+  it('Editar permisos de la hoja lleva a los permisos del canal, como desde la lista', async () => {
+    openChannelWithRoute();
+    fireEvent.click(await screen.findByRole('button', { name: 'Opciones del canal' }));
+    const sheet = await expectChannelSheet();
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Editar permisos' }));
 
     expect(currentRoute()).toMatchObject({
-      name: 'server',
+      name: 'channel-permissions',
+      channel: { id: channel.id },
       server: { id: server.id },
-      openSettings: true,
-      settingsBack: { name: 'channel', channel: { id: channel.id } },
     });
   });
 

@@ -58,15 +58,10 @@ import {
   UsersIcon,
   VolumeIcon,
 } from "../components/icons";
-import { ActionSheet } from "../components/ActionSheet";
+import { ChannelOptionsSheet } from "../components/ChannelOptionsSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
-import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
-import {
-  ServerNotificationSettings,
-  ServerNotificationsSheet,
-  serverOptionsPressProps,
-} from "../components/ServerNotificationSettings";
+import { ServerNotificationSettings } from "../components/ServerNotificationSettings";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
 import { LoadingStatus } from "../components/LoadingStatus";
@@ -805,9 +800,6 @@ export function ServerScreen({
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
   useEffect(() => setOptionsChannel(null), [server.id]);
-  // Mantener apretado el nombre: silenciar y notificaciones del servidor.
-  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
-  useEffect(() => setIsServerOptionsOpen(false), [server.id]);
   const permissionContext = useServerPermissions(server.id);
   const canManageChannelPermissions =
     permissionContext.permissions?.canManage === true &&
@@ -1025,9 +1017,16 @@ export function ServerScreen({
               <View style={styles.bannerShade} />
             </View>
           ) : null}
+          {/* Mantener apretado el nombre abre Ajustes del servidor, igual que la flechita
+              (el rail y el inicio abren la hoja de opciones). */}
           <Pressable
+            accessibilityActions={[{ name: "longpress", label: "Ajustes del servidor" }]}
+            accessibilityHint="Mantené presionado para abrir Ajustes del servidor"
             disabled={order.editing}
-            {...serverOptionsPressProps(() => setIsServerOptionsOpen(true))}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === "longpress") setIsSettingsOpen(true);
+            }}
+            onLongPress={() => setIsSettingsOpen(true)}
             style={styles.titleBlock}
           >
             <View style={styles.titleRow}>
@@ -1305,77 +1304,12 @@ export function ServerScreen({
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
         channels.some((item) => item.id === optionsChannel.id) && (
-          <ActionSheet
-            title={`Opciones de ${optionsChannel.name}`}
-            visible
+          <ChannelOptionsSheet
+            channel={optionsChannel}
             onClose={() => setOptionsChannel(null)}
-          >
-            {/* Chat de texto del canal de voz, sin unirse a la llamada (como en Discord). */}
-            {optionsChannel.type === "VOICE" && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Abrir chat"
-                style={[styles.secondaryButton, { minHeight: 48 }]}
-                onPress={() => {
-                  const channel = optionsChannel;
-                  setOptionsChannel(null);
-                  go({ name: "channel", channel, server });
-                }}
-              >
-                <Text style={styles.secondaryButtonText}>Abrir chat</Text>
-              </Pressable>
-            )}
-            {canManageChannelPermissions && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Editar permisos"
-                style={[styles.secondaryButton, { minHeight: 48 }]}
-                onPress={() => {
-                  const channel = optionsChannel;
-                  setOptionsChannel(null);
-                  go({ name: "channel-permissions", channel, server });
-                }}
-              >
-                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-              </Pressable>
-            )}
-            {/* También en los de voz: su chat de texto avisa igual que un canal de texto. */}
-            <NotificationSettingsOptions
-              muteLabel="Silenciar canal"
-              setting={
-                notificationSettings.channelSetting(optionsChannel.id) ?? {
-                  level: null,
-                  muted: false,
-                }
-              }
-              inherit={{
-                label: "Usar la del servidor",
-                level: notificationSettings.effectiveLevel(server.id).level,
-              }}
-              onChange={(setting) =>
-                notificationSettings.updateChannel(
-                  server.id,
-                  optionsChannel.id,
-                  setting,
-                )
-              }
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setOptionsChannel(null)}
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-            >
-              <Text style={styles.secondaryButtonText}>Cerrar</Text>
-            </Pressable>
-          </ActionSheet>
+            server={server}
+          />
         )}
-      {isServerOptionsOpen && (
-        <ServerNotificationsSheet
-          onClose={() => setIsServerOptionsOpen(false)}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          server={server}
-        />
-      )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}

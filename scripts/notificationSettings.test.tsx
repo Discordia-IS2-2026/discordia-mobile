@@ -663,57 +663,36 @@ describe("opciones del servidor con long press", () => {
     });
   });
 
-  it("en la cabecera: el nombre abre las opciones y la flechita sigue abriendo Ajustes", async () => {
+  it("en la cabecera: mantener apretado el nombre abre Ajustes del servidor, igual que la flechita", async () => {
     const { api } = renderWith(<ServerScreen server={servers[0]!} />);
     await screen.findByText("# general");
 
     longPress("Alpha");
-    const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByText("Opciones de Alpha")).toBeInTheDocument();
-    // Arriba de todo, Ajustes del servidor (lo prueba el test siguiente).
-    expect(firstOption(sheet)).toHaveAccessibleName(
-      "Ajustes del servidor",
-    );
+    const settings = await screen.findByRole("dialog");
+    // Directo a los ajustes, sin la hoja de opciones.
+    expect(within(settings).getByText("Ajustes del servidor")).toBeInTheDocument();
+    expect(within(settings).queryByText("Opciones de Alpha")).toBeNull();
     fireEvent.click(
-      within(sheet).getByRole("switch", { name: "Silenciar servidor" }),
+      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
     );
     expect(api.putServer).toHaveBeenCalledWith("s1", {
       level: null,
       muted: true,
     });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Cerrar" }));
+    fireEvent.click(within(settings).getByRole("button", { name: "Cerrar" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // Un toque en el nombre no hace nada, como antes.
     fireEvent.click(screen.getByText("Alpha"));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // La flechita: igual que antes, abre Ajustes del servidor.
+    // La flechita: el mismo diálogo.
     fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
-    const settings = await screen.findByRole("dialog");
+    const again = await screen.findByRole("dialog");
+    expect(within(again).getByText("Ajustes del servidor")).toBeInTheDocument();
     expect(
-      within(settings).getByText("Ajustes del servidor"),
-    ).toBeInTheDocument();
-    expect(
-      within(settings).getByRole("switch", { name: "Silenciar servidor" }),
+      within(again).getByRole("switch", { name: "Silenciar servidor" }),
     ).toBeChecked();
-  });
-
-  it("en la cabecera: Ajustes del servidor de la hoja cierra la hoja y abre los ajustes", async () => {
-    renderWith(<ServerScreen server={servers[0]!} />);
-    await screen.findByText("# general");
-
-    longPress("Alpha");
-    const sheet = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(sheet).getByRole("button", { name: "Ajustes del servidor" }),
-    );
-
-    expect(screen.queryByText("Opciones de Alpha")).toBeNull();
-    const settings = await screen.findByRole("dialog");
-    expect(
-      within(settings).getByText("Ajustes del servidor"),
-    ).toBeInTheDocument();
   });
 
   it("abierto con openSettings: al cerrar los ajustes vuelve a la pantalla de origen", async () => {

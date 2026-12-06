@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { useEffect } from "react";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -507,6 +508,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  // Desmontar antes de borrar la sesión: si no, un efecto de core que pide el historial
+  // en ese hueco tira "La sesión expiró" como error no manejado (intermitente).
+  cleanup();
   removeStoredSession();
   clearUserProfilesCache();
   vi.restoreAllMocks();

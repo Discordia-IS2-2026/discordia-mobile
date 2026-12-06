@@ -15,7 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { LayoutChangeEvent, ViewToken } from 'react-native';
+import type { AccessibilityActionEvent, LayoutChangeEvent, ViewToken } from 'react-native';
 
 import {
   activeMentionQuery,
@@ -117,10 +117,7 @@ import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
 import { ScreenBackButton } from '../components/ScreenBackButton';
 import { ServerRail } from '../components/ServerRail';
-import {
-  ServerNotificationsSheet,
-  serverOptionsPressProps,
-} from '../components/ServerNotificationSettings';
+import { ChannelOptionsSheet } from '../components/ChannelOptionsSheet';
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -777,17 +774,9 @@ function AuthorizedChannelScreen({
   const isThread = Boolean(parentChannel);
   const [threads, setThreads] = useState<ThreadChannel[]>([]);
   const [threadsOpen, setThreadsOpen] = useState(false);
-  // Mantener apretado el nombre (en un canal, no en un hilo): las opciones del servidor.
-  const [isServerOptionsOpen, setIsServerOptionsOpen] = useState(false);
-  // La flechita y "Ajustes del servidor" de la hoja, como sin chat; cerrarlos vuelve acá.
-  const openServerSettings = () =>
-    go({
-      name: 'server',
-      server,
-      key: Date.now(),
-      openSettings: true,
-      settingsBack: { name: 'channel', channel, server },
-    });
+  // Mantener apretado el nombre o tocar la flechita (en un canal, no en un hilo): las
+  // opciones del canal, la misma hoja que mantener apretado el canal en la lista.
+  const [isChannelOptionsOpen, setIsChannelOptionsOpen] = useState(false);
   const [threadsLoading, setThreadsLoading] = useState(false);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [creatingThread, setCreatingThread] = useState(false);
@@ -1699,7 +1688,16 @@ function AuthorizedChannelScreen({
                 go({ name: 'server', server, key: Date.now() });
               }
             }}
-            {...(isThread ? {} : serverOptionsPressProps(() => setIsServerOptionsOpen(true)))}
+            {...(isThread
+              ? {}
+              : {
+                  onLongPress: () => setIsChannelOptionsOpen(true),
+                  accessibilityHint: 'Mantené presionado para abrir las opciones del canal',
+                  accessibilityActions: [{ name: 'longpress', label: 'Opciones del canal' }],
+                  onAccessibilityAction: (event: AccessibilityActionEvent) => {
+                    if (event.nativeEvent.actionName === 'longpress') setIsChannelOptionsOpen(true);
+                  },
+                })}
             style={styles.titleBlock}
           >
             <Text numberOfLines={1} style={styles.title}>
@@ -1719,10 +1717,10 @@ function AuthorizedChannelScreen({
           </Pressable>
           {!isThread && (
             <Pressable
-              accessibilityLabel="Menú del servidor"
+              accessibilityLabel="Opciones del canal"
               accessibilityRole="button"
               hitSlop={8}
-              onPress={openServerSettings}
+              onPress={() => setIsChannelOptionsOpen(true)}
               style={styles.headerIconButton}
             >
               <ChevronDownIcon size={14} />
@@ -2404,10 +2402,11 @@ function AuthorizedChannelScreen({
         visible={threadsOpen}
       />
 
-      {isServerOptionsOpen && (
-        <ServerNotificationsSheet
-          onClose={() => setIsServerOptionsOpen(false)}
-          onOpenSettings={openServerSettings}
+      {isChannelOptionsOpen && (
+        <ChannelOptionsSheet
+          channel={channel}
+          inChat
+          onClose={() => setIsChannelOptionsOpen(false)}
           server={server}
         />
       )}

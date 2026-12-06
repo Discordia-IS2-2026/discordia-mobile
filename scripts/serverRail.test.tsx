@@ -183,13 +183,14 @@ describe("ServerRail: después del +", () => {
   });
 });
 
-describe("ServerRail: tu perfil, como en la web", () => {
-  it("sin foto muestra hasta dos iniciales (como el botón de perfil del rail de la web)", async () => {
+describe("ServerRail: tu perfil, igual que arriba a la derecha del inicio", () => {
+  it("sin foto muestra el mismo avatar: una inicial, sin marco aparte", async () => {
     auth.user.name = "Luka García";
     try {
       renderRail(<ServerRail />, { name: "home" });
       const button = await screen.findByRole("button", { name: "Tu perfil" });
-      expect(within(button).getByText("LG")).toBeInTheDocument();
+      expect(within(button).getByText("L")).toBeInTheDocument();
+      expect(within(button).queryByText("LG")).toBeNull();
     } finally {
       auth.user.name = "Ana";
     }
