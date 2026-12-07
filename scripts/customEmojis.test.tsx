@@ -70,19 +70,58 @@ describe("selector (mobile)", () => {
 });
 
 describe("render de mensajes y reacciones", () => {
-  it('renders an animated reaction at fixed size and falls back by name on image failure', async () => {
-    const token = `<a:dance:${ID(1)}>`;
+  // These assertions cover the native layout contract, not Android font pixels.
+  // Actual glyph bounds and font scaling still require a device check.
+  it.each([[22, 19], [26, 22]])('keeps a stable %s slot with a smaller %s Unicode glyph', (size, fontSize) => {
+    for (const value of ['👍', '❤️', '😂', '🎉', '😮', '😢', '👋🏽', '👨‍👩‍👧‍👦', '🇦🇷', '1️⃣']) {
+      const { container, unmount } = render(
+        <ReactionEmoji emoji={value} size={size} textStyle={{ color: '#fff', fontSize: 28, lineHeight: 19 }} />,
+      );
+      const slot = container.firstElementChild!;
+      const slotStyle = JSON.parse(slot.getAttribute('data-native-view-style')!);
+      expect(slotStyle).toMatchObject({ width: size, height: size, alignItems: 'center', justifyContent: 'center' });
+      expect(slotStyle.overflow).not.toBe('hidden');
+      const text = screen.getByText(value);
+      const textStyle = JSON.parse(text.getAttribute('data-native-style')!);
+      expect(textStyle).toMatchObject({ fontSize, flexShrink: 0, color: '#fff' });
+      expect(textStyle.fontSize).toBeLessThan(slotStyle.width);
+      for (const property of ['lineHeight', 'width', 'height', 'maxWidth', 'maxHeight']) {
+        expect(textStyle[property]).toBeUndefined();
+      }
+      expect(text).not.toHaveAttribute('data-native-number-of-lines');
+      expect(text).not.toHaveAttribute('data-native-ellipsize-mode');
+      expect(text).not.toHaveAttribute('data-native-adjusts-font-size-to-fit');
+      expect(JSON.parse(text.parentElement!.getAttribute('data-native-view-style')!))
+        .toMatchObject({ position: 'absolute', flexDirection: 'row', justifyContent: 'center' });
+      expect(container.textContent).toBe(value);
+      unmount();
+    }
+  });
+
+  it.each([false, true])('preserves the slot through loading, image and error (animated=%s)', async (animated) => {
+    const token = `<${animated ? 'a' : ''}:dance:${ID(1)}>`;
+    const url = `http://media/emoji/dance.${animated ? 'gif' : 'png'}`;
     vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({ emojis: [{
-      ...emoji(1, 'dance', true), url: 'http://media/emoji/dance.gif', available: false,
+      ...emoji(1, 'dance', animated), url, available: false,
     }] });
     const { container } = render(<ReactionEmoji emoji={token} size={26} />);
+    const slot = container.firstElementChild!;
+    const slotStyle = slot.getAttribute('data-native-view-style');
+    expect(JSON.parse(slotStyle!)).toMatchObject({ width: 26, height: 26 });
+    expect(screen.getByLabelText(':dance:')).toHaveTextContent('?');
+    expect(JSON.parse(screen.getByLabelText(':dance:').getAttribute('data-native-style')!).fontSize).toBe(26);
     expect(container.textContent).not.toContain(token);
     const image = await screen.findByRole('img', { name: ':dance:' });
-    expect(image).toHaveAttribute('src', 'http://media/emoji/dance.gif');
+    expect(image).toHaveAttribute('src', url);
     expect(image).toHaveStyle({ width: '26px', height: '26px' });
+    expect(container.firstElementChild).toBe(slot);
+    expect(slot.getAttribute('data-native-view-style')).toBe(slotStyle);
     fireEvent.error(image);
     expect(screen.queryByRole('img')).toBeNull();
     expect(screen.getByLabelText(':dance:')).toHaveTextContent('?');
+    expect(JSON.parse(screen.getByLabelText(':dance:').getAttribute('data-native-style')!).fontSize).toBe(26);
+    expect(container.firstElementChild).toBe(slot);
+    expect(slot.getAttribute('data-native-view-style')).toBe(slotStyle);
     expect(container.textContent).not.toContain(ID(1));
   });
 

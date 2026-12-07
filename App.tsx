@@ -42,7 +42,7 @@ import { ReportsScreen } from "./src/screens/ReportsScreen";
 import { AuditLogScreen } from "./src/screens/AuditLogScreen";
 import { WordFilterScreen } from "./src/screens/WordFilterScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
-import { ChannelScreen } from "./src/screens/ChannelScreen";
+import { ServerWorkspace } from "./src/screens/ServerWorkspace";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
 import { ServerMediaScreen } from "./src/screens/ServerMediaScreen";
 import { ServerBoostsScreen } from "./src/screens/ServerBoostsScreen";
@@ -62,7 +62,6 @@ import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
-import { ServerScreen } from "./src/screens/ServerScreen";
 import { ServerLinkScreen } from "./src/screens/ServerLinkScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
@@ -253,25 +252,10 @@ function AuthenticatedContent() {
           server={route.server}
         />
       );
+    case "server":
     case "channel":
-      return (
-        <ChannelScreen
-          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ""}`}
-          channel={route.channel}
-          initialMessageId={route.messageId}
-          server={route.server}
-        />
-      );
     case "thread":
-      return (
-        <ChannelScreen
-          key={`${route.server.id}:${route.thread.id}:${route.messageId ?? ""}`}
-          channel={route.thread}
-          initialMessageId={route.messageId}
-          parentChannel={route.parent}
-          server={route.server}
-        />
-      );
+      return <ServerWorkspace key={user?.id} route={route} />;
     case "channel-permissions":
       return (
         <ChannelPermissionsScreen
@@ -306,16 +290,6 @@ function AuthenticatedContent() {
       return <ServerMediaScreen kind={route.kind} server={route.server} />;
     case "server-boosts":
       return <ServerBoostsScreen server={route.server} />;
-    case "server":
-      return (
-        <ServerScreen
-          key={`${route.server.id}:${route.key ?? 0}`}
-          openDefaultChannel={route.openDefaultChannel}
-          openSettings={route.openSettings}
-          server={route.server}
-          settingsBack={route.settingsBack}
-        />
-      );
     case "home":
     default:
       return <HomeScreen />;

@@ -52,3 +52,6 @@ export const Video = Icon;
 export const Volume2 = Icon;
 export const VolumeX = Icon;
 export const X = Icon;
+
+export const Eye = Icon;
+export const EyeOff = Icon;

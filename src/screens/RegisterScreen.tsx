@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -25,7 +26,6 @@ export function RegisterScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const emailRef = useRef<TextInput>(null);
@@ -112,23 +112,17 @@ export function RegisterScreen() {
       />
 
       <Text style={form.label}>Contraseña</Text>
-      <View>
-        <TextInput
-          autoCapitalize="none"
-          autoComplete="new-password"
-          onChangeText={setPassword}
-          onSubmitEditing={handleSubmit}
-          placeholder="Crea una contraseña segura"
-          placeholderTextColor={colors.textMuted}
-          ref={passwordRef}
-          secureTextEntry={!showPassword}
-          style={form.input}
-          value={password}
-        />
-        <Pressable onPress={() => setShowPassword((current) => !current)} style={styles.toggle}>
-          <Text style={styles.toggleText}>{showPassword ? 'Ocultar' : 'Mostrar'}</Text>
-        </Pressable>
-      </View>
+      <PasswordInput
+        accessibilityLabel="Contraseña"
+        autoComplete="new-password"
+        onChangeText={setPassword}
+        onSubmitEditing={handleSubmit}
+        placeholder="Crea una contraseña segura"
+        placeholderTextColor={colors.textMuted}
+        ref={passwordRef}
+        style={form.input}
+        value={password}
+      />
 
       {password.length > 0 && (
         <View style={styles.rules}>
@@ -167,18 +161,6 @@ export function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
-  toggle: {
-    position: 'absolute',
-    right: spacing.md,
-    top: 0,
-    bottom: 0,
-    justifyContent: 'center',
-  },
-  toggleText: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   rules: {
     marginTop: spacing.sm,
     gap: spacing.xs,

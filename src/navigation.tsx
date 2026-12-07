@@ -60,7 +60,13 @@ export type Route =
    * Canal con solo sus ids (historial, push): ChannelLinkScreen resuelve los objetos.
    * Si es un hilo, abre el hilo (desde su canal padre) con scroll a `messageId`.
    */
-  | { name: "channel-link"; serverId: string; channelId: string; messageId?: string; back?: Route }
+  | {
+      name: "channel-link";
+      serverId: string;
+      channelId: string;
+      messageId?: string;
+      back?: Route;
+    }
   /**
    * Servidor con solo su id (push e historial de una transferencia ya resuelta):
    * ServerLinkScreen lo busca entre tus servidores y abre su lista de canales.
@@ -159,7 +165,7 @@ export function sanitizeRevokedRoute(
 
 interface NavigationValue {
   route: Route;
-  go: (route: Route) => void;
+  go: (route: Route, from?: Route) => void;
   registerGuard: (guard: NavigationGuard) => () => void;
   /** Security revocation invalidates server drafts; never keep a revoked route open. */
   exitRevokedServer: (serverId?: string) => void;
@@ -204,8 +210,26 @@ export function NavigationProvider({ children }: PropsWithChildren) {
     };
   }, []);
 
-  const go = useCallback((next: Route) => {
-    const proceed = () => setRoute(sanitizeRevokedRoute(next, revoked.current));
+  const go = useCallback((next: Route, from?: Route) => {
+    if (from && routeRef.current !== from) return;
+    // Conditional redirects cannot overwrite a newer user navigation, even when
+    // both updates are queued before React commits the new route.
+    const proceed = () =>
+      setRoute((current) => {
+        if (from && current !== from) return current;
+        if (
+          current.name === "server" &&
+          next.name === "server" &&
+          current.server.id === next.server.id &&
+          current.key === next.key &&
+          Boolean(current.openDefaultChannel) ===
+            Boolean(next.openDefaultChannel) &&
+          Boolean(current.openSettings) === Boolean(next.openSettings) &&
+          current.settingsBack === next.settingsBack
+        )
+          return current;
+        return sanitizeRevokedRoute(next, revoked.current);
+      });
     if (guard.current)
       guard.current(sanitizeRevokedRoute(next, revoked.current), proceed);
     else proceed();

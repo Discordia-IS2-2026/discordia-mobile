@@ -87,7 +87,7 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
               key={server.id}
               // En el servidor abierto vuelve a la lista de canales; en otro, entra a su canal predeterminado.
               onPress={() =>
-                go({ name: 'server', server, key: Date.now(), openDefaultChannel: !active })
+                go({ name: 'server', server, openDefaultChannel: !active })
               }
               {...serverOptionsPressProps(() => setOptionsServer(server))}
               style={styles.item}
@@ -153,15 +153,16 @@ export function ServerRail({ activeServerId }: ServerRailProps) {
         <ServerNotificationsSheet
           onClose={() => setOptionsServer(null)}
           // Como la flechita: Ajustes del servidor; al cerrarlos vuelve a la pantalla actual.
-          onOpenSettings={() =>
+          onOpenSettings={() => {
+            setOptionsServer(null);
             go({
               name: 'server',
               server: optionsServer,
               key: Date.now(),
               openSettings: true,
               settingsBack: settingsReturnRoute(route),
-            })
-          }
+            });
+          }}
           server={optionsServer}
         />
       ) : null}

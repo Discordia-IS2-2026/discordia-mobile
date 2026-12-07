@@ -67,20 +67,29 @@ export function ReactionEmoji({ emoji, textStyle, size = 22 }: { emoji: string; 
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const found = custom ? resolved[custom.id] : null;
   const name = found?.name ?? custom?.name;
+  // Emoji fonts can draw beyond their nominal em square. Reserve room for
+  // those bounds without changing the layout slot or custom-image fallback.
+  const glyphFontSize = custom ? size : Math.round(size * 0.85);
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       {found && found.url !== failedUrl ? (
         <Image accessibilityLabel={`:${name}:`} onError={() => setFailedUrl(found.url)}
           source={{ uri: found.url }} style={{ width: size, height: size, resizeMode: 'contain' }} />
       ) : (
-        <Text accessibilityLabel={custom ? `:${name}:` : undefined} numberOfLines={1}
-          style={[textStyle, { fontSize: size, lineHeight: size }]}>{custom ? '?' : emoji}</Text>
+        // Keep the layout slot fixed, but let native font metrics determine the
+        // glyph's bounds. A non-shrinking row child is measured at its natural
+        // width rather than wrapping/ellipsizing inside the image-sized slot.
+        <View style={styles.reactionGlyph}>
+          <Text accessibilityLabel={custom ? `:${name}:` : undefined}
+            style={[textStyle, { fontSize: glyphFontSize, lineHeight: undefined, flexShrink: 0 }]}>{custom ? '?' : emoji}</Text>
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  reactionGlyph: { position: 'absolute', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   inline: { width: 32, height: 32, resizeMode: 'contain' },
   link: { color: colors.accentHover, textDecorationLine: 'underline' },
 });

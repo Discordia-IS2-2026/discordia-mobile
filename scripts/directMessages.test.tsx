@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectInvertedColumn } from './invertedCellAssertions';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
@@ -40,7 +41,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
-import { listScrolls, scrollList, setVisibleListKeys } from "./nativeTestHost";
+import { listScrolls, messageListState, scrollList, setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -1277,6 +1278,20 @@ describe("Mobile direct messages", () => {
     await answerConfirmation("Archivo");
     expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
   });
+  it.each([false, true])('keeps the first DM date above its message in one native column (deleted=%s)', async (deleted) => {
+    messages = [
+      { ...initial, deleted, content: deleted ? '' : 'primer mensaje' },
+      { ...initial, messageId: '591d3c50-bccb-11f1-8de9-0242ac120012', content: 'segundo mensaje', createdAt: '2026-10-08T16:00:00.000Z' },
+    ];
+    open();
+    const first = await screen.findByText(deleted ? 'Este mensaje fue eliminado.' : 'primer mensaje');
+    const column = expectInvertedColumn(first);
+    const date = within(column as HTMLElement).getByText('8 de octubre de 2026');
+    expect(date.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const second = expectInvertedColumn(screen.getByText('segundo mensaje'));
+    expect(within(second as HTMLElement).queryByText('8 de octubre de 2026')).toBeNull();
+  });
+
   it("separa los días con la fecha, arriba de los mensajes de su día en la lista invertida", async () => {
     // Mediodía local: el mismo día en cualquier zona horaria.
     const at = (day: number, hour = 12) => new Date(2026, 9, day, hour).toISOString();
@@ -1304,9 +1319,11 @@ describe("Mobile direct messages", () => {
     const morning = screen.getByText("del 9 a la mañana");
     const afternoon = screen.getByText("del 9 a la tarde");
     const day9 = screen.getByText(dayLabel(9));
+    expectInvertedColumn(day9);
     expect(before(day9, morning)).toBe(true);
     expect(before(afternoon, day9)).toBe(true);
     expect(before(screen.getByText(dayLabel(10)), screen.getByText("del 10"))).toBe(true);
+    expectInvertedColumn(screen.getByText(dayLabel(10)));
   });
   describe("scroll al enviar", () => {
     // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
@@ -1323,6 +1340,54 @@ describe("Mobile direct messages", () => {
       await screen.findByText("hola");
     };
     const lastScroll = () => listScrolls[listScrolls.length - 1];
+
+    it("abre directamente en offset cero con anclaje nativo, sin scroll estimado", async () => {
+      listScrolls.length = 0;
+      open();
+      await screen.findByText(initial.content);
+      expect(messageListState.props.inverted).toBe(true);
+      expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      expect(listScrolls.every((scroll) => scroll === "offset:0")).toBe(true);
+    });
+
+    it("solo sigue las nuevas alturas de imágenes y emojis estando cerca del final", async () => {
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 4000);
+      expect(listScrolls).toEqual(["offset:0"]);
+      scrollList(800);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 7000);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("mantiene el destino de un fijado mientras se miden filas de altura variable", async () => {
+      const notice = {
+        ...initial,
+        messageId: "591d3c50-bccb-11f1-8de9-0242ac120099",
+        content: "",
+        system: { type: "pin" as const, pinnedMessageId: initial.messageId },
+      };
+      messages = [initial, fromJuan, notice];
+      setVisibleListKeys([notice.messageId]);
+      open();
+      await screen.findByText("Ver todos los fijados");
+      expectInvertedColumn(screen.getByText('Ver todos los fijados'));
+      listScrolls.length = 0;
+      fireEvent.click(screen.getByRole("link", { name: "un mensaje" }));
+      expect(listScrolls.at(-1)).toBe("index:2");
+      (messageListState.props.onScrollToIndexFailed as (info: unknown) => void)({ index: 2, averageItemLength: 90 });
+      expect(listScrolls.at(-1)).toBe("offset:180");
+      // Un evento intermedio de scroll no debe volver a activar el seguimiento del final.
+      scrollList(0);
+      messageListState.contentSizeChanged?.(390, 5000);
+      expect(listScrolls.at(-1)).toBe("index:2");
+      act(() => setVisibleListKeys([initial.messageId]));
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 8000);
+      expect(listScrolls).toEqual([]);
+    });
 
     it("al enviar y al confirmarse queda abajo, mostrando el mensaje nuevo", async () => {
       const user = userEvent.setup();
@@ -1578,11 +1643,15 @@ describe("Mobile direct messages", () => {
     const user = userEvent.setup();
     open();
     await screen.findByText(initial.content);
+    scrollList(800);
+    listScrolls.length = 0;
     await user.click(
       screen.getByRole("button", { name: "Cargar mensajes anteriores" }),
     );
     expect(await screen.findByText("Mensaje anterior")).toBeVisible();
     expect(screen.getByText(initial.content)).toBeVisible();
+    expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(listScrolls).toEqual([]);
   });
   it("retries an inbox error and keeps history loading errors from enabling send", async () => {
     inboxError = true;
@@ -1665,4 +1734,21 @@ it.each([false, true])('protects unavailable DM reaction additions while allowin
     await waitFor(() => expect(requests.some((request) => request.method === 'DELETE' && request.path.includes('/reactions/'))).toBe(true));
   }
   expect(requests.filter((request) => request.method === 'PUT' && request.path.includes('/reactions/'))).toHaveLength(0);
+});
+
+it.each([false, true])('keeps inline emoji metrics in DMs (animated=%s)', async (animated) => {
+  const id = 'cccccccc-0000-4000-8000-cccccccccccc';
+  const token = `<${animated ? 'a' : ''}:dance:${id}>`;
+  const content = `primera 😀\n${token} final`;
+  const url = `https://media.test/dance.${animated ? 'gif' : 'png'}`;
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'server', name: 'dance', url, animated, available: true}]});
+  messages = [{...initial, content}];
+  open();
+  const image = await screen.findByRole('img', {name: ':dance:'});
+  expect(image).toHaveAttribute('src', url);
+  const paragraph = image.closest('[data-native-style]')!;
+  const style = JSON.parse(paragraph.getAttribute('data-native-style')!);
+  expect(style.lineHeight).toBeUndefined();
+  expect(style.fontSize).toBe(13);
+  expect(style.includeFontPadding).toBe(true);
 });

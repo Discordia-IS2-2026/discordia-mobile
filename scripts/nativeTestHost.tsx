@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle } from "react";
+import { useEffect, useId, useImperativeHandle, useRef } from "react";
 import type { ReactNode, Ref } from "react";
 
 // Host adapters for UI tests: real screen/hooks/navigation, with native primitives
@@ -9,6 +9,7 @@ interface NativeProps {
   accessibilityLabel?: string;
   accessibilityRole?: string;
   onPress?: () => void;
+  onPressIn?: () => void;
   onLongPress?: () => void;
   disabled?: boolean;
   [key: string]: unknown;
@@ -19,11 +20,13 @@ export function View({
   accessible,
   accessibilityLabel,
   accessibilityRole,
+  style,
 }: NativeProps) {
   const role =
     accessibilityRole ?? (accessible && accessibilityLabel ? "img" : undefined);
   return (
-    <div aria-label={accessibilityLabel} role={role}>
+    <div aria-label={accessibilityLabel} role={role}
+      data-native-view-style={style ? JSON.stringify(flattenStyle(style)) : undefined}>
       {children}
     </div>
   );
@@ -31,10 +34,14 @@ export function View({
 export const KeyboardAvoidingView = View;
 export const ScrollView = View;
 /** Un Text con onPress (un link en el mensaje) se toca como en el dispositivo. */
-export function Text({ children, accessibilityRole, accessibilityLabel, onPress }: NativeProps) {
+export function Text({ children, accessibilityRole, accessibilityLabel, onPress, style, numberOfLines, ellipsizeMode, adjustsFontSizeToFit }: NativeProps) {
   return (
     <span
       role={accessibilityRole}
+      data-native-style={style ? JSON.stringify(flattenStyle(style)) : undefined}
+      data-native-number-of-lines={numberOfLines}
+      data-native-ellipsize-mode={ellipsizeMode}
+      data-native-adjusts-font-size-to-fit={adjustsFontSizeToFit === undefined ? undefined : String(adjustsFontSizeToFit)}
       aria-label={accessibilityLabel}
       onClick={
         onPress
@@ -59,6 +66,7 @@ export function Pressable({
   accessibilityState,
   disabled,
   onPress,
+  onPressIn,
   onLongPress,
 }: NativeProps & {
   accessibilityState?: {
@@ -89,6 +97,7 @@ export function Pressable({
       // (un botón que se ve deshabilitado pero avisa al tocarlo). Solo `disabled` bloquea.
       aria-disabled={disabled || accessibilityState?.disabled || undefined}
       tabIndex={disabled ? -1 : 0}
+      onPointerDown={() => { if (!disabled) onPressIn?.(); }}
       onClick={() => {
         if (!disabled) onPress?.();
       }}
@@ -111,17 +120,8 @@ export function Pressable({
 }
 /** Los props de teclado y autocompletado quedan como atributos para poder verificarlos. */
 export function TextInput({
-  accessibilityLabel,
-  value,
-  onChangeText,
-  editable,
-  placeholder,
-  maxLength,
-  autoComplete,
-  autoFocus,
-  keyboardType,
-  textContentType,
-  secureTextEntry,
+  accessibilityLabel, value, onChangeText, editable, placeholder, maxLength, autoComplete,
+  autoFocus, keyboardType, textContentType, secureTextEntry, onSelectionChange, onFocus, onBlur, ref,
 }: {
   accessibilityLabel?: string;
   value?: string;
@@ -134,9 +134,22 @@ export function TextInput({
   keyboardType?: string;
   textContentType?: string;
   secureTextEntry?: boolean;
+  onSelectionChange?: (event: {nativeEvent: {selection: {start: number; end: number}}}) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  ref?: Ref<{focus: () => void; isFocused: () => boolean; setNativeProps: (props: {selection?: {start: number; end: number}}) => void}>;
 }) {
+  const native = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => ({
+    focus: () => native.current?.focus(),
+    isFocused: () => document.activeElement === native.current,
+    setNativeProps: ({selection}) => {
+      if (selection) native.current?.setSelectionRange(selection.start, selection.end);
+    },
+  }), []);
   return (
     <textarea
+      ref={native}
       aria-label={accessibilityLabel}
       value={value}
       disabled={editable === false}
@@ -147,10 +160,14 @@ export function TextInput({
       data-keyboard-type={keyboardType}
       data-text-content-type={textContentType}
       data-secure={secureTextEntry ? "true" : undefined}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onSelect={(event) => onSelectionChange?.({nativeEvent: {selection: {start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd}}})}
       onChange={(event) => onChangeText?.(event.target.value)}
     />
   );
 }
+
 export function Switch({
   accessibilityLabel,
   value,
@@ -197,6 +214,12 @@ type ListScrollEvent = {
  * `scrollToEnd` de la FlatList, que estima la última fila) o "end" (el del ScrollView).
  */
 export const listScrolls: string[] = [];
+/** Native list configuration and layout events, exposed without simulating native pixels. */
+export const messageListState = {
+  props: {} as Record<string, unknown>,
+  data: [] as readonly unknown[],
+  contentSizeChanged: undefined as undefined | ((width: number, height: number) => void),
+};
 let lastListOnScroll: ((event: ListScrollEvent) => void) | undefined;
 /** Simula que el usuario scrolleó la última lista montada hasta `y`. */
 export function scrollList(y: number) {
@@ -213,16 +236,20 @@ export function FlatList<T>({
   renderItem,
   keyExtractor,
   ListEmptyComponent,
+  ListHeaderComponent,
   ListFooterComponent,
   onViewableItemsChanged,
   onContentSizeChange,
   onScroll,
   ref,
+  ...positionProps
 }: {
+  [key: string]: unknown;
   data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
   keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
+  ListHeaderComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
   onContentSizeChange?: (width: number, height: number) => void;
   onScroll?: (event: ListScrollEvent) => void;
@@ -243,6 +270,9 @@ export function FlatList<T>({
     getNativeScrollRef: () => ({ scrollToEnd: () => listScrolls.push("end") }),
   }));
   lastListOnScroll = onScroll;
+  messageListState.props = positionProps;
+  messageListState.data = data;
+  messageListState.contentSizeChanged = onContentSizeChange;
   // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
   const rowKeys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join("|");
   useEffect(() => {
@@ -269,9 +299,11 @@ export function FlatList<T>({
   }, [data, keyExtractor, onViewableItemsChanged]);
   return (
     <div>
+      {ListHeaderComponent}
       {data.length
         ? data.map((item, index) => (
-            <div key={keyExtractor?.(item, index) ?? index}>
+            <div key={keyExtractor?.(item, index) ?? index}
+              data-native-list-cell={positionProps.inverted ? 'inverted' : 'normal'}>
               {renderItem({ item, index })}
             </div>
           ))
@@ -313,9 +345,14 @@ export const Platform = {
   select: <T,>(options: { android?: T; default?: T }) =>
     options.android ?? options.default,
 };
+function flattenStyle(style: unknown): Record<string, unknown> | undefined {
+  if (!style) return undefined;
+  if (Array.isArray(style)) return Object.assign({}, ...style.map(flattenStyle));
+  return style as Record<string, unknown>;
+}
 export const StyleSheet = {
   create: <T,>(styles: T) => styles,
-  flatten: (style: unknown) => style,
+  flatten: flattenStyle,
   absoluteFill: {},
 };
 

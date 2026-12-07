@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -388,7 +389,7 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
         </Text>
         <Text style={styles.paragraph}>{copyByFlow.description}</Text>
         <Text style={styles.label}>Contraseña</Text>
-        <TextInput
+        <PasswordInput
           accessibilityLabel="Contraseña"
           autoCapitalize="none"
           autoComplete="current-password"
@@ -401,7 +402,6 @@ export function SecurityScreen({ back }: SecurityScreenProps) {
           onSubmitEditing={submitPassword}
           placeholder="••••••••"
           placeholderTextColor={colors.textMuted}
-          secureTextEntry
           style={styles.input}
           textContentType="password"
           value={password}

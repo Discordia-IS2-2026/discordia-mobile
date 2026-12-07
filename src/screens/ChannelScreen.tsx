@@ -119,7 +119,7 @@ import { PinnedMessagesSheet } from '../components/PinnedMessagesSheet';
 import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
 import { ScreenBackButton } from '../components/ScreenBackButton';
-import { ServerRail } from '../components/ServerRail';
+import { ServerRailSlot } from '../components/ServerFrame';
 import { ChannelOptionsSheet } from '../components/ChannelOptionsSheet';
 import {
   ArrowLeftIcon,
@@ -673,47 +673,50 @@ export function ChannelScreen({ channel, server, initialMessageId, parentChannel
   // During a transient refresh, keep the mounted editor and its draft intact.
   if (!access.verified || !visibleChannel) {
     return (
-      <View
-        style={[
-          styles.container,
-          {
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-          },
-        ]}
-      >
-        <ScreenBackButton onPress={goBack} />
-        <View style={styles.accessState}>
-          {access.error ? (
-            <>
-              <Text accessibilityRole="alert" style={styles.accessError}>
-                {access.error}
-              </Text>
-              {!access.verified && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void access.refresh(true)}
-                  style={({ pressed }) => [
-                    styles.accessRetryButton,
-                    pressed && styles.accessRetryButtonPressed,
-                  ]}
-                >
-                  <Text style={styles.accessRetryText}>Reintentar comprobación</Text>
-                </Pressable>
-              )}
-            </>
-          ) : (
-            <>
-              <ActivityIndicator
-                accessibilityLabel="Cargando canal"
-                color={colors.accent}
-                size="large"
-              />
-              <Text style={styles.accessLoadingText}>Cargando canal...</Text>
-            </>
-          )}
+      <View style={styles.shell}>
+        <ServerRailSlot serverId={server.id} />
+        <View
+          style={[
+            styles.container,
+            {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            },
+          ]}
+        >
+          <ScreenBackButton onPress={goBack} />
+          <View style={styles.accessState}>
+            {access.error ? (
+              <>
+                <Text accessibilityRole="alert" style={styles.accessError}>
+                  {access.error}
+                </Text>
+                {!access.verified && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void access.refresh(true)}
+                    style={({ pressed }) => [
+                      styles.accessRetryButton,
+                      pressed && styles.accessRetryButtonPressed,
+                    ]}
+                  >
+                    <Text style={styles.accessRetryText}>Reintentar comprobación</Text>
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <>
+                <ActivityIndicator
+                  accessibilityLabel="Cargando canal"
+                  color={colors.accent}
+                  size="large"
+                />
+                <Text style={styles.accessLoadingText}>Cargando canal...</Text>
+              </>
+            )}
+          </View>
         </View>
       </View>
     );
@@ -1216,21 +1219,16 @@ function AuthorizedChannelScreen({
   // Si la lista sigue el final: se apaga al scrollear lejos de abajo (leyendo viejos) y se
   // prende al enviar, porque el mensaje propio siempre se muestra.
   const stickToBottom = useRef(true);
-  /**
-   * Al final REAL del contenido. No `FlatList.scrollToEnd`: ese calcula dónde está la
-   * última fila con alturas estimadas y, si no está medida (el mensaje recién enviado, o
-   * el confirmado, que entra con otra key), usa alto promedio × índice e ignora la
-   * cabecera: en un canal largo eso cae muy arriba, en un mensaje viejo. El ScrollView
-   * de abajo usa el tamaño medido del contenido.
-   */
-  const scrollToLatest = () => {
-    // Una FlatList vertical siempre está sobre un ScrollView (el tipo admite también un View).
-    const scrollView = listRef.current?.getNativeScrollRef() as ScrollView | null | undefined;
-    scrollView?.scrollToEnd({ animated: false });
-  };
+  // Como en DMs, el offset 0 de la lista invertida ya es el final real:
+  // no hace falta dibujar el inicio del historial y después buscar el fondo.
+  const scrollToLatest = () =>
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  const pendingJumpRef = useRef<string | null>(null);
   const focusedMessageRef = useRef<string | null>(null);
   const alignedMessageRef = useRef<string | null>(null);
-  const focusRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [visibleTarget, setVisibleTarget] = useState<string | null>(null);
+  const initialTargetRef = useRef(initialMessageId);
+  initialTargetRef.current = initialMessageId;
   // Hoja de emojis del composer (Emojis · Personalizados · GIFs); null = cerrada.
   const [pickerTab, setPickerTab] = useState<ComposerPickerTab | null>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -1243,39 +1241,42 @@ function AuthorizedChannelScreen({
     ? (messages.find((item) => item.messageId === votersMessageId)?.poll ?? null)
     : null;
 
-  useEffect(() => () => {
-    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
-  }, []);
-
   const centerFocusedMessage = (index: number) => {
-    if (!initialMessageId || index < 0) return;
+    const target = initialTargetRef.current;
+    if (!target || index < 0) return;
     stickToBottom.current = false;
-    focusedMessageRef.current = initialMessageId;
+    focusedMessageRef.current = target;
     listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
   };
   const onViewableMessagesChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    if (!initialMessageId || alignedMessageRef.current === initialMessageId) return;
+    const jump = viewableItems.find((entry) =>
+      entry.isViewable && (entry.item as Message).messageId === pendingJumpRef.current,
+    );
+    if (jump?.index != null) {
+      pendingJumpRef.current = null;
+      listRef.current?.scrollToIndex({ index: jump.index, animated: false, viewPosition: 0.5 });
+    }
+    const targetId = initialTargetRef.current;
+    if (!targetId || alignedMessageRef.current === targetId) return;
     const target = viewableItems.find((entry) =>
-      (entry.item as Message).messageId === initialMessageId,
+      entry.isViewable && (entry.item as Message).messageId === targetId,
     );
     if (target?.index == null) return;
-    alignedMessageRef.current = initialMessageId;
-    if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
-    focusRetryRef.current = null;
+    alignedMessageRef.current = targetId;
     centerFocusedMessage(target.index);
+    setVisibleTarget(targetId);
   }).current;
 
   const rows: Message[] = [...pending.map((p) => ({ ...p } as unknown as Message)), ...messages];
-  // Los pendientes son lo más nuevo: van primero acá y, dados vuelta, al final de la
-  // lista (que no está invertida: se dibuja de lo más viejo a lo más nuevo).
+  // Lista invertida, como en DMs: los pendientes y mensajes más nuevos van primero.
   const newestFirst: Message[] = [
     ...pending.map((p) => ({ ...p }) as unknown as Message).reverse(),
     ...messages.slice().reverse(),
   ];
-  const oldestFirst: Message[] = [...newestFirst].reverse();
   const focusIndex = initialMessageId
-    ? oldestFirst.findIndex((row) => row.messageId === initialMessageId)
+    ? newestFirst.findIndex((row) => row.messageId === initialMessageId)
     : -1;
+  const awaitingInitialTarget = Boolean(initialMessageId && focusIndex >= 0 && visibleTarget !== initialMessageId);
 
   // Avisos del sistema: "X inició un hilo" en el canal; en el hilo, los renombres
   // y las resoluciones (resolver, destacar una respuesta, reabrir).
@@ -1554,19 +1555,20 @@ function AuthorizedChannelScreen({
 
   /** Cita: scroll al original si está cargado; si no, se abre el canal alrededor de él. */
   const jumpToMessage = (messageId: string) => {
-    const index = oldestFirst.findIndex((row) => row.messageId === messageId);
+    const index = newestFirst.findIndex((row) => row.messageId === messageId);
     if (index < 0) {
       go({ name: 'channel', channel, server, messageId });
       return;
     }
     stickToBottom.current = false;
+    pendingJumpRef.current = messageId;
     listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     setFlashId(messageId);
   };
 
   /** Respuesta destacada: scroll si está cargada; si no, se abre el hilo alrededor de ella. */
   const jumpToAcceptedAnswer = (messageId: string) => {
-    if (parentChannel && !oldestFirst.some((row) => row.messageId === messageId)) {
+    if (parentChannel && !newestFirst.some((row) => row.messageId === messageId)) {
       go({ name: 'thread', thread: channel, parent: parentChannel, server, messageId });
       return;
     }
@@ -1653,6 +1655,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    pendingJumpRef.current = null;
     stickToBottom.current = true;
     try {
       await send(content, { ...reply, attachments });
@@ -1679,6 +1682,7 @@ function AuthorizedChannelScreen({
         }
       : undefined;
     setReplying(null);
+    pendingJumpRef.current = null;
     stickToBottom.current = true;
     try {
       await send('', { ...reply, gif });
@@ -1689,7 +1693,7 @@ function AuthorizedChannelScreen({
 
   return (
     <View style={styles.shell}>
-      <ServerRail activeServerId={server.id} />
+      <ServerRailSlot serverId={server.id} />
       <KeyboardAvoidingView
         // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
         // así que el padding es lo que sube el composer por encima del teclado.
@@ -1703,7 +1707,7 @@ function AuthorizedChannelScreen({
               accessibilityLabel="Volver al canal"
               onPress={() => {
                 if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
-                else go({ name: 'server', server, key: Date.now() });
+                else go({ name: 'server', server });
               }}
               style={styles.hashButton}
             >
@@ -1712,7 +1716,7 @@ function AuthorizedChannelScreen({
           ) : (
             <Pressable
               accessibilityLabel="Canales del servidor"
-              onPress={() => go({ name: 'server', server, key: Date.now() })}
+              onPress={() => go({ name: 'server', server })}
               style={styles.hashButton}
             >
               <HashIcon size={20} strokeWidth={1.5} />
@@ -1723,7 +1727,7 @@ function AuthorizedChannelScreen({
               if (isThread) {
                 if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
               } else {
-                go({ name: 'server', server, key: Date.now() });
+                go({ name: 'server', server });
               }
             }}
             {...(isThread
@@ -1915,38 +1919,51 @@ function AuthorizedChannelScreen({
 
       <FlatList
         contentContainerStyle={styles.list}
-        data={oldestFirst}
+        data={newestFirst}
+        inverted
+        // No anclar la bienvenida vacía antes de que llegue la primera página.
+        maintainVisibleContentPosition={newestFirst.length > 0 ? { minIndexForVisible: 0 } : undefined}
+        // Al abrir desde una búsqueda, no mostrar el presente antes del destino.
+        style={awaitingInitialTarget ? { opacity: 0 } : undefined}
+        pointerEvents={awaitingInitialTarget ? 'none' : 'auto'}
+        accessibilityElementsHidden={awaitingInitialTarget}
+        importantForAccessibility={awaitingInitialTarget ? 'no-hide-descendants' : 'auto'}
         initialNumToRender={initialMessageId ? 60 : 10}
         keyExtractor={(row, index) => row.messageId ?? `pending-${index}`}
         onContentSizeChange={() => {
+          const jumpIndex = newestFirst.findIndex((row) => row.messageId === pendingJumpRef.current);
+          if (jumpIndex >= 0) {
+            listRef.current?.scrollToIndex({ index: jumpIndex, animated: false, viewPosition: 0.5 });
+            return;
+          }
           if (initialMessageId && focusIndex >= 0 && focusedMessageRef.current !== initialMessageId) {
             centerFocusedMessage(focusIndex);
             return;
           }
-          if (stickToBottom.current) scrollToLatest();
+          if (stickToBottom.current && (!initialMessageId || alignedMessageRef.current === initialMessageId)) scrollToLatest();
         }}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
-          focusedMessageRef.current = null;
-          alignedMessageRef.current = null;
+          if (!pendingJumpRef.current) {
+            focusedMessageRef.current = null;
+            alignedMessageRef.current = null;
+          }
           listRef.current?.scrollToOffset({ offset: Math.max(0, index * averageItemLength), animated: false });
-          if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
-          focusRetryRef.current = setTimeout(() => {
-            centerFocusedMessage(index);
-          }, 150);
+          // Reintentar cuando se mida la fila o cambie el contenido, sin temporizadores.
         }}
+        onScrollBeginDrag={() => { pendingJumpRef.current = null; }}
         onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          stickToBottom.current =
-            contentOffset.y + layoutMeasurement.height >= contentSize.height - 140;
+          if (!pendingJumpRef.current) {
+            stickToBottom.current = event.nativeEvent.contentOffset.y <= 140;
+          }
         }}
         onViewableItemsChanged={onViewableMessagesChanged}
-        onStartReached={() => {
-          if (hasMore && !isLoadingOlder) void loadOlder();
+        onEndReached={() => {
+          if (hasMore && !isLoading && !isLoadingOlder && !olderError) void loadOlder();
         }}
-        onStartReachedThreshold={0.4}
+        onEndReachedThreshold={0.4}
         ref={listRef}
         scrollEventThrottle={16}
-        ListHeaderComponent={
+        ListFooterComponent={
           <View style={styles.welcome}>
             <LinearGradient
               colors={['#8b5cf6', '#c026d3']}
@@ -1999,14 +2016,16 @@ function AuthorizedChannelScreen({
           // Separador del día (como la web): dentro de la celda del primer mensaje de cada
           // día, arriba de sus avisos. Así no cambian ni los índices ni las keys de la lista.
           const day = rowDay(item);
-          const dayDivider = startsDay(day, index > 0 ? rowDay(oldestFirst[index - 1]) : null) ? (
+          const dayDivider = startsDay(day, index + 1 < newestFirst.length ? rowDay(newestFirst[index + 1]) : null) ? (
             <DayDivider day={day} />
           ) : null;
 
           // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
+          // A single native column isolates date/notices/message ordering from
+          // the inverted FlatList cell's column-reverse layout.
           if (!pendingItem && 'system' in resolved && resolved.system) {
             return (
-              <>
+              <View style={{ flexDirection: 'column' }}>
                 {dayDivider}
                 {notices?.map(renderNotice)}
                 {!resolved.deleted && (
@@ -2020,12 +2039,12 @@ function AuthorizedChannelScreen({
                     scope="este canal"
                   />
                 )}
-              </>
+              </View>
             );
           }
 
           return (
-            <>
+            <View style={{ flexDirection: 'column' }}>
               {dayDivider}
               {notices?.map(renderNotice)}
               <MessageRow
@@ -2043,12 +2062,13 @@ function AuthorizedChannelScreen({
                   'messageId' in resolved &&
                   resolved.messageId === acceptedMessageId
                 }
-                onLayout={'messageId' in resolved && resolved.messageId === initialMessageId ? () => {
-                  if (focusRetryRef.current) clearTimeout(focusRetryRef.current);
-                  focusRetryRef.current = setTimeout(() => {
-                    if (alignedMessageRef.current !== initialMessageId) centerFocusedMessage(index);
-                  }, 100);
-                } : undefined}
+                onLayout={() => {
+                  if ('messageId' in resolved && resolved.messageId === pendingJumpRef.current) {
+                    listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+                  } else if ('messageId' in resolved && resolved.messageId === initialMessageId && alignedMessageRef.current !== initialMessageId) {
+                    centerFocusedMessage(index);
+                  }
+                }}
                 authorName={fullAuthorName(
                   authorId ?? '?',
                   user?.id ?? null,
@@ -2099,10 +2119,10 @@ function AuthorizedChannelScreen({
                   }
                 />
               )}
-            </>
+            </View>
           );
         }}
-        ListFooterComponent={
+        ListHeaderComponent={
           pending.length === 0 && placedNotices.trailing.length > 0 ? (
             <View>{placedNotices.trailing.map(renderNotice)}</View>
           ) : null
