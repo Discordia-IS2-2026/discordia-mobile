@@ -829,12 +829,13 @@ function DirectChat({
               />
             );
           })();
-          if (!divider) return row;
+          // Inverted FlatList cells use column-reverse. Keep their contents in
+          // one native column so the date stays above the message.
           return (
-            <>
+            <View style={{ flexDirection: 'column' }}>
               {divider}
               {row}
-            </>
+            </View>
           );
         }}
       />

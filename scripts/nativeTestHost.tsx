@@ -302,7 +302,8 @@ export function FlatList<T>({
       {ListHeaderComponent}
       {data.length
         ? data.map((item, index) => (
-            <div key={keyExtractor?.(item, index) ?? index}>
+            <div key={keyExtractor?.(item, index) ?? index}
+              data-native-list-cell={positionProps.inverted ? 'inverted' : 'normal'}>
               {renderItem({ item, index })}
             </div>
           ))

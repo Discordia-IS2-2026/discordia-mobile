@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectInvertedColumn } from './invertedCellAssertions';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
@@ -1277,6 +1278,20 @@ describe("Mobile direct messages", () => {
     await answerConfirmation("Archivo");
     expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
   });
+  it.each([false, true])('keeps the first DM date above its message in one native column (deleted=%s)', async (deleted) => {
+    messages = [
+      { ...initial, deleted, content: deleted ? '' : 'primer mensaje' },
+      { ...initial, messageId: '591d3c50-bccb-11f1-8de9-0242ac120012', content: 'segundo mensaje', createdAt: '2026-10-08T16:00:00.000Z' },
+    ];
+    open();
+    const first = await screen.findByText(deleted ? 'Este mensaje fue eliminado.' : 'primer mensaje');
+    const column = expectInvertedColumn(first);
+    const date = within(column as HTMLElement).getByText('8 de octubre de 2026');
+    expect(date.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const second = expectInvertedColumn(screen.getByText('segundo mensaje'));
+    expect(within(second as HTMLElement).queryByText('8 de octubre de 2026')).toBeNull();
+  });
+
   it("separa los días con la fecha, arriba de los mensajes de su día en la lista invertida", async () => {
     // Mediodía local: el mismo día en cualquier zona horaria.
     const at = (day: number, hour = 12) => new Date(2026, 9, day, hour).toISOString();
@@ -1304,9 +1319,11 @@ describe("Mobile direct messages", () => {
     const morning = screen.getByText("del 9 a la mañana");
     const afternoon = screen.getByText("del 9 a la tarde");
     const day9 = screen.getByText(dayLabel(9));
+    expectInvertedColumn(day9);
     expect(before(day9, morning)).toBe(true);
     expect(before(afternoon, day9)).toBe(true);
     expect(before(screen.getByText(dayLabel(10)), screen.getByText("del 10"))).toBe(true);
+    expectInvertedColumn(screen.getByText(dayLabel(10)));
   });
   describe("scroll al enviar", () => {
     // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
@@ -1356,6 +1373,7 @@ describe("Mobile direct messages", () => {
       setVisibleListKeys([notice.messageId]);
       open();
       await screen.findByText("Ver todos los fijados");
+      expectInvertedColumn(screen.getByText('Ver todos los fijados'));
       listScrolls.length = 0;
       fireEvent.click(screen.getByRole("link", { name: "un mensaje" }));
       expect(listScrolls.at(-1)).toBe("index:2");

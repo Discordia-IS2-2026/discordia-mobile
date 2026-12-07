@@ -2021,9 +2021,11 @@ function AuthorizedChannelScreen({
           ) : null;
 
           // Aviso del sistema ("X fijó un mensaje"); uno borrado no se muestra.
+          // A single native column isolates date/notices/message ordering from
+          // the inverted FlatList cell's column-reverse layout.
           if (!pendingItem && 'system' in resolved && resolved.system) {
             return (
-              <>
+              <View style={{ flexDirection: 'column' }}>
                 {dayDivider}
                 {notices?.map(renderNotice)}
                 {!resolved.deleted && (
@@ -2037,12 +2039,12 @@ function AuthorizedChannelScreen({
                     scope="este canal"
                   />
                 )}
-              </>
+              </View>
             );
           }
 
           return (
-            <>
+            <View style={{ flexDirection: 'column' }}>
               {dayDivider}
               {notices?.map(renderNotice)}
               <MessageRow
@@ -2117,7 +2119,7 @@ function AuthorizedChannelScreen({
                   }
                 />
               )}
-            </>
+            </View>
           );
         }}
         ListHeaderComponent={

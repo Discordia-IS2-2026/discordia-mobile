@@ -1,4 +1,5 @@
 import { rememberReaction } from '../src/recentReactions';
+import { expectInvertedColumn } from './invertedCellAssertions';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -201,6 +202,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it.each([false, true])('keeps date, thread notices, message and thread card in one native column (deleted=%s)', async (deleted) => {
+  const first = { ...mine, content: deleted ? '' : 'primero', deleted, createdAt: '2026-10-20T12:00:00Z' };
+  const second = { ...message('m2', OTHER, 'segundo'), createdAt: '2026-10-20T14:00:00Z' };
+  vi.mocked(serversApi.listThreads).mockResolvedValue(['Hilo uno', 'Hilo dos'].map((name, index) => ({
+    ...channelWith(['VIEW_CHANNEL']), id: `thread-${index}`, type: 'THREAD' as const,
+    parentChannelId: 'channel', name, ownerId: ME,
+    createdAt: `2026-10-20T10:0${index}:00Z`,
+    archived: false, archivedAt: null, sourceMessageId: index === 0 ? first.messageId : null,
+    resolved: false, resolvedAt: null, acceptedMessageId: null,
+    renames: [], resolutionEvents: [],
+  })));
+  open([first, second]);
+  const text = await screen.findByText(deleted ? 'Mensaje eliminado.' : 'primero');
+  await screen.findByText('Hilo dos');
+  const column = expectInvertedColumn(text);
+  const date = within(column as HTMLElement).getByText('20 de octubre de 2026');
+  const notices = column.querySelectorAll('[role="text"]');
+  expect(notices).toHaveLength(2);
+  expect(notices[0]).toHaveTextContent('Hilo uno');
+  expect(notices[1]).toHaveTextContent('Hilo dos');
+  for (const [before, after] of [[date, notices[0]], [notices[0], notices[1]], [notices[1], text]]) {
+    expect(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  }
+  expect(within(column as HTMLElement).getByRole('button', { name: /Hilo uno/ })).toBeInTheDocument();
+  const next = expectInvertedColumn(screen.getByText('segundo'));
+  expect(within(next as HTMLElement).queryByText('20 de octubre de 2026')).toBeNull();
+});
+
+it('keeps pin notices and their date in one native column', async () => {
+  open([{ ...mine, content: '', createdAt: '2026-10-20T12:00:00Z', system: { type: 'pin', pinnedMessageId: 'target' } }]);
+  const text = await screen.findByText('Ver todos los fijados');
+  const column = expectInvertedColumn(text);
+  const date = within(column as HTMLElement).getByText('20 de octubre de 2026');
+  expect(date.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 });
 
 describe('acciones sobre un mensaje de canal', () => {
