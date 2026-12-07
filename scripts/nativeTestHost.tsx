@@ -20,11 +20,13 @@ export function View({
   accessible,
   accessibilityLabel,
   accessibilityRole,
+  style,
 }: NativeProps) {
   const role =
     accessibilityRole ?? (accessible && accessibilityLabel ? "img" : undefined);
   return (
-    <div aria-label={accessibilityLabel} role={role}>
+    <div aria-label={accessibilityLabel} role={role}
+      data-native-view-style={style ? JSON.stringify(flattenStyle(style)) : undefined}>
       {children}
     </div>
   );
@@ -32,11 +34,14 @@ export function View({
 export const KeyboardAvoidingView = View;
 export const ScrollView = View;
 /** Un Text con onPress (un link en el mensaje) se toca como en el dispositivo. */
-export function Text({ children, accessibilityRole, accessibilityLabel, onPress, style }: NativeProps) {
+export function Text({ children, accessibilityRole, accessibilityLabel, onPress, style, numberOfLines, ellipsizeMode, adjustsFontSizeToFit }: NativeProps) {
   return (
     <span
       role={accessibilityRole}
       data-native-style={style ? JSON.stringify(flattenStyle(style)) : undefined}
+      data-native-number-of-lines={numberOfLines}
+      data-native-ellipsize-mode={ellipsizeMode}
+      data-native-adjusts-font-size-to-fit={adjustsFontSizeToFit === undefined ? undefined : String(adjustsFontSizeToFit)}
       aria-label={accessibilityLabel}
       onClick={
         onPress
