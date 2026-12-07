@@ -1278,6 +1278,24 @@ describe("Mobile direct messages", () => {
     await answerConfirmation("Archivo");
     expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
   });
+  it('opens and closes an attachment viewer without changing the DM history or its scroll', async () => {
+    messages = [{ ...initial, attachments: [{ url: 'https://storage.test/dm.jpeg', name: 'privada.jpeg', contentType: 'image/jpeg', sizeBytes: 100 }] }];
+    open();
+    const image = await screen.findByRole('img', { name: 'privada.jpeg' });
+    await act(async () => {});
+    scrollList(800);
+    const data = messageListState.data;
+    listScrolls.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir privada.jpeg' }));
+    expect(screen.getByLabelText('Imagen ampliada')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar visor' }));
+    expect(screen.queryByLabelText('Imagen ampliada')).toBeNull();
+    expect(screen.getByRole('img', { name: 'privada.jpeg' })).toBe(image);
+    expect(messageListState.data).toEqual(data);
+    expect(messageListState.props.inverted).toBe(true);
+    expect(listScrolls).toEqual([]);
+  });
+
   it.each([false, true])('keeps the first DM date above its message in one native column (deleted=%s)', async (deleted) => {
     messages = [
       { ...initial, deleted, content: deleted ? '' : 'primer mensaje' },
