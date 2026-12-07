@@ -17,7 +17,6 @@ import {
 
 import {
   clearServerPermissionsCache,
-  defaultServerChannel,
   getUserErrorMessage,
   invitesApi,
   serversApi,
@@ -46,7 +45,7 @@ import { useNav } from "../navigation";
 import type { Route } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
-import { ServerRail } from "../components/ServerRail";
+import { ServerRailSlot } from "../components/ServerFrame";
 import {
   ChevronDownIcon,
   HashIcon,
@@ -83,8 +82,6 @@ import { decorateVoiceRows } from "../voice/voiceLogic";
 
 interface ServerScreenProps {
   server: ServerSummary;
-  /** Recién entrado al servidor: abrir su canal predeterminado. */
-  openDefaultChannel?: boolean;
   /** Abrir Ajustes del servidor al entrar ("Ajustes del servidor" de la hoja del long press). */
   openSettings?: boolean;
   /** Con openSettings: a dónde vuelve al cerrar los ajustes. */
@@ -769,7 +766,6 @@ function CreateCategoryModal({
 
 export function ServerScreen({
   server: routeServer,
-  openDefaultChannel = false,
   openSettings = false,
   settingsBack,
 }: ServerScreenProps) {
@@ -913,30 +909,6 @@ export function ServerScreen({
     };
   }, [reloadCategories]);
 
-  // Al entrar al servidor se abre #general o, si no existe, el primer canal de
-  // texto del listado (mismo criterio que la web). Una sola vez por entrada: al
-  // volver desde el canal se queda en la lista.
-  const openedDefault = useRef(false);
-  useEffect(() => {
-    if (!openDefaultChannel || openedDefault.current) return;
-    if (!access.verified || access.refreshing || isLoading) return;
-    openedDefault.current = true;
-    if (access.error || error) return;
-    const landing = defaultServerChannel(channels, categories);
-    if (landing) go({ name: "channel", channel: landing, server });
-  }, [
-    openDefaultChannel,
-    access.verified,
-    access.refreshing,
-    access.error,
-    isLoading,
-    error,
-    channels,
-    categories,
-    go,
-    server,
-  ]);
-
   const orderRefresh = useRef<() => void>(() => {});
   useServerOrderRealtime(
     server.id,
@@ -995,7 +967,7 @@ export function ServerScreen({
 
   return (
     <View style={styles.shell}>
-      <ServerRail activeServerId={server.id} />
+      <ServerRailSlot serverId={server.id} />
       <View style={styles.container}>
         <View
           style={[

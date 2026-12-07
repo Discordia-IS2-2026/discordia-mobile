@@ -233,7 +233,7 @@ export function HomeScreen() {
               <Pressable
                 accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
                 onPress={() =>
-                  go({ name: 'server', server: item, key: Date.now(), openDefaultChannel: true })
+                  go({ name: 'server', server: item, openDefaultChannel: true })
                 }
                 {...serverOptionsPressProps(() => setOptionsServer(item))}
                 style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}

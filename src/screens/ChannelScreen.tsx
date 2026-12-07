@@ -119,7 +119,7 @@ import { PinnedMessagesSheet } from '../components/PinnedMessagesSheet';
 import { PinNotice } from '../components/PinNotice';
 import { NotificationBell } from '../components/NotificationBell';
 import { ScreenBackButton } from '../components/ScreenBackButton';
-import { ServerRail } from '../components/ServerRail';
+import { ServerRailSlot } from '../components/ServerFrame';
 import { ChannelOptionsSheet } from '../components/ChannelOptionsSheet';
 import {
   ArrowLeftIcon,
@@ -673,47 +673,50 @@ export function ChannelScreen({ channel, server, initialMessageId, parentChannel
   // During a transient refresh, keep the mounted editor and its draft intact.
   if (!access.verified || !visibleChannel) {
     return (
-      <View
-        style={[
-          styles.container,
-          {
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-            paddingLeft: insets.left,
-            paddingRight: insets.right,
-          },
-        ]}
-      >
-        <ScreenBackButton onPress={goBack} />
-        <View style={styles.accessState}>
-          {access.error ? (
-            <>
-              <Text accessibilityRole="alert" style={styles.accessError}>
-                {access.error}
-              </Text>
-              {!access.verified && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void access.refresh(true)}
-                  style={({ pressed }) => [
-                    styles.accessRetryButton,
-                    pressed && styles.accessRetryButtonPressed,
-                  ]}
-                >
-                  <Text style={styles.accessRetryText}>Reintentar comprobación</Text>
-                </Pressable>
-              )}
-            </>
-          ) : (
-            <>
-              <ActivityIndicator
-                accessibilityLabel="Cargando canal"
-                color={colors.accent}
-                size="large"
-              />
-              <Text style={styles.accessLoadingText}>Cargando canal...</Text>
-            </>
-          )}
+      <View style={styles.shell}>
+        <ServerRailSlot serverId={server.id} />
+        <View
+          style={[
+            styles.container,
+            {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            },
+          ]}
+        >
+          <ScreenBackButton onPress={goBack} />
+          <View style={styles.accessState}>
+            {access.error ? (
+              <>
+                <Text accessibilityRole="alert" style={styles.accessError}>
+                  {access.error}
+                </Text>
+                {!access.verified && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void access.refresh(true)}
+                    style={({ pressed }) => [
+                      styles.accessRetryButton,
+                      pressed && styles.accessRetryButtonPressed,
+                    ]}
+                  >
+                    <Text style={styles.accessRetryText}>Reintentar comprobación</Text>
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <>
+                <ActivityIndicator
+                  accessibilityLabel="Cargando canal"
+                  color={colors.accent}
+                  size="large"
+                />
+                <Text style={styles.accessLoadingText}>Cargando canal...</Text>
+              </>
+            )}
+          </View>
         </View>
       </View>
     );
@@ -1690,7 +1693,7 @@ function AuthorizedChannelScreen({
 
   return (
     <View style={styles.shell}>
-      <ServerRail activeServerId={server.id} />
+      <ServerRailSlot serverId={server.id} />
       <KeyboardAvoidingView
         // En Android con edge-to-edge adjustResize ya no redimensiona la ventana,
         // así que el padding es lo que sube el composer por encima del teclado.
@@ -1704,7 +1707,7 @@ function AuthorizedChannelScreen({
               accessibilityLabel="Volver al canal"
               onPress={() => {
                 if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
-                else go({ name: 'server', server, key: Date.now() });
+                else go({ name: 'server', server });
               }}
               style={styles.hashButton}
             >
@@ -1713,7 +1716,7 @@ function AuthorizedChannelScreen({
           ) : (
             <Pressable
               accessibilityLabel="Canales del servidor"
-              onPress={() => go({ name: 'server', server, key: Date.now() })}
+              onPress={() => go({ name: 'server', server })}
               style={styles.hashButton}
             >
               <HashIcon size={20} strokeWidth={1.5} />
@@ -1724,7 +1727,7 @@ function AuthorizedChannelScreen({
               if (isThread) {
                 if (parentChannel) go({ name: 'channel', channel: parentChannel, server });
               } else {
-                go({ name: 'server', server, key: Date.now() });
+                go({ name: 'server', server });
               }
             }}
             {...(isThread
