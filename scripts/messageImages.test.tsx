@@ -3,17 +3,31 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Linking, Platform, listScrolls } from './nativeTestHost';
 import { MessageAttachments, pendingAttachments, sentAttachments } from '../src/components/MessageAttachments';
 import { exportAttachmentImage } from '../src/components/attachmentImageFiles';
-import { boundImage, fitImage, moveImage } from '../src/components/attachmentImageGeometry';
+import { boundImage, fitImage, moveImage, zoomImageAt } from '../src/components/attachmentImageGeometry';
 import { ForwardedFrame } from '../src/components/ForwardedFrame';
 
-const gestures = vi.hoisted(() => ({ handlers: null as import('react-native').PanResponderCallbacks | null }));
-vi.mock('react-native', async () => ({
-  ...await import('./nativeTestHost'),
-  PanResponder: { create: (handlers: import('react-native').PanResponderCallbacks) => {
-    gestures.handlers = handlers;
-    return { panHandlers: {} };
-  } },
+const gestures = vi.hoisted(() => ({
+  native: null as ReturnType<typeof import('react-native').PanResponder.create> | null,
+  layout: null as ((event: import('react-native').LayoutChangeEvent) => void) | null,
+  origin: { x: 0, y: 0 },
 }));
+vi.mock('react-native', async () => {
+  const host = await import('./nativeTestHost');
+  const { createElement, useImperativeHandle } = await import('react');
+  const { nativePanResponder } = await import('./nativePanResponder.mjs');
+  const actual = nativePanResponder();
+  return { ...host,
+    View: (props: Parameters<typeof host.View>[0] & { ref?: import('react').Ref<unknown>; onLayout?: typeof gestures.layout }) => {
+      useImperativeHandle(props.ref, () => ({ measureInWindow: (callback: (x: number, y: number) => void) => callback(gestures.origin.x, gestures.origin.y) }));
+      if (props.accessibilityLabel === 'Imagen ampliada') gestures.layout = props.onLayout ?? null;
+      return createElement(host.View, props);
+    },
+    PanResponder: { create: (handlers: import('react-native').PanResponderCallbacks) => {
+      gestures.native = actual.create(handlers);
+      return gestures.native;
+    } },
+  };
+});
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 const files = vi.hoisted(() => ({ download: vi.fn(), copy: vi.fn(), share: vi.fn(), remove: vi.fn(), pick: vi.fn() }));
 vi.mock('expo-file-system', () => ({
@@ -41,8 +55,48 @@ beforeEach(() => {
   files.download.mockImplementation(async (_url, file) => ({ uri: file.uri, copy: files.copy }));
   files.pick.mockResolvedValue({ uri: 'content://downloads' });
   listScrolls.length = 0;
+  gestures.origin = { x: 0, y: 0 };
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); Platform.OS = 'android'; });
+
+function touchStream() {
+  let timestamp = 0;
+  const bank: Array<Record<string, number | boolean>> = [];
+  return (active: Array<[number, number, number]>, elapsed = 16) => {
+    timestamp += elapsed;
+    const ongoing = new Set(bank.flatMap((record, index) => record?.touchActive ? [index] : []));
+    for (const record of bank) if (record) record.touchActive = false;
+    const touches = active.map(([identifier, pageX, pageY]) => {
+      const previous = ongoing.has(identifier) ? bank[identifier] : undefined;
+      bank[identifier] = {
+        touchActive: true, startPageX: previous?.startPageX ?? pageX, startPageY: previous?.startPageY ?? pageY,
+        startTimeStamp: previous?.startTimeStamp ?? timestamp,
+        previousPageX: previous?.currentPageX ?? pageX, previousPageY: previous?.currentPageY ?? pageY,
+        currentPageX: pageX, currentPageY: pageY, currentTimeStamp: timestamp,
+      };
+      return { identifier, pageX, pageY, timestamp };
+    });
+    return { nativeEvent: { touches, timestamp }, touchHistory: {
+      touchBank: bank, numberActiveTouches: touches.length,
+      indexOfSingleActiveTouch: active[0]?.[0] ?? -1, mostRecentTimeStamp: timestamp,
+    } } as unknown as import('react-native').GestureResponderEvent;
+  };
+}
+
+const viewerTransform = () => Array.from(screen.getByRole('dialog').querySelectorAll('[data-native-view-style]'))
+  .map((node) => JSON.parse(node.getAttribute('data-native-view-style')!)).find((style) => style.transform)?.transform;
+
+function beginTouch(event: import('react-native').GestureResponderEvent) {
+  const handlers = gestures.native!.panHandlers;
+  handlers.onStartShouldSetResponderCapture!(event);
+  expect(handlers.onStartShouldSetResponder!(event)).toBe(true);
+  act(() => { handlers.onResponderGrant!(event); handlers.onResponderStart!(event); });
+}
+
+function releaseTouch(event: import('react-native').GestureResponderEvent) {
+  const handlers = gestures.native!.panHandlers;
+  act(() => { handlers.onResponderEnd!(event); handlers.onResponderRelease!(event); });
+}
 
 it('renders historical camera photos without cropping, downsamples remote bitmaps and reserves the slot on load/error/retry', () => {
   render(<MessageAttachments attachments={sentAttachments([photo])} />);
@@ -111,25 +165,71 @@ it('preserves dimensions for portrait/landscape/invalid metadata and bounds pinc
   expect(moveImage(zoomed, [{ x: 150, y: 150 }], [], box, box)).toEqual(zoomed);
 });
 
-it('wires native pinch and pan to the viewer and resets the transform', () => {
+it('uses the real RN dispatcher for one finger → two fingers → pinch → one finger pan, keeping navigation separate', () => {
   render(<MessageAttachments attachments={sentAttachments([photo])} />);
   fireEvent.click(screen.getByRole('button', { name: 'Abrir foto.jpeg' }));
-  const event = (...points: [number, number][]) => ({ nativeEvent: { touches: points.map(([pageX, pageY]) => ({ pageX, pageY })) } }) as import('react-native').GestureResponderEvent;
-  const state = {} as import('react-native').PanResponderGestureState;
-  const handlers = gestures.handlers!;
-  expect(handlers.onStartShouldSetPanResponder!(event([100, 300]), state)).toBe(false);
-  expect(handlers.onStartShouldSetPanResponder!(event([100, 300], [200, 300]), state)).toBe(true);
-  act(() => handlers.onPanResponderGrant!(event([100, 300], [200, 300]), state));
-  act(() => handlers.onPanResponderMove!(event([50, 300], [250, 300]), state));
-  const transform = () => Array.from(screen.getByRole('dialog').querySelectorAll('[data-native-view-style]'))
-    .map((node) => JSON.parse(node.getAttribute('data-native-view-style')!)).find((style) => style.transform)?.transform;
-  expect(transform()).toContainEqual({ scale: 2 });
-  expect(handlers.onMoveShouldSetPanResponder!(event([150, 300]), state)).toBe(true);
-  act(() => handlers.onPanResponderMove!(event([150, 300]), state));
-  act(() => handlers.onPanResponderMove!(event([180, 320]), state));
-  expect(transform()).toContainEqual({ translateX: 75 });
+  expect(screen.queryByRole('button', { name: 'Restablecer zoom' })).toBeNull();
+  const event = touchStream();
+  const handlers = gestures.native!.panHandlers;
+  beginTouch(event([[0, 100, 300]]));
+  const second = event([[0, 100, 300], [1, 200, 300]]);
+  expect(handlers.onStartShouldSetResponderCapture!(second)).toBe(true);
+  act(() => handlers.onResponderStart!(second));
+  act(() => handlers.onResponderMove!(event([[0, 50, 300], [1, 250, 300]])));
+  expect(viewerTransform()).toContainEqual({ scale: 2 });
+  expect(handlers.onResponderTerminationRequest!(second)).toBe(false);
+  act(() => handlers.onResponderEnd!(event([[1, 250, 300]])));
+  act(() => handlers.onResponderMove!(event([[1, 280, 320]])));
+  expect(viewerTransform()).toContainEqual({ translateX: 75 });
+  releaseTouch(event([]));
   fireEvent.click(screen.getByRole('button', { name: 'Restablecer zoom' }));
-  expect(transform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 1 }]);
+  expect(viewerTransform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 1 }]);
+  expect(screen.queryByRole('button', { name: 'Restablecer zoom' })).toBeNull();
+});
+
+it('double taps zoom in/out, ignores drags and cancelled gestures, and bounds an extreme pinch', () => {
+  render(<MessageAttachments attachments={sentAttachments([photo])} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir foto.jpeg' }));
+  const event = touchStream();
+  const tap = () => { beginTouch(event([[0, 195, 422]])); releaseTouch(event([])); };
+  tap(); tap();
+  expect(viewerTransform()).toContainEqual({ scale: 2.5 });
+  tap(); tap();
+  expect(viewerTransform()).toContainEqual({ scale: 1 });
+  const handlers = gestures.native!.panHandlers;
+  beginTouch(event([[0, 100, 300], [1, 200, 300]]));
+  act(() => handlers.onResponderMove!(event([[0, -1000, 300], [1, 2000, 300]])));
+  expect(viewerTransform()).toContainEqual({ scale: 5 });
+  act(() => handlers.onResponderTerminate!(event([])));
+  fireEvent.click(screen.getByRole('button', { name: 'Restablecer zoom' }));
+  beginTouch(event([[0, 195, 422]]));
+  act(() => handlers.onResponderMove!(event([[0, 260, 422]])));
+  releaseTouch(event([]));
+  tap();
+  expect(viewerTransform()).toContainEqual({ scale: 1 });
+});
+
+it('keeps zoom on repeated layout events, uses viewport coordinates, and clears it when switching images', () => {
+  render(<MessageAttachments attachments={sentAttachments([photo, { ...photo, name: 'otra.jpeg', url: 'https://storage.test/other.jpeg' }])} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir foto.jpeg' }));
+  gestures.origin = { x: 20, y: 40 };
+  const layout = { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } } } as import('react-native').LayoutChangeEvent;
+  act(() => gestures.layout!(layout));
+  const event = touchStream();
+  beginTouch(event([[0, 165, 462], [1, 265, 462]]));
+  act(() => gestures.native!.panHandlers.onResponderMove!(event([[0, 115, 462], [1, 315, 462]])));
+  expect(viewerTransform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 2 }]);
+  act(() => gestures.layout!(layout));
+  expect(viewerTransform()).toContainEqual({ scale: 2 });
+  expect(screen.getByRole('button', { name: 'Siguiente' })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+  expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'foto.jpeg' })).toBeInTheDocument();
+  releaseTouch(event([]));
+  fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+  expect(viewerTransform()).toContainEqual({ scale: 1 });
+  expect(screen.queryByRole('button', { name: 'Restablecer zoom' })).toBeNull();
+  expect(zoomImageAt({ scale: 1, x: 0, y: 0 }, 2.5, { x: 150, y: 150 }, { width: 300, height: 300 }, { width: 300, height: 300 }))
+    .toEqual({ scale: 2.5, x: 0, y: 0 });
 });
 
 it.each(['save', 'share'] as const)('downloads public bytes without auth for %s and cleans its temporary files', async (action) => {
