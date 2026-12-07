@@ -1,15 +1,21 @@
-import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Linking, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import {
   formatFileSize,
   gifAsAttachment,
   isImageAttachment,
   isVideoAttachment,
+  normalizeAttachmentType,
 } from '@discordia/core';
 import type { AttachmentFile, Gif, MessageAttachment } from '@discordia/core';
 
 import { colors, radius, spacing } from '../theme';
 import { FileTextIcon, VideoIcon, XIcon } from './icons';
+import { AttachmentImage } from './AttachmentImage';
+import type { ViewableImage } from './AttachmentImage';
+import { AttachmentImageViewer } from './AttachmentImageViewer';
+import { buildConfig } from '../config';
 
 /** Lo mínimo para mostrar un adjunto: uno enviado (url) o uno subiéndose (vista previa). */
 interface DisplayAttachment {
@@ -31,7 +37,7 @@ const GIF_MAX_HEIGHT = 200;
 
 /** Tamaño del GIF escalado a la caja máxima, con su proporción (si se conoce). */
 export const gifSize = (item: Pick<DisplayAttachment, 'width' | 'height'>) => {
-  if (!item.width || !item.height) return { width: GIF_MAX_WIDTH, height: 160 };
+  if (!item.width || !item.height || !Number.isFinite(item.width) || !Number.isFinite(item.height) || item.width < 0 || item.height < 0) return { width: GIF_MAX_WIDTH, height: 160 };
   const scale = Math.min(1, GIF_MAX_WIDTH / item.width, GIF_MAX_HEIGHT / item.height);
   return { width: Math.round(item.width * scale), height: Math.round(item.height * scale) };
 };
@@ -58,44 +64,52 @@ const open = (url: string | undefined) => {
   if (url) void Linking.openURL(url);
 };
 
+const viewableImage = (item: DisplayAttachment): ViewableImage | null => {
+  const uri = item.kind === 'gif' ? item.gifUrl || item.stillUrl : item.url;
+  const contentType = normalizeAttachmentType(item.contentType.split(';')[0].trim());
+  if (!uri || (item.kind !== 'gif' && !isImageAttachment(contentType))) return null;
+  return {
+    uri: uri.startsWith('/') ? new URL(uri, buildConfig().apiUrl).href : uri,
+    name: item.name, contentType: item.kind === 'gif' ? 'image/gif' : contentType,
+    width: item.width, height: item.height,
+  };
+};
+
 /** Adjuntos de un mensaje: imágenes en línea y el resto como tarjeta que abre el archivo. */
 export function MessageAttachments({
   attachments,
   pending = false,
 }: {
   attachments: DisplayAttachment[];
-  /** Pendiente de envío: todavía no hay URL pública para abrir. */
+  /** Pendiente: permite ver la imagen local, pero no abrir otros archivos externos. */
   pending?: boolean;
 }) {
+  const [viewing, setViewing] = useState<string | null>(null);
+  const { width } = useWindowDimensions();
+  const images = attachments.map(viewableImage).filter((image): image is ViewableImage => image !== null);
+  const selected = images.find((image) => image.uri === viewing);
   if (attachments.length === 0) return null;
   return (
     <View style={styles.list}>
-      {attachments.map((item) =>
-        item.kind === 'gif' && (item.gifUrl || item.stillUrl) ? (
-          // Igual enviándose que enviado: el archivo ya está en GIPHY.
-          <View accessibilityLabel={`GIF: ${item.name}`} key={item.key} testID="message-gif">
-            <Image
-              accessibilityIgnoresInvertColors
-              resizeMode="cover"
-              source={{ uri: item.gifUrl ?? item.stillUrl }}
-              style={[styles.gif, gifSize(item)]}
-            />
-            <Text style={styles.gifBadge}>GIF</Text>
-          </View>
-        ) : isImageAttachment(item.contentType) && item.url ? (
+      {selected && <AttachmentImageViewer key={selected.uri} image={selected} onClose={() => setViewing(null)}
+        onPrevious={images.indexOf(selected) > 0 ? () => setViewing(images[images.indexOf(selected) - 1].uri) : undefined}
+        onNext={images.indexOf(selected) < images.length - 1 ? () => setViewing(images[images.indexOf(selected) + 1].uri) : undefined} />}
+      {attachments.map((item) => {
+        const image = viewableImage(item);
+        const bounds = gifSize(item);
+        const previewWidth = Math.min(bounds.width, Math.max(80, width - 112));
+        return image ? (
           <Pressable
             accessibilityLabel={`Abrir ${item.name}`}
             accessibilityRole="imagebutton"
-            disabled={pending}
             key={item.key}
-            onPress={() => open(item.url)}
+            onPress={() => setViewing(image.uri)}
+            style={[styles.image, { width: previewWidth, maxWidth: '100%', aspectRatio: bounds.width / bounds.height }, pending && styles.pending]}
           >
-            <Image
-              accessibilityIgnoresInvertColors
-              resizeMode="cover"
-              source={{ uri: item.url }}
-              style={[styles.image, pending && styles.pending]}
-            />
+            <View style={StyleSheet.absoluteFill} accessibilityLabel={item.kind === 'gif' ? `GIF: ${item.name}` : undefined}>
+              <AttachmentImage key={image.uri} image={image} />
+              {item.kind === 'gif' && <Text style={styles.gifBadge}>GIF</Text>}
+            </View>
           </Pressable>
         ) : (
           <Pressable
@@ -121,8 +135,8 @@ export function MessageAttachments({
               <Text style={styles.fileSize}>{formatFileSize(item.sizeBytes)}</Text>
             </View>
           </Pressable>
-        ),
-      )}
+        );
+      })}
     </View>
   );
 }
@@ -173,18 +187,14 @@ export function AttachmentTray({
 }
 
 const styles = StyleSheet.create({
-  list: { marginTop: spacing.xs, gap: spacing.xs, flexDirection: 'row', flexWrap: 'wrap' },
+  // Stretch can collapse aspect-ratio tiles whose children are all absolute.
+  list: { marginTop: spacing.xs, gap: spacing.xs, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
   image: {
-    width: 220,
-    height: 160,
     borderRadius: radius.md,
     backgroundColor: colors.panelSunken,
+    overflow: 'hidden',
   },
   pending: { opacity: 0.6 },
-  gif: {
-    borderRadius: radius.md,
-    backgroundColor: colors.panelSunken,
-  },
   gifBadge: {
     position: 'absolute',
     left: 6,

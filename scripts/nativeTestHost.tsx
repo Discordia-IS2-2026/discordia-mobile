@@ -62,6 +62,7 @@ export function Pressable({
   children,
   accessibilityLabel,
   accessibilityHint,
+  style,
   accessibilityRole,
   accessibilityState,
   disabled,
@@ -77,6 +78,7 @@ export function Pressable({
     busy?: boolean;
   };
   accessibilityHint?: string;
+  style?: unknown;
 }) {
   const isTab = accessibilityRole === "tab";
   const hintId = useId();
@@ -91,6 +93,7 @@ export function Pressable({
       aria-describedby={accessibilityHint ? hintId : undefined}
       aria-selected={isTab ? Boolean(accessibilityState?.selected) : undefined}
       aria-label={accessibilityLabel}
+      data-native-pressable-style={style && typeof style !== 'function' ? JSON.stringify(flattenStyle(style)) : undefined}
       aria-expanded={accessibilityState?.expanded}
       aria-busy={accessibilityState?.busy}
       // Como TalkBack: se anuncia deshabilitado por `disabled` o por accessibilityState
@@ -98,8 +101,8 @@ export function Pressable({
       aria-disabled={disabled || accessibilityState?.disabled || undefined}
       tabIndex={disabled ? -1 : 0}
       onPointerDown={() => { if (!disabled) onPressIn?.(); }}
-      onClick={() => {
-        if (!disabled) onPress?.();
+      onClick={(event) => {
+        if (!disabled) (onPress as ((event: unknown) => void) | undefined)?.(event);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -317,19 +320,28 @@ export function Image({
   source,
   accessibilityLabel,
   onError,
+  onLoad,
   style,
+  resizeMode,
+  resizeMethod,
 }: {
   source?: { uri?: string };
   accessibilityLabel?: string;
   /** Una foto que no carga (los avatares vuelven a las iniciales). */
   onError?: () => void;
+  onLoad?: (event: {nativeEvent: {source: {width: number; height: number}}}) => void;
   style?: { width?: number; height?: number };
+  resizeMode?: string;
+  resizeMethod?: string;
 }) {
   return source?.uri ? (
     <img
       src={source.uri}
       alt={accessibilityLabel ?? ""}
       onError={onError}
+      onLoad={(event) => onLoad?.({nativeEvent: {source: {width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight}}})}
+      data-native-resize-mode={resizeMode}
+      data-native-resize-method={resizeMethod}
       style={{ width: style?.width, height: style?.height }}
     />
   ) : null;

@@ -23,7 +23,7 @@ import type {
   VisibleChannel,
 } from '@discordia/core';
 
-import { Alert } from './nativeTestHost';
+import { Alert, listScrolls, messageListState, scrollList } from './nativeTestHost';
 import { messageTooLongNotice, TOO_LONG_NOTICE_MS } from '../src/components/MessageTooLongNotice';
 import { NavigationProvider } from '../src/navigation';
 import { ChannelScreen } from '../src/screens/ChannelScreen';
@@ -202,6 +202,23 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+it('opens and closes an attachment viewer without changing the channel history or its scroll', async () => {
+  open([{ ...mine, attachments: [{ url: 'https://storage.test/history.jpeg', name: 'historial.jpeg', contentType: 'image/jpeg', sizeBytes: 100 }] }]);
+  const image = await screen.findByRole('img', { name: 'historial.jpeg' });
+  await act(async () => {});
+  scrollList(800); // Reading older messages: closing a viewer must not jump down.
+  const data = messageListState.data;
+  listScrolls.length = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir historial.jpeg' }));
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar visor' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('img', { name: 'historial.jpeg' })).toBe(image);
+  expect(messageListState.data).toEqual(data);
+  expect(messageListState.props.inverted).toBe(true);
+  expect(listScrolls).toEqual([]);
 });
 
 it.each([false, true])('keeps date, thread notices, message and thread card in one native column (deleted=%s)', async (deleted) => {
