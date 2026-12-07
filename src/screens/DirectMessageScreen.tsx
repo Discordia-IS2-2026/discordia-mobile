@@ -221,6 +221,14 @@ function DirectChat({
   }).current;
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: ViewToken<ChatRow>[] }) => {
+      const jump = viewableItems.find((entry) =>
+        entry.isViewable && entry.item.kind === "message" &&
+        entry.item.message.messageId === pendingJumpRef.current,
+      );
+      if (jump?.index != null) {
+        pendingJumpRef.current = null;
+        listRef.current?.scrollToIndex({ index: jump.index, animated: false, viewPosition: 0.5 });
+      }
       // The list is inverted: the smallest visible index is the newest visible MD.
       const latest = viewableItems
         .filter(
@@ -367,6 +375,7 @@ function DirectChat({
     }
     if (!canSend || sendingRef.current || isMessageTooLong(content.length)) return;
     sendingRef.current = true;
+    pendingJumpRef.current = null;
     stickToBottom.current = true;
     setSending(true);
     setDraft("");
@@ -386,6 +395,7 @@ function DirectChat({
     setPickerTab(null);
     if (!inputEnabled) return;
     typing.resetTyping();
+    pendingJumpRef.current = null;
     stickToBottom.current = true;
     await chat.send("", { gif });
   }
@@ -449,6 +459,7 @@ function DirectChat({
   const [pinsLoading, setPinsLoading] = useState(false);
   const [pinsError, setPinsError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatRow>>(null);
+  const pendingJumpRef = useRef<string | null>(null);
   // Si la lista sigue lo más nuevo: se apaga al scrollear arriba (leyendo viejos) y se
   // prende al enviar, porque el mensaje propio siempre se muestra (como en el canal).
   const stickToBottom = useRef(true);
@@ -493,7 +504,11 @@ function DirectChat({
       (row) => row.kind === "message" && row.message.messageId === messageId,
     );
     // Solo el historial cargado: un mensaje más viejo se ve en la lista de fijados.
-    if (index >= 0) listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    if (index >= 0) {
+      stickToBottom.current = false;
+      pendingJumpRef.current = messageId;
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+    }
   }
   async function removeNotice(messageId: string) {
     try {
@@ -642,18 +657,27 @@ function DirectChat({
       )}
       <FlatList
         ref={listRef}
-        onScrollToIndexFailed={() => {}}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          listRef.current?.scrollToOffset({ offset: Math.max(0, index * averageItemLength), animated: false });
+        }}
         data={rows}
         viewabilityConfig={viewabilityConfig}
         onViewableItemsChanged={onViewableItemsChanged}
         inverted
         // Leyendo arriba, un mensaje nuevo (que entra abajo) no corre lo que se está leyendo.
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        // No anclar la bienvenida vacía antes de que llegue la primera página.
+        maintainVisibleContentPosition={rows.length > 0 ? { minIndexForVisible: 0 } : undefined}
         onContentSizeChange={() => {
-          if (stickToBottom.current) scrollToLatest();
+          const index = rows.findIndex((row) => row.kind === "message" && row.message.messageId === pendingJumpRef.current);
+          if (index >= 0) {
+            listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+          } else if (stickToBottom.current) scrollToLatest();
         }}
+        onScrollBeginDrag={() => { pendingJumpRef.current = null; }}
         onScroll={(event) => {
-          stickToBottom.current = event.nativeEvent.contentOffset.y <= 140;
+          if (!pendingJumpRef.current) {
+            stickToBottom.current = event.nativeEvent.contentOffset.y <= 140;
+          }
         }}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"

@@ -40,7 +40,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
-import { listScrolls, scrollList, setVisibleListKeys } from "./nativeTestHost";
+import { listScrolls, messageListState, scrollList, setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -1324,6 +1324,53 @@ describe("Mobile direct messages", () => {
     };
     const lastScroll = () => listScrolls[listScrolls.length - 1];
 
+    it("abre directamente en offset cero con anclaje nativo, sin scroll estimado", async () => {
+      listScrolls.length = 0;
+      open();
+      await screen.findByText(initial.content);
+      expect(messageListState.props.inverted).toBe(true);
+      expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      expect(listScrolls.every((scroll) => scroll === "offset:0")).toBe(true);
+    });
+
+    it("solo sigue las nuevas alturas de imágenes y emojis estando cerca del final", async () => {
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 4000);
+      expect(listScrolls).toEqual(["offset:0"]);
+      scrollList(800);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 7000);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("mantiene el destino de un fijado mientras se miden filas de altura variable", async () => {
+      const notice = {
+        ...initial,
+        messageId: "591d3c50-bccb-11f1-8de9-0242ac120099",
+        content: "",
+        system: { type: "pin" as const, pinnedMessageId: initial.messageId },
+      };
+      messages = [initial, fromJuan, notice];
+      setVisibleListKeys([notice.messageId]);
+      open();
+      await screen.findByText("Ver todos los fijados");
+      listScrolls.length = 0;
+      fireEvent.click(screen.getByRole("link", { name: "un mensaje" }));
+      expect(listScrolls.at(-1)).toBe("index:2");
+      (messageListState.props.onScrollToIndexFailed as (info: unknown) => void)({ index: 2, averageItemLength: 90 });
+      expect(listScrolls.at(-1)).toBe("offset:180");
+      // Un evento intermedio de scroll no debe volver a activar el seguimiento del final.
+      scrollList(0);
+      messageListState.contentSizeChanged?.(390, 5000);
+      expect(listScrolls.at(-1)).toBe("index:2");
+      act(() => setVisibleListKeys([initial.messageId]));
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 8000);
+      expect(listScrolls).toEqual([]);
+    });
+
     it("al enviar y al confirmarse queda abajo, mostrando el mensaje nuevo", async () => {
       const user = userEvent.setup();
       open();
@@ -1578,11 +1625,15 @@ describe("Mobile direct messages", () => {
     const user = userEvent.setup();
     open();
     await screen.findByText(initial.content);
+    scrollList(800);
+    listScrolls.length = 0;
     await user.click(
       screen.getByRole("button", { name: "Cargar mensajes anteriores" }),
     );
     expect(await screen.findByText("Mensaje anterior")).toBeVisible();
     expect(screen.getByText(initial.content)).toBeVisible();
+    expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(listScrolls).toEqual([]);
   });
   it("retries an inbox error and keeps history loading errors from enabling send", async () => {
     inboxError = true;

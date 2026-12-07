@@ -209,6 +209,12 @@ type ListScrollEvent = {
  * `scrollToEnd` de la FlatList, que estima la última fila) o "end" (el del ScrollView).
  */
 export const listScrolls: string[] = [];
+/** Native list configuration and layout events, exposed without simulating native pixels. */
+export const messageListState = {
+  props: {} as Record<string, unknown>,
+  data: [] as readonly unknown[],
+  contentSizeChanged: undefined as undefined | ((width: number, height: number) => void),
+};
 let lastListOnScroll: ((event: ListScrollEvent) => void) | undefined;
 /** Simula que el usuario scrolleó la última lista montada hasta `y`. */
 export function scrollList(y: number) {
@@ -225,16 +231,20 @@ export function FlatList<T>({
   renderItem,
   keyExtractor,
   ListEmptyComponent,
+  ListHeaderComponent,
   ListFooterComponent,
   onViewableItemsChanged,
   onContentSizeChange,
   onScroll,
   ref,
+  ...positionProps
 }: {
+  [key: string]: unknown;
   data: readonly T[];
   renderItem: (args: { item: T; index: number }) => ReactNode;
   keyExtractor?: (item: T, index: number) => string;
   ListEmptyComponent?: ReactNode;
+  ListHeaderComponent?: ReactNode;
   ListFooterComponent?: ReactNode;
   onContentSizeChange?: (width: number, height: number) => void;
   onScroll?: (event: ListScrollEvent) => void;
@@ -255,6 +265,9 @@ export function FlatList<T>({
     getNativeScrollRef: () => ({ scrollToEnd: () => listScrolls.push("end") }),
   }));
   lastListOnScroll = onScroll;
+  messageListState.props = positionProps;
+  messageListState.data = data;
+  messageListState.contentSizeChanged = onContentSizeChange;
   // Cambian las filas (llega, se confirma o se va un mensaje): cambia el contenido.
   const rowKeys = data.map((item, index) => keyExtractor?.(item, index) ?? index).join("|");
   useEffect(() => {
@@ -281,6 +294,7 @@ export function FlatList<T>({
   }, [data, keyExtractor, onViewableItemsChanged]);
   return (
     <div>
+      {ListHeaderComponent}
       {data.length
         ? data.map((item, index) => (
             <div key={keyExtractor?.(item, index) ?? index}>
