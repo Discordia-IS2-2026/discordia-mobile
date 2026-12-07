@@ -6,6 +6,7 @@ import type { StyleProp, TextStyle } from 'react-native';
 import { hasMarkdown, highlightCode, markdownInlineText, parseMarkdown } from '@discordia/core';
 import type { CodeTokenType, MarkdownInline } from '@discordia/core';
 
+import { messageTextStyle } from './messageTextStyle';
 import { colors } from '../theme';
 
 interface MessageMarkdownProps {
@@ -62,7 +63,7 @@ export function MessageMarkdown({ content, textStyle, selectable, renderText }: 
   const blocks = parseMarkdown(content);
   if (!hasMarkdown(blocks)) {
     return (
-      <Text selectable={selectable} style={textStyle}>
+      <Text selectable={selectable} style={messageTextStyle(content, textStyle)}>
         {renderText(content, 't')}
       </Text>
     );
@@ -102,7 +103,7 @@ export function MessageMarkdown({ content, textStyle, selectable, renderText }: 
         if (block.type === 'codeBlock') {
           return (
             <View accessibilityLabel={block.language ? `Código ${block.language}` : 'Código'} key={key} style={styles.codeBlock}>
-              <Text selectable style={styles.codeText}>
+              <Text selectable style={messageTextStyle(block.code, styles.codeText)}>
                 {highlightCode(block.code, block.language).map((token, tokenIndex) => (
                   <Text key={tokenIndex} style={tokenStyle[token.type]}>
                     {token.value}
@@ -116,14 +117,14 @@ export function MessageMarkdown({ content, textStyle, selectable, renderText }: 
           return (
             <View key={key} style={styles.quote}>
               <View style={styles.quoteBar} />
-              <Text selectable={selectable} style={[textStyle, styles.quoteText]}>
+              <Text selectable={selectable} style={[messageTextStyle(markdownInlineText(block.children), textStyle), styles.quoteText]}>
                 {renderInline(block.children, key)}
               </Text>
             </View>
           );
         }
         return (
-          <Text key={key} selectable={selectable} style={textStyle}>
+          <Text key={key} selectable={selectable} style={messageTextStyle(markdownInlineText(block.children), textStyle)}>
             {renderInline(block.children, key)}
           </Text>
         );

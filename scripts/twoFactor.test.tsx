@@ -810,3 +810,15 @@ describe('Seguridad: regenerar y desactivar', () => {
     expect(screen.getByText('Activada')).toBeInTheDocument();
   });
 });
+
+it('the security confirmation password has a hidden-by-default visibility toggle', async () => {
+  const user = userEvent.setup();
+  await renderSecurity(false);
+  await user.click(button('Activar'));
+  const password = screen.getByLabelText('Contraseña');
+  expect(password).toHaveAttribute('data-secure', 'true');
+  await user.type(password, PASSWORD);
+  await user.click(button('Mostrar contraseña'));
+  expect(password).not.toHaveAttribute('data-secure');
+  expect(password).toHaveValue(PASSWORD);
+});

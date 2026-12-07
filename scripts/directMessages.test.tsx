@@ -1666,3 +1666,20 @@ it.each([false, true])('protects unavailable DM reaction additions while allowin
   }
   expect(requests.filter((request) => request.method === 'PUT' && request.path.includes('/reactions/'))).toHaveLength(0);
 });
+
+it.each([false, true])('keeps inline emoji metrics in DMs (animated=%s)', async (animated) => {
+  const id = 'cccccccc-0000-4000-8000-cccccccccccc';
+  const token = `<${animated ? 'a' : ''}:dance:${id}>`;
+  const content = `primera 😀\n${token} final`;
+  const url = `https://media.test/dance.${animated ? 'gif' : 'png'}`;
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'server', name: 'dance', url, animated, available: true}]});
+  messages = [{...initial, content}];
+  open();
+  const image = await screen.findByRole('img', {name: ':dance:'});
+  expect(image).toHaveAttribute('src', url);
+  const paragraph = image.closest('[data-native-style]')!;
+  const style = JSON.parse(paragraph.getAttribute('data-native-style')!);
+  expect(style.lineHeight).toBeUndefined();
+  expect(style.fontSize).toBe(13);
+  expect(style.includeFontPadding).toBe(true);
+});

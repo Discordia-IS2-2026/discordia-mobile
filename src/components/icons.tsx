@@ -9,6 +9,8 @@ import {
   ChevronDown,
   Crown,
   EllipsisVertical,
+  Eye,
+  EyeOff,
   FileText,
   Gift,
   Hash,
@@ -218,4 +220,12 @@ export function ImageIcon({ size = 18, color = defaults.color, strokeWidth = def
 
 export function PlayIcon({ size = 18, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
   return <Play color={color} fill={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function EyeIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <Eye color={color} size={size} strokeWidth={strokeWidth} />;
+}
+
+export function EyeOffIcon({ size = 20, color = defaults.color, strokeWidth = defaults.strokeWidth }: IconProps) {
+  return <EyeOff color={color} size={size} strokeWidth={strokeWidth} />;
 }

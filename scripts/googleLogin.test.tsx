@@ -394,3 +394,19 @@ describe("Elegir nombre de usuario (Android)", () => {
     expect(login).not.toHaveBeenCalled();
   });
 });
+
+it('login and registration use independent hidden password controls', async () => {
+  renderApp();
+  const password = screen.getByLabelText('Contraseña');
+  expect(password).toHaveAttribute('data-secure', 'true');
+  fireEvent.change(password, {target: {value: 'Abcdefg1!'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Mostrar contraseña'}));
+  expect(password).not.toHaveAttribute('data-secure');
+  expect(password).toHaveValue('Abcdefg1!');
+  fireEvent.click(screen.getByText('Registrate'));
+  const registered = screen.getByLabelText('Contraseña');
+  expect(registered).toHaveAttribute('data-secure', 'true');
+  expect(registered).toHaveAttribute('autocomplete', 'new-password');
+  fireEvent.click(screen.getByRole('button', {name: 'Mostrar contraseña'}));
+  expect(registered).not.toHaveAttribute('data-secure');
+});

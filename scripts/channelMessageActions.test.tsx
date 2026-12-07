@@ -666,3 +666,19 @@ it('filters stale custom recents and rolls back a rejected current-server reacti
   await openSheet('mi mensaje');
   expect(screen.queryByRole('button', {name: 'Reaccionar con :dance:'})).toBeNull();
 });
+
+it.each([false, true])('keeps inline emoji metrics in channels (animated=%s)', async (animated) => {
+  const id = 'cccccccc-0000-4000-8000-cccccccccccc';
+  const token = `<${animated ? 'a' : ''}:dance:${id}>`;
+  const content = `primera 😀\n${token} final`;
+  const url = `https://media.test/dance.${animated ? 'gif' : 'png'}`;
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'server', name: 'dance', url, animated, available: true}]});
+  open([{...mine, content}]);
+  const image = await screen.findByRole('img', {name: ':dance:'});
+  expect(image).toHaveAttribute('src', url);
+  const paragraph = image.closest('[data-native-style]')!;
+  const style = JSON.parse(paragraph.getAttribute('data-native-style')!);
+  expect(style.lineHeight).toBeUndefined();
+  expect(style.fontSize).toBe(13);
+  expect(style.includeFontPadding).toBe(true);
+});
