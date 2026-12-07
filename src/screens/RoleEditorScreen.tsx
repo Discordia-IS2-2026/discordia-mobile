@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ActivityIndicator,
   Alert,
   BackHandler,
   Pressable,
@@ -25,6 +24,7 @@ import { RolePermissionsEditor } from "../components/roles/RolePermissionsEditor
 import { useNav } from "../navigation";
 import type { RoleEditorTab } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 
 export type RoleManagementState = ReturnType<typeof useRoleManagement>;
 
@@ -354,9 +354,7 @@ function RoleEditorContent({
         ]}
       >
         {refreshing && (
-          <Text accessibilityLiveRegion="polite" style={styles.refreshingText}>
-            Actualizando capacidades...
-          </Text>
+          <LoadingStatus label="Actualizando capacidades..." />
         )}
 
         {notice && (
@@ -386,10 +384,7 @@ function RoleEditorContent({
 
         {!role ? (
           isLoading ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color={colors.accent} size="small" />
-              <Text style={styles.emptyText}>Cargando rol...</Text>
-            </View>
+            <LoadingStatus label="Cargando rol..." />
           ) : (
             <Text style={styles.emptyText}>
               El rol seleccionado no está disponible.
@@ -609,12 +604,6 @@ const styles = StyleSheet.create({
     color: colors.accent,
     fontSize: 13,
     fontWeight: "700",
-  },
-  centered: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    marginTop: spacing.xl,
   },
   emptyText: {
     color: colors.textMuted,

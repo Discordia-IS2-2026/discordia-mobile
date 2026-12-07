@@ -40,6 +40,8 @@ export function VoiceChannelsPanel({ channels, presence }: VoiceChannelsPanelPro
                 liveStreaming={isActive ? voice.liveStreaming : undefined}
                 locallyMuted={isActive ? voice.locallyMuted : undefined}
                 onToggleLocalMute={isActive ? voice.toggleLocalMute : undefined}
+                localVolumes={isActive ? voice.localVolumes : undefined}
+                onVolumeChange={isActive ? voice.setLocalVolume : undefined}
                 selfId={voice.callParticipants.find((person) => person.isLocal)?.identity}
                 onWatchScreen={isActive ? voice.watchScreenShare : undefined}
                 participants={presence[channel.id] ?? []}

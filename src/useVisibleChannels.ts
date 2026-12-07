@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import type { PropsWithChildren } from "react";
 import { AppState } from "react-native";
 import {
   ApiError,
@@ -18,12 +27,12 @@ interface Snapshot {
   revision: number;
 }
 
-/** One server-wide access query, shared by all channels shown on a screen.
+/** One server-wide access query, owned by the workspace (or a standalone screen).
  * A failed refresh preserves the snapshot but blocks sending until revalidated.
  * Forced refreshes fence pre-denial/invalidation requests, including transports
  * that ignore AbortSignal. There is no independent permission calculation here.
  */
-export function useVisibleChannels(serverId: string) {
+function useLocalVisibleChannels(serverId: string, enabled = true) {
   const { user } = useAuth();
   const actorId = user?.id;
   const scope = `${actorId ?? ""}:${serverId}`;
@@ -47,7 +56,7 @@ export function useVisibleChannels(serverId: string) {
 
   const refresh = useCallback(
     (force = false): Promise<boolean> => {
-      if (currentScope.current !== scope || !actorId)
+      if (!enabled || currentScope.current !== scope || !actorId)
         return Promise.resolve(false);
       if (request.current && !force) return request.current.promise;
       request.current?.controller.abort();
@@ -110,10 +119,11 @@ export function useVisibleChannels(serverId: string) {
       request.current = { controller, promise };
       return promise;
     },
-    [actorId, scope, serverId],
+    [actorId, scope, serverId, enabled],
   );
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh(true);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh(true);
@@ -130,7 +140,7 @@ export function useVisibleChannels(serverId: string) {
       subscription.remove();
       unsubscribe();
     };
-  }, [refresh, actorId, serverId]);
+  }, [refresh, actorId, serverId, enabled]);
 
   const isReady = useCallback(
     () =>
@@ -143,4 +153,30 @@ export function useVisibleChannels(serverId: string) {
   );
   const visible = snapshot.scope === scope ? snapshot : initial();
   return { ...visible, refresh, isReady };
+}
+
+// The workspace owns this query across server → channel navigation. Standalone
+// screens retain their own query; route objects never serve as proof of access.
+const VisibleChannelsContext = createContext<ReturnType<
+  typeof useLocalVisibleChannels
+> | null>(null);
+
+export function VisibleChannelsProvider({
+  serverId,
+  children,
+}: PropsWithChildren<{ serverId: string }>) {
+  const access = useLocalVisibleChannels(serverId);
+  return createElement(
+    VisibleChannelsContext.Provider,
+    { value: access },
+    children,
+  );
+}
+
+export function useVisibleChannels(serverId: string) {
+  const { user } = useAuth();
+  const shared = useContext(VisibleChannelsContext);
+  const matching = shared?.scope === `${user?.id ?? ""}:${serverId}`;
+  const local = useLocalVisibleChannels(serverId, !matching);
+  return shared && matching ? shared : local;
 }

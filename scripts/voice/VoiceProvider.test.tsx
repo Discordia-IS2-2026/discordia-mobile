@@ -155,6 +155,15 @@ const native = vi.hoisted(() => ({
 }));
 
 vi.mock('@livekit/react-native', () => ({ AudioSession: native.audioSession }));
+// Volumenes guardados (AsyncStorage es nativo): un Map en memoria que cada test puede leer.
+const storage = vi.hoisted(() => ({ items: new Map<string, string>() }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (key: string) => storage.items.get(key) ?? null,
+    setItem: async (key: string, value: string) => void storage.items.set(key, value),
+    removeItem: async (key: string) => void storage.items.delete(key),
+  },
+}));
 vi.mock('react-native', () => ({
   Platform: native.platform,
   PermissionsAndroid: {
@@ -1011,6 +1020,33 @@ describe('VoiceProvider mobile — llamada privada: iniciar (CA1)', () => {
     });
   });
 
+  it('una videollamada enciende la cámara apenas conecta; una llamada común, no', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO, { video: true }));
+
+    expect(result.current.status).toBe('connected');
+    expect(lk.instances[0].localParticipant.setCameraEnabled).toHaveBeenCalledWith(true);
+    expect(result.current.isCameraOn).toBe(true);
+  });
+
+  it('una llamada de voz común no enciende la cámara', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+
+    expect(lk.instances[0].localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+  });
+
+  it('videollamada sin permiso de cámara: avisa y la llamada sigue', async () => {
+    native.cameraGranted = false;
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO, { video: true }));
+
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeCall).toMatchObject({ id: 'call-1', phase: 'ringing' });
+    expect(result.current.isCameraOn).toBe(false);
+    expect(result.current.cameraError).toMatch(/No pudimos usar tu cámara/);
+  });
+
   it('cuando el otro atiende pasa a "en curso" (CA2)', async () => {
     const { result } = setup();
     await act(() => result.current.startCall('conv-1', BETO));
@@ -1152,6 +1188,89 @@ describe('VoiceProvider mobile — llamada privada: recibir', () => {
   });
 });
 
+// Pregunta del corrector: si llamo a alguien que está en un canal de voz de un servidor,
+// ¿lo sacan del canal ANTES o DESPUÉS de apretar "Atender"? Respuesta fijada acá: DESPUÉS.
+describe('VoiceProvider mobile — llamada privada: quien está en un canal de voz y lo llaman', () => {
+  const ringingInChannel = async () => {
+    const hook = setup();
+    await act(() => hook.result.current.join(A));
+    await act(async () => signals.handlers.onIncoming?.(incomingEvent()));
+    return hook;
+  };
+
+  it('ANTES de Atender: mientras suena sigue conectado a su canal de voz', async () => {
+    const { result } = await ringingInChannel();
+
+    expect(result.current.incomingCall).toMatchObject({ id: 'call-9', caller: { name: 'Beto' } });
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(result.current.activeCall).toBeNull();
+    // Ni se cortó la conexión al SFU, ni se avisó al servidor, ni se aceptó nada todavía.
+    expect(lk.instances).toHaveLength(1);
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+    expect(voiceApi.leave).not.toHaveBeenCalled();
+    expect(callsApi.accept).not.toHaveBeenCalled();
+  });
+
+  it('si rechaza la llamada, sigue en su canal de voz', async () => {
+    const { result } = await ringingInChannel();
+    await act(() => result.current.rejectCall());
+
+    expect(callsApi.reject).toHaveBeenCalledWith('call-9');
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+  });
+
+  it('si quien llama corta mientras suena, sigue en su canal de voz (llamada perdida)', async () => {
+    const { result } = await ringingInChannel();
+    await act(async () =>
+      signals.handlers.onEnded?.(
+        endedEvent({ callId: 'call-9', reason: 'cancelled', endedBy: 'beto' }),
+      ),
+    );
+
+    expect(result.current.callNotice).toMatch(/perdida de Beto/);
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+  });
+
+  it('DESPUÉS de Atender: el servidor acepta primero y recién ahí sale del canal y entra a la llamada', async () => {
+    const { result } = await ringingInChannel();
+    await act(() => result.current.acceptCall());
+
+    const [channelRoom, callRoom] = lk.instances;
+    expect(callsApi.accept).toHaveBeenCalledWith('call-9');
+    expect(channelRoom.disconnect).toHaveBeenCalledTimes(1);
+    // Orden: aceptar en el servidor -> salir del canal -> conectar a la llamada.
+    const accepted = callsApi.accept.mock.invocationCallOrder[0];
+    const left = channelRoom.disconnect.mock.invocationCallOrder[0];
+    const joinedCall = callRoom.connect.mock.invocationCallOrder[0];
+    expect(accepted).toBeLessThan(left);
+    expect(left).toBeLessThan(joinedCall);
+    // Y queda solo en la llamada, ya no en el canal.
+    expect(result.current.activeChannel).toMatchObject({ serverId: null, name: 'Beto' });
+    expect(result.current.activeCall).toMatchObject({ role: 'callee', phase: 'active' });
+    expect(result.current.incomingCall).toBeNull();
+  });
+
+  it('si al apretar Atender la llamada ya terminó, NO lo saca de su canal', async () => {
+    callsApi.accept.mockRejectedValue(new ApiError('conflict', 409, { code: 'call_ended' }));
+    const { result } = await ringingInChannel();
+    await act(() => result.current.acceptCall());
+
+    expect(result.current.error).toMatch(/ya terminó/i);
+    expect(result.current.incomingCall).toBeNull();
+    expect(result.current.activeCall).toBeNull();
+    expect(result.current.status).toBe('connected');
+    expect(result.current.activeChannel).toMatchObject({ id: A.id });
+    expect(lk.instances).toHaveLength(1);
+    expect(lk.instances[0].disconnect).not.toHaveBeenCalled();
+  });
+});
+
 describe('VoiceProvider mobile — llamada privada: terminar (CA3/CA4)', () => {
   it('CA3: si el destinatario rechaza, quien llamó se entera y se corta el audio', async () => {
     const { result } = setup();
@@ -1290,6 +1409,103 @@ describe('VoiceProvider mobile — silenciar a otro participante localmente', ()
     lk.instances[0].remoteParticipants.set('beto', beto);
     act(() => result.current.toggleLocalMute('beto'));
     expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+  });
+});
+
+describe('VoiceProvider mobile — volumen de salida de cada participante', () => {
+  const KEY = 'discordia:voice-volumes:me';
+  beforeEach(() => storage.items.clear());
+
+  it('bajar a alguien (o al bot) cambia SOLO su volumen en mi dispositivo', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const bot = lk.remote('music-bot');
+    const carla = lk.remote('carla');
+    room.remoteParticipants.set('music-bot', bot);
+    room.remoteParticipants.set('carla', carla);
+
+    act(() => result.current.setLocalVolume('music-bot', 0.3));
+
+    expect(bot.setVolume).toHaveBeenLastCalledWith(0.3);
+    expect(carla.setVolume).not.toHaveBeenCalled();
+    expect(result.current.localVolumes).toEqual({ 'music-bot': 0.3 });
+    expect(room.localParticipant.setMicrophoneEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it('el audio nuevo de esa persona (otra canción, reconexión) recibe su volumen', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const bot = lk.remote('music-bot');
+    room.remoteParticipants.set('music-bot', bot);
+    act(() => result.current.setLocalVolume('music-bot', 0.5));
+    bot.setVolume.mockClear();
+
+    await act(async () => room.emit('trackSubscribed', { kind: 'audio' }, {}, bot));
+    expect(bot.setVolume).toHaveBeenCalledWith(0.5);
+  });
+
+  it('a quien está al 100% no se le toca el volumen al suscribirse', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const room = lk.instances[0];
+    const carla = lk.remote('carla');
+    await act(async () => room.emit('trackSubscribed', { kind: 'audio' }, {}, carla));
+    expect(carla.setVolume).not.toHaveBeenCalled();
+  });
+
+  it('silenciado gana: cambiar el volumen no lo des-silencia y al reactivar vuelve su volumen', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+
+    act(() => result.current.toggleLocalMute('beto'));
+    act(() => result.current.setLocalVolume('beto', 0.4));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0);
+    act(() => result.current.toggleLocalMute('beto'));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0.4);
+  });
+
+  it('se limita a 0–100%, el 100% no se guarda y a uno mismo no se le cambia', async () => {
+    const { result } = setup();
+    await act(() => result.current.join(A));
+    act(() => result.current.setLocalVolume('beto', 5));
+    expect(result.current.localVolumes).toEqual({});
+    act(() => result.current.setLocalVolume('beto', -1));
+    expect(result.current.localVolumes).toEqual({ beto: 0 });
+    act(() => result.current.setLocalVolume('me', 0.2));
+    expect(result.current.localVolumes).toEqual({ beto: 0 });
+  });
+
+  it('se guarda por cuenta y se recupera en la próxima sesión, aplicándolo a quien ya está', async () => {
+    const first = setup();
+    await act(() => first.result.current.join(A));
+    act(() => first.result.current.setLocalVolume('music-bot', 0.25));
+    await waitFor(() => expect(JSON.parse(storage.items.get(KEY) ?? '{}')).toEqual({ 'music-bot': 0.25 }));
+    await act(() => first.result.current.leave());
+    expect(first.result.current.localVolumes).toEqual({ 'music-bot': 0.25 });
+    first.unmount();
+
+    const again = setup();
+    await waitFor(() => expect(again.result.current.localVolumes).toEqual({ 'music-bot': 0.25 }));
+  });
+
+  it('si el dato guardado está roto, todos arrancan al 100%', async () => {
+    storage.items.set(KEY, '{roto');
+    const { result } = setup();
+    await act(async () => undefined);
+    expect(result.current.localVolumes).toEqual({});
+  });
+
+  it('también funciona dentro de una llamada privada', async () => {
+    const { result } = setup();
+    await act(() => result.current.startCall('conv-1', BETO));
+    const beto = lk.remote('beto');
+    lk.instances[0].remoteParticipants.set('beto', beto);
+    act(() => result.current.setLocalVolume('beto', 0.6));
+    expect(beto.setVolume).toHaveBeenLastCalledWith(0.6);
   });
 });
 

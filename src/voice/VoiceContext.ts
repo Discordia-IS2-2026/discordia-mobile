@@ -131,7 +131,12 @@ export interface VoiceContextValue {
   /** Aviso del final de una llamada ("rechazo la llamada", "no respondio"...). No es un error. */
   callNotice: string | null;
   /** Inicia una llamada al otro usuario de una conversacion directa. */
-  startCall: (conversationId: string, peer: CallPeer) => Promise<void>;
+  /** `video: true` es una videollamada: se inicia la llamada y se enciende la cámara apenas conecta. */
+  startCall: (
+    conversationId: string,
+    peer: CallPeer,
+    options?: { video?: boolean },
+  ) => Promise<void>;
   /** Atiende la llamada entrante: se conecta al audio. */
   acceptCall: () => Promise<void>;
   /** Rechaza la llamada entrante. */
@@ -143,6 +148,12 @@ export interface VoiceContextValue {
   locallyMuted: Record<string, boolean>;
   /** Silencia o reactiva localmente a otro participante. No toca lo que oyen ni reciben los demas. */
   toggleLocalMute: (identity: string) => void;
+
+  // ---- Volumen de salida de cada participante SOLO para mi (usuarios y bot de musica) ----
+  /** userId -> volumen de 0 a 1. Quien no esta, suena al 100%. Se recuerda entre sesiones. */
+  localVolumes: Record<string, number>;
+  /** Cambia cuanto oigo a otro participante (0 a 1). No toca lo que oyen los demas. */
+  setLocalVolume: (identity: string, volume: number) => void;
 }
 
 export const VoiceContext = createContext<VoiceContextValue | null>(null);

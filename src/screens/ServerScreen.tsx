@@ -22,11 +22,15 @@ import {
   serversApi,
   useAuth,
   useNotificationSettings,
+  useOwnershipTransfers,
   useServerPermissions,
   useServerOrderRealtime,
   useVoicePresence,
   useServerMembers,
-  useUnread,
+  useServerBoosts,
+  useChannelUnreadWithThreads,
+  boostLevelSummary,
+  nextLevelLabel,
 } from "@discordia/core";
 import type {
   Category,
@@ -38,24 +42,29 @@ import type {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useNav } from "../navigation";
+import type { Route } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 import { DragOrderList } from "../components/DragOrderList";
-import { ServerRail } from "../components/ServerRail";
+import { ServerRailSlot } from "../components/ServerFrame";
 import {
   ChevronDownIcon,
   HashIcon,
   PlusIcon,
+  ImageIcon,
+  SparklesIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
   VolumeIcon,
 } from "../components/icons";
-import { ActionSheet } from "../components/ActionSheet";
+import { ChannelOptionsSheet } from "../components/ChannelOptionsSheet";
 import { MutedIcon } from "../components/MutedIcon";
 import { NotificationBell } from "../components/NotificationBell";
-import { NotificationSettingsOptions } from "../components/NotificationSettingsOptions";
+import { ServerNotificationSettings } from "../components/ServerNotificationSettings";
 import { ServerProfileSettings } from "../components/ServerProfileSettings";
 import { ServerActivityMetricsPanel } from "../components/ServerActivityMetricsPanel";
+import { LoadingStatus } from "../components/LoadingStatus";
+import { AuditLogScreen } from "./AuditLogScreen";
 import { useServers } from "../servers";
 import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
 import { MentionBadge } from "../components/MentionBadge";
@@ -73,6 +82,10 @@ import { decorateVoiceRows } from "../voice/voiceLogic";
 
 interface ServerScreenProps {
   server: ServerSummary;
+  /** Abrir Ajustes del servidor al entrar ("Ajustes del servidor" de la hoja del long press). */
+  openSettings?: boolean;
+  /** Con openSettings: a dónde vuelve al cerrar los ajustes. */
+  settingsBack?: Route;
 }
 
 function SettingsModal({
@@ -85,6 +98,7 @@ function SettingsModal({
   onOpenTransfers,
   onOpenInvite,
   onServerSaved,
+  pendingTransferCount,
 }: {
   server: ServerSummary;
   isOwner: boolean;
@@ -95,6 +109,8 @@ function SettingsModal({
   onOpenRoles: () => void;
   onOpenTransfers: () => void;
   onOpenInvite: () => void;
+  /** Solicitudes recibidas y pendientes de ESTE servidor (las enviadas no piden nada). */
+  pendingTransferCount: number;
 }) {
   const [permissions, setPermissions] = useState<DefaultPermissions | null>(
     null,
@@ -103,8 +119,8 @@ function SettingsModal({
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const metricInsets = useSafeAreaInsets();
-  const notificationSettings = useNotificationSettings();
   // No se cierra a mitad de un guardado: se perdería el aviso del resultado.
   const requestClose = () => {
     if (!isSavingProfile) onClose();
@@ -230,22 +246,7 @@ function SettingsModal({
               silenciar el servidor apaga los avisos de todos sus canales. Los no
               leídos y las menciones se siguen contando.
             </Text>
-            <NotificationSettingsOptions
-              muteLabel="Silenciar servidor"
-              muteHint="No te avisa de nada en este servidor hasta que lo vuelvas a activar"
-              levelHints={{
-                none: "Sin avisos, salvo en los canales que configures aparte",
-              }}
-              setting={
-                notificationSettings.serverSetting(server.id) ?? {
-                  level: null,
-                  muted: false,
-                }
-              }
-              onChange={(setting) =>
-                notificationSettings.updateServer(server.id, setting)
-              }
-            />
+            <ServerNotificationSettings serverId={server.id} />
 
             <Text style={styles.sectionTitle}>Menciones a roles</Text>
             <Text style={styles.sectionHint}>
@@ -273,11 +274,11 @@ function SettingsModal({
               </View>
             ) : (
               !permissionsError && (
-                <Text style={styles.sectionHint}>Cargando permisos...</Text>
+                <LoadingStatus label="Cargando permisos..." />
               )
             )}
             {isSavingPermissions && (
-              <Text style={styles.sectionHint}>Guardando...</Text>
+              <LoadingStatus label="Guardando permisos..." />
             )}
             {permissionsError && (
               <Text accessibilityRole="alert" style={styles.settingsError}>
@@ -329,14 +330,50 @@ function SettingsModal({
               <Text style={styles.secondaryButtonText}>Roles</Text>
             </Pressable>
 
+            {permissions?.canManage && (
+              <View accessibilityLabel="Apartado de registro de auditoría">
+                <Text style={styles.sectionTitle}>Registro de auditoría</Text>
+                <Text style={styles.sectionHint}>
+                  Consultá las medidas de moderación, sus responsables y los usuarios afectados.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver registro de auditoría del servidor"
+                  disabled={isSavingProfile || isSavingPermissions}
+                  onPress={() => setAuditOpen(true)}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Ver registro de auditoría</Text>
+                </Pressable>
+              </View>
+            )}
+
             <Text style={styles.sectionTitle}>Transferencias de propiedad</Text>
             <Text style={styles.sectionHint}>
               Revisa las solicitudes pendientes enviadas o recibidas.
             </Text>
-            <Pressable onPress={onOpenTransfers} style={styles.secondaryButton}>
+            <Pressable
+              accessibilityLabel={
+                pendingTransferCount > 0
+                  ? "Ver transferencias pendientes, tiene solicitudes pendientes"
+                  : "Ver transferencias pendientes"
+              }
+              accessibilityRole="button"
+              onPress={onOpenTransfers}
+              style={[styles.secondaryButton, styles.transfersButton]}
+            >
               <Text style={styles.secondaryButtonText}>
                 Ver transferencias pendientes
               </Text>
+              {/* Un punto rojo, sin número (como la corona de la web). */}
+              {pendingTransferCount > 0 ? (
+                <View
+                  accessible
+                  accessibilityLabel="tiene solicitudes pendientes"
+                  pointerEvents="none"
+                  style={styles.transfersPendingDot}
+                />
+              ) : null}
             </Pressable>
 
             <Text style={[styles.sectionTitle, styles.dangerZoneTitle]}>
@@ -363,6 +400,11 @@ function SettingsModal({
           </Pressable>
         </View>
       </View>
+      {auditOpen && permissions?.canManage && (
+        <Modal animationType="slide" visible onRequestClose={() => setAuditOpen(false)}>
+          <AuditLogScreen server={server} onBack={() => setAuditOpen(false)} />
+        </Modal>
+      )}
     </Modal>
   );
 }
@@ -722,7 +764,11 @@ function CreateCategoryModal({
   );
 }
 
-export function ServerScreen({ server: routeServer }: ServerScreenProps) {
+export function ServerScreen({
+  server: routeServer,
+  openSettings = false,
+  settingsBack,
+}: ServerScreenProps) {
   // La ruta guarda una copia del servidor al navegar: la cabecera y los ajustes usan la
   // de la lista (useServers), que se actualiza al guardar y con server.updated. La de
   // la ruta solo sirve hasta que la lista la tenga.
@@ -731,6 +777,21 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
   const { user } = useAuth();
   const { go } = useNav();
   const insets = useSafeAreaInsets();
+  // Solicitudes recibidas y pendientes de ESTE servidor: el punto de la flechita y el
+  // badge de "Ver transferencias pendientes" (que abre las de este servidor).
+  const { transfers: ownershipTransfers } = useOwnershipTransfers();
+  const pendingTransferCount = useMemo(() => {
+    const me = user?.id.toLowerCase();
+    if (!me || server.status === "suspended") return 0;
+    return ownershipTransfers.filter(
+      (transfer) =>
+        transfer.status === "PENDING" &&
+        transfer.serverId === server.id &&
+        transfer.toUserId.toLowerCase() === me,
+    ).length;
+  }, [ownershipTransfers, server.id, server.status, user?.id]);
+  const hasPendingTransfer = pendingTransferCount > 0;
+  const boosts = useServerBoosts(server.id);
   const access = useVisibleChannels(server.id);
   const channels = access.channels;
   const [optionsChannel, setOptionsChannel] = useState<Channel | null>(null);
@@ -743,7 +804,19 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(openSettings);
+  // Abiertos desde otra pantalla: cerrarlos (X o atrás) vuelve ahí, una sola vez. Las
+  // acciones que siguen en el servidor (roles, invitar…) olvidan el regreso.
+  const settingsReturn = useRef<Route | null>(openSettings ? (settingsBack ?? null) : null);
+  const dismissSettings = () => {
+    settingsReturn.current = null;
+    setIsSettingsOpen(false);
+  };
+  const closeSettings = () => {
+    const back = settingsReturn.current;
+    dismissSettings();
+    if (back) go(back);
+  };
   const [isDeleting, setIsDeleting] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [channelType, setChannelType] = useState<"TEXT" | "VOICE" | null>(null);
@@ -860,7 +933,8 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
 
   const isOwner = canReorder(ownerId, user?.id);
   const { members } = useServerMembers(server.id);
-  const { isChannelUnread, channelMentionCount } = useUnread();
+  // Cada canal suma lo de sus hilos (un getThread por hilo con no leídos, con caché).
+  const channelUnread = useChannelUnreadWithThreads(server.id, channels);
   const notificationSettings = useNotificationSettings();
 
   const confirmLeave = () => {
@@ -893,7 +967,7 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
 
   return (
     <View style={styles.shell}>
-      <ServerRail activeServerId={server.id} />
+      <ServerRailSlot serverId={server.id} />
       <View style={styles.container}>
         <View
           style={[
@@ -915,7 +989,18 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
               <View style={styles.bannerShade} />
             </View>
           ) : null}
-          <View style={styles.titleBlock}>
+          {/* Mantener apretado el nombre abre Ajustes del servidor, igual que la flechita
+              (el rail y el inicio abren la hoja de opciones). */}
+          <Pressable
+            accessibilityActions={[{ name: "longpress", label: "Ajustes del servidor" }]}
+            accessibilityHint="Mantené presionado para abrir Ajustes del servidor"
+            disabled={order.editing}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === "longpress") setIsSettingsOpen(true);
+            }}
+            onLongPress={() => setIsSettingsOpen(true)}
+            style={styles.titleBlock}
+          >
             <View style={styles.titleRow}>
               <Text
                 numberOfLines={1}
@@ -931,7 +1016,7 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
             <Text style={styles.subtitle}>
               {members.length} {members.length === 1 ? "miembro" : "miembros"}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             accessibilityLabel="Ajustes"
             disabled={order.editing}
@@ -940,11 +1025,18 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
             <ShieldIcon size={16} strokeWidth={1.2} />
           </Pressable>
           <Pressable
-            accessibilityLabel="Menú del servidor"
+            accessibilityLabel={
+              hasPendingTransfer
+                ? "Menú del servidor, tiene transferencias pendientes"
+                : "Menú del servidor"
+            }
             disabled={order.editing}
             onPress={() => setIsSettingsOpen(true)}
           >
             <ChevronDownIcon size={14} />
+            {hasPendingTransfer ? (
+              <View pointerEvents="none" style={styles.transferDot} />
+            ) : null}
           </Pressable>
           <View style={styles.spacer} />
           <NotificationBell
@@ -971,7 +1063,34 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
               <SearchIcon color={colors.textTertiary} size={16} />
               <Text style={styles.searchText}>Buscar</Text>
             </Pressable>
+            <Pressable
+              accessibilityLabel="Archivos multimedia del servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "server-media", server })}
+              style={styles.mediaButton}
+            >
+              <ImageIcon color={colors.textSecondary} size={18} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Boostear servidor"
+              accessibilityRole="button"
+              onPress={() => go({ name: "server-boosts", server })}
+              style={styles.mediaButton}
+            >
+              <SparklesIcon color={colors.textSecondary} size={18} />
+            </Pressable>
           </View>
+        )}
+        {boosts && !order.editing && (
+          <Pressable
+            accessibilityLabel={`Boosts del servidor: ${boostLevelSummary(boosts)}. ${nextLevelLabel(boosts)}`}
+            accessibilityRole="button"
+            onPress={() => go({ name: "server-boosts", server })}
+            style={styles.boostStatus}
+          >
+            <Text style={styles.boostStatusTitle}>{boostLevelSummary(boosts)}</Text>
+            <Text style={styles.boostStatusHint}>{nextLevelLabel(boosts)}</Text>
+          </Pressable>
         )}
 
         {order.canManage && !order.editing && (
@@ -1087,11 +1206,8 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
               }
             : undefined
         }
-        // Los de voz no notifican: solo tienen opciones (Editar permisos) para quien puede editarlos.
-        hasItemOptions={(item) =>
-          item.kind === "channel" &&
-          (item.channel.type === "TEXT" || canManageChannelPermissions)
-        }
+        // Todos los canales tienen opciones: los de voz, "Abrir chat" (tocarlos une a la llamada).
+        hasItemOptions={(item) => item.kind === "channel"}
         leading={(item) =>
           item.kind === "channel" && item.channel.type === "VOICE" ? (
             <VolumeIcon size={16} />
@@ -1133,20 +1249,18 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
           go({ name: "channel", channel: item.channel, server });
         }}
         isUnread={(item) =>
-          item.kind === "channel" && isChannelUnread(item.channel.id)
+          item.kind === "channel" && channelUnread(item.channel.id).unread
         }
-        // Solo si ESTE canal de texto está silenciado: el servidor silenciado se ve en el
-        // inicio (HomeScreen), no en cada canal.
+        // Solo si ESTE canal está silenciado (también uno de voz, por su chat): el
+        // servidor silenciado se ve en el inicio (HomeScreen), no en cada canal.
         isMuted={(item) =>
           item.kind === "channel" &&
-          item.channel.type === "TEXT" &&
           Boolean(notificationSettings.channelSetting(item.channel.id)?.muted)
         }
         trailing={(item) => {
-          // Solo canales de texto. channelMentionCount ya da 0 para el canal abierto.
-          if (item.kind !== "channel" || item.channel.type === "VOICE")
-            return null;
-          const mentions = channelMentionCount(item.channel.id);
+          // También los de voz, por su chat; con las menciones de sus hilos.
+          if (item.kind !== "channel") return null;
+          const { mentions } = channelUnread(item.channel.id);
           return mentions > 0
             ? {
                 element: <MentionBadge count={mentions} />,
@@ -1161,83 +1275,39 @@ export function ServerScreen({ server: routeServer }: ServerScreenProps) {
 
       {optionsChannel &&
         optionsChannel.serverId === server.id &&
-        channels.some((item) => item.id === optionsChannel.id) &&
-        (optionsChannel.type === "TEXT" || canManageChannelPermissions) && (
-          <ActionSheet
-            title={`Opciones de ${optionsChannel.name}`}
-            visible
+        channels.some((item) => item.id === optionsChannel.id) && (
+          <ChannelOptionsSheet
+            channel={optionsChannel}
             onClose={() => setOptionsChannel(null)}
-          >
-            {canManageChannelPermissions && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Editar permisos"
-                style={[styles.secondaryButton, { minHeight: 48 }]}
-                onPress={() => {
-                  const channel = optionsChannel;
-                  setOptionsChannel(null);
-                  go({ name: "channel-permissions", channel, server });
-                }}
-              >
-                <Text style={styles.secondaryButtonText}>Editar permisos</Text>
-              </Pressable>
-            )}
-            {optionsChannel.type === "TEXT" && (
-              <NotificationSettingsOptions
-                muteLabel="Silenciar canal"
-                setting={
-                  notificationSettings.channelSetting(optionsChannel.id) ?? {
-                    level: null,
-                    muted: false,
-                  }
-                }
-                inherit={{
-                  label: "Usar la del servidor",
-                  level: notificationSettings.effectiveLevel(server.id).level,
-                }}
-                onChange={(setting) =>
-                  notificationSettings.updateChannel(
-                    server.id,
-                    optionsChannel.id,
-                    setting,
-                  )
-                }
-              />
-            )}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setOptionsChannel(null)}
-              style={[styles.secondaryButton, { minHeight: 48 }]}
-            >
-              <Text style={styles.secondaryButtonText}>Cerrar</Text>
-            </Pressable>
-          </ActionSheet>
+            server={server}
+          />
         )}
       {isSettingsOpen && (
         <SettingsModal
           isOwner={isOwner}
-          onClose={() => setIsSettingsOpen(false)}
+          onClose={closeSettings}
           onDelete={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsDeleting(true);
           }}
           onLeave={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             confirmLeave();
           }}
           onOpenRoles={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "roles", server });
           }}
           onOpenTransfers={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             go({ name: "transfers", serverId: server.id, server });
           }}
           onOpenInvite={() => {
-            setIsSettingsOpen(false);
+            dismissSettings();
             setIsInviteOpen(true);
           }}
           onServerSaved={updateServer}
+          pendingTransferCount={pendingTransferCount}
           server={server}
         />
       )}
@@ -1353,10 +1423,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   searchRow: {
+    flexDirection: "row",
+    gap: 8,
     paddingHorizontal: 12,
     paddingTop: 12,
   },
   searchField: {
+    flex: 1,
     height: 35,
     flexDirection: "row",
     alignItems: "center",
@@ -1368,6 +1441,32 @@ const styles = StyleSheet.create({
   searchText: {
     color: colors.textTertiary,
     fontSize: 13,
+  },
+  boostStatus: {
+    marginHorizontal: 12,
+    marginTop: 8,
+    gap: 2,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.panelElevated,
+  },
+  boostStatusTitle: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  boostStatusHint: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  mediaButton: {
+    width: 35,
+    height: 35,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    backgroundColor: colors.panelElevated,
   },
   editOrderLink: {
     alignSelf: "flex-start",
@@ -1646,6 +1745,28 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     color: colors.textMuted,
     fontWeight: "700",
+  },
+  transfersButton: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  transfersPendingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.mention,
+  },
+  // Arriba a la derecha de la flechita, con anillo del color de la cabecera (como la campana).
+  transferDot: {
+    position: "absolute",
+    top: -4,
+    right: -5,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    borderWidth: 2,
+    borderColor: colors.panelSunken,
+    backgroundColor: colors.mention,
   },
   dangerButton: {
     minHeight: 44,

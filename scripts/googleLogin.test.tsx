@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,7 @@ import { NavigationProvider, useNav } from "../src/navigation";
 import type { Route } from "../src/navigation";
 import { ChooseUsernameScreen } from "../src/screens/ChooseUsernameScreen";
 import { LoginScreen } from "../src/screens/LoginScreen";
+import { AccessibilityInfo } from "./nativeTestHost";
 import { RegisterScreen } from "../src/screens/RegisterScreen";
 
 const mocks = vi.hoisted(() => ({
@@ -198,12 +199,27 @@ describe("Login con Google y 2FA (Android)", () => {
     );
   }
 
+  /**
+   * El paso del código terminó de abrirse. Si LoginScreen se monta con el mfaToken en la
+   * ruta (desde el registro o desde elegir nombre), el paso se ve en el primer render y un
+   * efecto lo reinicia después (borra el código, avisa a TalkBack y saca el token de la
+   * ruta con go). Bajo carga, ese efecto podía correr después de que el test escribiera
+   * el código o tocara Verificar/Volver, y el go({ name: "login" }) pisaba el de "home".
+   * El aviso a TalkBack es lo último que hace al abrir el paso: esperarlo.
+   */
+  async function codeStepOpened() {
+    expect(await screen.findByText("Verificación en dos pasos")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Verificación en dos pasos"),
+    );
+  }
+
   async function reachCodeStep(route?: Route) {
     mocks.signInWithGoogle.mockResolvedValue({ type: "success", idToken: "google-id-token" });
     googleSpy.mockResolvedValue(googleChallenge);
     renderWithProvider(route);
     fireEvent.click(googleButton());
-    await screen.findByText("Verificación en dos pasos");
+    await codeStepOpened();
   }
 
   function submitTotp(code = "123456") {
@@ -218,6 +234,7 @@ describe("Login con Google y 2FA (Android)", () => {
       storage: createMemoryStorage(),
     });
     twoFactorSpy = vi.spyOn(authApi, "loginTwoFactor");
+    vi.spyOn(AccessibilityInfo, "announceForAccessibility");
   });
 
   it.each([
@@ -307,7 +324,7 @@ describe("Login con Google y 2FA (Android)", () => {
     await screen.findByText("¡Está libre!");
     fireEvent.click(screen.getByRole("button", { name: "Entrar a Discordia" }));
 
-    expect(await screen.findByText("Verificación en dos pasos")).toBeInTheDocument();
+    await codeStepOpened();
     expect(screen.queryByText("¡Listo!")).not.toBeInTheDocument();
     expect(getStoredSession()).toBeNull();
 
@@ -376,4 +393,20 @@ describe("Elegir nombre de usuario (Android)", () => {
     expect(screen.getByText("Volver a iniciar sesión")).toBeInTheDocument();
     expect(login).not.toHaveBeenCalled();
   });
+});
+
+it('login and registration use independent hidden password controls', async () => {
+  renderApp();
+  const password = screen.getByLabelText('Contraseña');
+  expect(password).toHaveAttribute('data-secure', 'true');
+  fireEvent.change(password, {target: {value: 'Abcdefg1!'}});
+  fireEvent.click(screen.getByRole('button', {name: 'Mostrar contraseña'}));
+  expect(password).not.toHaveAttribute('data-secure');
+  expect(password).toHaveValue('Abcdefg1!');
+  fireEvent.click(screen.getByText('Registrate'));
+  const registered = screen.getByLabelText('Contraseña');
+  expect(registered).toHaveAttribute('data-secure', 'true');
+  expect(registered).toHaveAttribute('autocomplete', 'new-password');
+  fireEvent.click(screen.getByRole('button', {name: 'Mostrar contraseña'}));
+  expect(registered).not.toHaveAttribute('data-secure');
 });

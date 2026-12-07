@@ -76,6 +76,12 @@ export default {
       },
       // Elegir y recortar imágenes (Ajustes del servidor, perfil): módulos nativos.
       {
+        find: /^expo-document-picker$/,
+        replacement: fileURLToPath(
+          new URL("scripts/documentPickerStub.mjs", import.meta.url),
+        ),
+      },
+      {
         find: /^expo-image-picker$/,
         replacement: fileURLToPath(
           new URL("scripts/imagePickerStub.mjs", import.meta.url),
@@ -85,6 +91,13 @@ export default {
         find: /^expo-image-manipulator$/,
         replacement: fileURLToPath(
           new URL("scripts/imageManipulatorStub.mjs", import.meta.url),
+        ),
+      },
+      // Degradados (el fondo de los avatares sin foto): módulo nativo.
+      {
+        find: /^expo-linear-gradient$/,
+        replacement: fileURLToPath(
+          new URL("scripts/linearGradientStub.tsx", import.meta.url),
         ),
       },
       // react-native-svg -> react-native (Flow): no parseable en jsdom. Lo importa
@@ -97,6 +110,20 @@ export default {
       },
       // lucide-react-native -> react-native-svg -> react-native (Flow): no parseable
       // en jsdom. Los tests no verifican íconos.
+      // expo-audio es nativo: un reproductor falso que registra lo que se reproduce.
+      {
+        find: /^expo-audio$/,
+        replacement: fileURLToPath(
+          new URL("scripts/expoAudioStub.mjs", import.meta.url),
+        ),
+      },
+      // Los mp3 de assets/sounds: en jsdom alcanza con un número (como lo da Metro).
+      {
+        find: /^.*\/assets\/sounds\/.*\.mp3$/,
+        replacement: fileURLToPath(
+          new URL("scripts/soundAssetStub.mjs", import.meta.url),
+        ),
+      },
       {
         find: /^lucide-react-native$/,
         replacement: fileURLToPath(
@@ -107,7 +134,12 @@ export default {
   },
   test: {
     include: [
+      "scripts/createServer.test.tsx",
+      "scripts/serverBoosts.test.tsx",
+      "scripts/composerPicker.test.tsx",
       "scripts/premium.test.tsx",
+      "scripts/points.test.tsx",
+      "scripts/pointsApi.test.ts",
       "scripts/publicPremium.test.tsx",
       "scripts/metrics.test.tsx",
       "scripts/platformStatus.test.tsx",
@@ -116,28 +148,52 @@ export default {
       "scripts/channelPermissions.test.tsx",
       "scripts/useServerOrder.test.ts",
       "scripts/avatarUpload.test.ts",
+      "scripts/attachmentPicker.test.ts",
       "scripts/voice/*.test.ts*",
       "scripts/channelScreen.test.tsx",
+      "scripts/channelMessageActions.test.tsx",
+      "scripts/pinnedMessages.test.tsx",
+      "scripts/threadResolution.test.tsx",
+      "scripts/sounds.test.tsx",
       "scripts/channelAccess.test.tsx",
       "scripts/directMessages.test.tsx",
       "scripts/messageSearch.test.tsx",
+      "scripts/serverMedia.test.tsx",
       "scripts/unreadIndicators.test.tsx",
       "scripts/notifications.test.tsx",
+      "scripts/ownershipTransferNotices.test.tsx",
       "scripts/avatarUpload.test.ts",
       "scripts/bans.test.tsx",
       "scripts/memberTimeout.test.tsx",
       "scripts/memberTimeoutChannel.test.tsx",
       "scripts/reports.test.tsx",
+      "scripts/auditLog.test.tsx",
+      "scripts/wordFilter.test.tsx",
       "scripts/membersSections.test.tsx",
       "scripts/push.test.tsx",
       "scripts/notificationSettings.test.tsx",
       "scripts/serverRail.test.tsx",
+      "scripts/avatar.test.tsx",
       "scripts/twoFactor.test.tsx",
       "scripts/googleLogin.test.tsx",
       "scripts/logout.test.tsx",
       "scripts/serverSettings.test.tsx",
       "scripts/pin.test.ts",
+      "scripts/recentEmojis.test.ts",
+      "scripts/polls.test.tsx",
       "scripts/pinScreens.test.tsx",
+      "scripts/friends.test.tsx",
+      "scripts/friendInvites.test.tsx",
+      "scripts/gifs.test.tsx",
+    "scripts/customEmojis.test.tsx",
+    "scripts/messageImages.test.tsx",
+    "scripts/passwordInput.test.tsx",
+    "scripts/messageTextStyle.test.tsx",
+    "scripts/reactionUX.test.tsx",
+    "scripts/forward.test.tsx",
+    "scripts/linkPreviews.test.tsx",
+    "scripts/markdown.test.tsx",
+    "scripts/messageComponents.test.tsx",
     ],
     environment: "jsdom",
     globals: true,

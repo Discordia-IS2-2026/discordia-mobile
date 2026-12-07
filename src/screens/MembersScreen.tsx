@@ -13,6 +13,7 @@ import {
 import {
   formatCustomStatus,
   getUserErrorMessage,
+  mentionLabel,
   memberTimeoutActions,
   memberTimeoutLabel,
   timeoutUntilPhrase,
@@ -35,6 +36,7 @@ import { ServerRail } from "../components/ServerRail";
 import { ChevronDownIcon, MicOffIcon } from "../components/icons";
 import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 import { ActionSheet } from "../components/ActionSheet";
 import { BanMemberSheet } from "../components/BanMemberSheet";
 import { KickMemberSheet } from "../components/KickMemberSheet";
@@ -46,6 +48,7 @@ import { PremiumBadge } from "../premium/PremiumBadge";
 import { usePublicPremiumBadges } from "../premium/usePublicPremiumBadges";
 import { ReportSheet } from "../components/ReportSheet";
 import { DirectBlockControl } from "../components/DirectBlockControl";
+import { FriendActions } from "../friends/FriendActions";
 import { MemberRolesPanel } from "../components/roles/MemberRolesPanel";
 
 interface MembersScreenProps {
@@ -348,7 +351,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
 
   const askTransfer = (member: ServerMember) => {
     const memberName =
-      profiles[member.userId]?.name ?? member.userId.slice(0, 8);
+      mentionLabel(member.userId, profiles);
     Alert.alert(
       "Transferir propiedad",
       `¿Transferir la propiedad de "${server.name}" a ${memberName}?`,
@@ -402,7 +405,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
     selected && user && selected.userId.toLowerCase() === user.id.toLowerCase(),
   );
   const selectedName = selected
-    ? (profiles[selected.userId]?.name ?? selected.userId.slice(0, 8))
+    ? mentionLabel(selected.userId, profiles)
     : "";
   // Rol más alto de cada uno (el de la sección): mismas reglas de aislamiento que web.
   const topRoleOf = (member: ServerMember | undefined) => {
@@ -461,6 +464,16 @@ export function MembersScreen({ server }: MembersScreenProps) {
               <Text style={styles.headerActionText}>Vetados</Text>
             </Pressable>
           )}
+          {canModerate && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Ver palabras prohibidas del servidor"
+              onPress={() => go({ name: "word-filter", server })}
+              style={styles.headerAction}
+            >
+              <Text style={styles.headerActionText}>Filtro</Text>
+            </Pressable>
+          )}
           <ChevronDownIcon size={16} />
         </View>
 
@@ -489,7 +502,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           keyExtractor={(item) => item.key}
           ListEmptyComponent={
             isLoading ? (
-              <Text style={styles.empty}>Cargando miembros...</Text>
+              <LoadingStatus label="Cargando miembros..." />
             ) : (
               <Text style={styles.empty}>
                 Este servidor no tiene miembros para mostrar.
@@ -531,7 +544,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
             const profile = profiles[member.userId];
             const displayName = isCurrentUser
               ? "Vos"
-              : (profile?.name ?? member.userId.slice(0, 8));
+              : mentionLabel(member.userId, profiles);
             const customStatus = formatCustomStatus(profile);
             const timeoutLabel =
               member.timedOutUntil && timeoutActionsFor(member).isTimedOut
@@ -559,7 +572,8 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 ]}
               >
                 <Avatar
-                  name={profile?.name ?? member.userId}
+                  id={member.userId}
+                  name={profile?.name?.trim() || displayName}
                   uri={profile?.avatar_url}
                   size={36}
                   status={toAvatarStatus(presence[member.userId])}
@@ -647,6 +661,14 @@ export function MembersScreen({ server }: MembersScreenProps) {
                 >
                   <Text style={styles.menuText}>Mandar MD</Text>
                 </Pressable>
+                <FriendActions
+                  itemStyle={styles.menuAction}
+                  itemTextStyle={styles.menuText}
+                  onSelect={() => setSelection(null)}
+                  userId={selected.userId}
+                  userName={selectedName}
+                  variant="menu"
+                />
                 {isOwner && (
                   <Pressable
                     accessibilityRole="button"
@@ -755,7 +777,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
             server={server}
             target={{ targetType: "USER", userId: reporting.userId }}
             targetName={
-              profiles[reporting.userId]?.name ?? reporting.userId.slice(0, 8)
+              mentionLabel(reporting.userId, profiles)
             }
             onClose={() => setReporting(null)}
           />
@@ -766,7 +788,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
             server={server}
             member={kicking}
             memberName={
-              profiles[kicking.userId]?.name ?? kicking.userId.slice(0, 8)
+              mentionLabel(kicking.userId, profiles)
             }
             onClose={() => setKicking(null)}
             onKicked={() => {
@@ -785,14 +807,13 @@ export function MembersScreen({ server }: MembersScreenProps) {
             key={`${server.id}:${user.id}:${timingOut.membershipId}`}
             member={timingOut}
             memberName={
-              profiles[timingOut.userId]?.name ?? timingOut.userId.slice(0, 8)
+              mentionLabel(timingOut.userId, profiles)
             }
             server={server}
             onClose={() => setTimingOut(null)}
             onTimedOut={(result) => {
               const name =
-                profiles[timingOut.userId]?.name ??
-                timingOut.userId.slice(0, 8);
+                mentionLabel(timingOut.userId, profiles);
               setTimingOut(null);
               Alert.alert(
                 "Miembro aislado",
@@ -807,15 +828,13 @@ export function MembersScreen({ server }: MembersScreenProps) {
             key={`${server.id}:${user.id}:${liftingTimeout.membershipId}`}
             member={liftingTimeout}
             memberName={
-              profiles[liftingTimeout.userId]?.name ??
-              liftingTimeout.userId.slice(0, 8)
+              mentionLabel(liftingTimeout.userId, profiles)
             }
             server={server}
             onClose={() => setLiftingTimeout(null)}
             onLifted={() => {
               const name =
-                profiles[liftingTimeout.userId]?.name ??
-                liftingTimeout.userId.slice(0, 8);
+                mentionLabel(liftingTimeout.userId, profiles);
               setLiftingTimeout(null);
               Alert.alert(
                 "Aislamiento quitado",
@@ -829,7 +848,7 @@ export function MembersScreen({ server }: MembersScreenProps) {
           <BanMemberSheet
             member={banning}
             memberName={
-              profiles[banning.userId]?.name ?? banning.userId.slice(0, 8)
+              mentionLabel(banning.userId, profiles)
             }
             server={server}
             onClose={() => setBanning(null)}

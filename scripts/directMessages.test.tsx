@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { useEffect } from "react";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -9,16 +10,20 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { expectInvertedColumn } from './invertedCellAssertions';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AuthContext,
   billingApi,
+  PresenceContext,
   UnreadContext,
   clearUserProfilesCache,
   configureDiscordia,
   createMemoryStorage,
   removeStoredSession,
   storeSession,
+  serversApi,
+  resetEmojiCache,
 } from "@discordia/core";
 import type {
   AuthContextValue,
@@ -26,7 +31,9 @@ import type {
   DirectMessage,
   ServerSummary,
   UnreadContextValue,
+  UserPresenceStatus,
 } from "@discordia/core";
+import { messageTooLongNotice } from "../src/components/MessageTooLongNotice";
 import { DirectMessagesProvider } from "../src/directMessages";
 import { NavigationProvider, useNav } from "../src/navigation";
 import type { Route } from "../src/navigation";
@@ -34,7 +41,7 @@ import { DirectMessageScreen } from "../src/screens/DirectMessageScreen";
 import { DirectMessagesScreen } from "../src/screens/DirectMessagesScreen";
 import { HomeScreen } from "../src/screens/HomeScreen";
 import { MembersScreen } from "../src/screens/MembersScreen";
-import { setVisibleListKeys } from "./nativeTestHost";
+import { listScrolls, messageListState, scrollList, setVisibleListKeys } from "./nativeTestHost";
 
 interface TestSocket {
   handlers: Map<string, (...args: unknown[]) => void>;
@@ -85,6 +92,16 @@ const voiceMock = vi.hoisted(() => ({
   },
 }));
 vi.mock("../src/voice/useVoice", () => ({ useVoice: () => voiceMock.value }));
+// Elegir "Archivo" al adjuntar devuelve un .txt, sin abrir el selector nativo.
+vi.mock("../src/attachmentPicker", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/attachmentPicker")>()),
+  pickDocumentAttachments: async () => ({
+    files: [
+      { id: "file-1", name: "notas.txt", contentType: "text/plain", sizeBytes: 12, body: null },
+    ],
+    problem: null,
+  }),
+}));
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -184,17 +201,34 @@ function Navigator({ initialRoute }: { initialRoute: Route }) {
 function open(
   initialRoute: Route = { name: "direct-message", conversationId: CHAT },
   unread?: UnreadContextValue,
+  presence?: Record<string, UserPresenceStatus>,
 ) {
+  const navigator = unread ? (
+    <UnreadContext.Provider value={unread}>
+      <Navigator initialRoute={initialRoute} />
+    </UnreadContext.Provider>
+  ) : (
+    <Navigator initialRoute={initialRoute} />
+  );
   return render(
     <AuthContext.Provider value={auth}>
       <NavigationProvider>
         <DirectMessagesProvider>
-          {unread ? (
-            <UnreadContext.Provider value={unread}>
-              <Navigator initialRoute={initialRoute} />
-            </UnreadContext.Provider>
+          {presence ? (
+            <PresenceContext.Provider
+              value={{
+                presence,
+                isConnected: true,
+                watch: () => () => {},
+                choice: "auto",
+                setChoice: () => {},
+                reportActivity: () => {},
+              }}
+            >
+              {navigator}
+            </PresenceContext.Provider>
           ) : (
-            <Navigator initialRoute={initialRoute} />
+            navigator
           )}
         </DirectMessagesProvider>
       </NavigationProvider>
@@ -224,6 +258,7 @@ async function answerConfirmation(text: string) {
 }
 
 beforeEach(() => {
+  resetEmojiCache();
   vi.clearAllMocks();
   mocks.appState = "active";
   setVisibleListKeys(null);
@@ -257,6 +292,11 @@ beforeEach(() => {
         on: vi.fn((name: string, listener: (...args: unknown[]) => void) =>
           handlers.set(name, listener),
         ),
+        // keepSocketTokenFresh (socketToken.ts) desuscribe sus handlers con off().
+        off: vi.fn((name: string, listener: (...args: unknown[]) => void) => {
+          if (handlers.get(name) === listener) handlers.delete(name);
+        }),
+        emit: vi.fn(),
         removeAllListeners: vi.fn(() => handlers.clear()),
         io: { opts: { query: options.query }, on: vi.fn(), off: vi.fn() },
       };
@@ -482,6 +522,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  // Desmontar antes de borrar la sesión: si no, un efecto de core que pide el historial
+  // en ese hueco tira "La sesión expiró" como error no manejado (intermitente).
+  cleanup();
   removeStoredSession();
   clearUserProfilesCache();
   vi.restoreAllMocks();
@@ -501,6 +544,19 @@ describe("Mobile direct messages", () => {
     );
   });
 
+  it("Videollamada inicia la llamada con la cámara encendida", async () => {
+    voiceMock.value.startCall.mockClear();
+    const user = userEvent.setup();
+    open();
+    await screen.findByText(initial.content);
+    await user.click(screen.getByRole("button", { name: "Videollamada" }));
+    expect(voiceMock.value.startCall).toHaveBeenCalledWith(
+      CHAT,
+      expect.objectContaining({ id: B }),
+      { video: true },
+    );
+  });
+
   it("con una llamada en curso, Llamar queda deshabilitado", async () => {
     voiceMock.value.activeCall = { conversationId: CHAT };
     open();
@@ -509,6 +565,36 @@ describe("Mobile direct messages", () => {
       screen.getByRole("button", { name: "Llamada en curso" }),
     ).toHaveAttribute("aria-disabled", "true");
     voiceMock.value.activeCall = null;
+  });
+
+  it("muestra cuando el otro está escribiendo y avisa al escribir (sin spam)", async () => {
+    open();
+    await screen.findByText(initial.content);
+    event("connect");
+    const socket = mocks.sockets.at(-1)! as unknown as { emit: ReturnType<typeof vi.fn> };
+
+    // Un aviso de otra conversación no se muestra; el de esta, sí.
+    event("dm.typing", { conversationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", userId: B });
+    expect(screen.queryByText("Juan está escribiendo…")).not.toBeInTheDocument();
+    event("dm.typing", { conversationId: CHAT, userId: B });
+    expect(screen.getByText("Juan está escribiendo…")).toBeVisible();
+
+    // Su mensaje borra el aviso enseguida.
+    event("dm.created", {
+      eventId: "typing-msg",
+      type: "dm.created",
+      conversation,
+      message: { ...initial, messageId: "ffffffff-0000-1000-8000-000000000001", authorId: B, content: "listo" },
+    });
+    expect(screen.queryByText("Juan está escribiendo…")).not.toBeInTheDocument();
+
+    // Escribir avisa una sola vez por intervalo.
+    const input = screen.getByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "h" } });
+    fireEvent.change(input, { target: { value: "ho" } });
+    fireEvent.change(input, { target: { value: "hol" } });
+    expect(socket.emit.mock.calls).toEqual([["dm.typing.start", { conversationId: CHAT }]]);
   });
 
   function unreadValue(): UnreadContextValue {
@@ -595,6 +681,17 @@ describe("Mobile direct messages", () => {
         name: /Conversación con Juan, 3 mensajes sin leer/,
       }),
     ).toBeVisible();
+  });
+  it("muestra el estado real del otro en la bandeja (no molestar, no 'En línea')", async () => {
+    open({ name: "direct-messages" }, undefined, { [B]: "dnd" });
+    const row = await screen.findByRole("button", { name: "Conversación con Juan" });
+    expect(row).toHaveTextContent("No molestar");
+    expect(row).not.toHaveTextContent("Conversación privada");
+  });
+  it("el encabezado muestra el estado del otro, no el de la conexión propia", async () => {
+    open(undefined, undefined, { [B]: "idle" });
+    expect(await screen.findByText("Ausente")).toBeVisible();
+    expect(screen.queryByText("En línea")).not.toBeInTheDocument();
   });
   it("confirms and cancels chat blocks, preserves history, and unlocks only after confirmed unblocking", async () => {
     const user = userEvent.setup();
@@ -747,6 +844,70 @@ describe("Mobile direct messages", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(messages).toHaveLength(1);
   });
+  it("CA4: the 2000-character limit is shown from 80 %, turns red past it and blocks sending, without truncating", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    // El campo no corta: sin maxLength, lo pegado queda entero.
+    expect(input).not.toHaveAttribute("maxlength");
+
+    fireEvent.change(input, { target: { value: "a".repeat(1599) } });
+    expect(screen.queryByText(/\/2000$/)).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "a".repeat(1600) } });
+    expect(screen.getByRole("img", { name: "1600 de 2000 caracteres" })).toHaveTextContent("1600/2000");
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeEnabled();
+
+    // Pegar 2500: no se trunca, el contador se pone rojo y no se puede enviar.
+    fireEvent.change(input, { target: { value: "a".repeat(2500) } });
+    expect(input).toHaveValue("a".repeat(2500));
+    expect(
+      screen.getByRole("img", { name: "2500 de 2000 caracteres: el mensaje es demasiado largo" }),
+    ).toHaveTextContent("2500/2000");
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(requests.some(({ method }) => method === "POST")).toBe(false);
+
+    // Al volver a 2000 se puede enviar otra vez.
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+  it("CA4: tapping send past the limit shows the notice and sends nothing; back at 2000 it goes away and sends", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    const notice = () => screen.queryByText(messageTooLongNotice());
+    const posts = () => requests.filter(({ method }) => method === "POST");
+
+    fireEvent.change(input, { target: { value: "a".repeat(2001) } });
+    const send = screen.getByRole("button", { name: "Enviar mensaje" });
+    expect(send).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(send);
+    expect(notice()).toBeInTheDocument();
+    expect(notice()!.closest('[role="alert"]')).not.toBeNull();
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "a".repeat(2000) } });
+    expect(notice()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(notice()).not.toBeInTheDocument();
+  });
+  it("CA4: within the limit the too-long notice never appears", async () => {
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, { target: { value: "Hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() =>
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(1),
+    );
+    expect(screen.queryByText(messageTooLongNotice())).not.toBeInTheDocument();
+  });
   it("retains the confirmed block state when the mutation fails", async () => {
     failBlockChange = true;
     const user = userEvent.setup();
@@ -868,6 +1029,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Transferir propiedad",
         "Reportar",
         // El owner modera: también puede aislar temporalmente (antes de expulsar y vetar).
@@ -886,6 +1049,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Reportar",
         "Bloquear usuario",
         "Cancelar",
@@ -899,6 +1064,8 @@ describe("Mobile direct messages", () => {
       options: [
         "Ver perfil",
         "Mandar MD",
+        // US Amigos: sin relación, el menú ofrece agregarlo.
+        "Agregar amigo",
         "Reportar",
         "Bloquear usuario",
         "Cancelar",
@@ -1076,6 +1243,227 @@ describe("Mobile direct messages", () => {
     expect(posts).toHaveLength(2);
     expect(posts[0].body).toEqual(posts[1].body);
   });
+  it("la caja de mensajes sigue el orden de la web: +, el campo, Emojis y Enviar", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    await user.type(input, "hola");
+    const order = [
+      screen.getByRole("button", { name: "Adjuntar" }),
+      input,
+      screen.getByRole("button", { name: "Emojis y GIFs" }),
+      screen.getByRole("button", { name: "Enviar mensaje" }),
+    ];
+    order.slice(1).forEach((element, index) =>
+      expect(
+        order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy(),
+    );
+  });
+  it("como en la web: Emojis siempre y Enviar solo con texto o un adjunto", async () => {
+    const user = userEvent.setup();
+    open();
+    const input = await screen.findByRole("textbox", { name: "Mensaje para Juan" });
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    await user.type(input, "hola");
+    expect(screen.getByRole("button", { name: "Emojis y GIFs" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Enviar mensaje" })).toBeVisible();
+    await user.clear(input);
+    expect(screen.queryByRole("button", { name: "Enviar mensaje" })).toBeNull();
+
+    // Solo un adjunto, sin texto: también hay algo para mandar.
+    await user.click(screen.getByRole("button", { name: "Adjuntar" }));
+    await answerConfirmation("Archivo");
+    expect(await screen.findByRole("button", { name: "Enviar mensaje" })).toBeVisible();
+  });
+  it('opens and closes an attachment viewer without changing the DM history or its scroll', async () => {
+    messages = [{ ...initial, attachments: [{ url: 'https://storage.test/dm.jpeg', name: 'privada.jpeg', contentType: 'image/jpeg', sizeBytes: 100 }] }];
+    open();
+    const image = await screen.findByRole('img', { name: 'privada.jpeg' });
+    await act(async () => {});
+    scrollList(800);
+    const data = messageListState.data;
+    listScrolls.length = 0;
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir privada.jpeg' }));
+    expect(screen.getByLabelText('Imagen ampliada')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar visor' }));
+    expect(screen.queryByLabelText('Imagen ampliada')).toBeNull();
+    expect(screen.getByRole('img', { name: 'privada.jpeg' })).toBe(image);
+    expect(messageListState.data).toEqual(data);
+    expect(messageListState.props.inverted).toBe(true);
+    expect(listScrolls).toEqual([]);
+  });
+
+  it.each([false, true])('keeps the first DM date above its message in one native column (deleted=%s)', async (deleted) => {
+    messages = [
+      { ...initial, deleted, content: deleted ? '' : 'primer mensaje' },
+      { ...initial, messageId: '591d3c50-bccb-11f1-8de9-0242ac120012', content: 'segundo mensaje', createdAt: '2026-10-08T16:00:00.000Z' },
+    ];
+    open();
+    const first = await screen.findByText(deleted ? 'Este mensaje fue eliminado.' : 'primer mensaje');
+    const column = expectInvertedColumn(first);
+    const date = within(column as HTMLElement).getByText('8 de octubre de 2026');
+    expect(date.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    const second = expectInvertedColumn(screen.getByText('segundo mensaje'));
+    expect(within(second as HTMLElement).queryByText('8 de octubre de 2026')).toBeNull();
+  });
+
+  it("separa los días con la fecha, arriba de los mensajes de su día en la lista invertida", async () => {
+    // Mediodía local: el mismo día en cualquier zona horaria.
+    const at = (day: number, hour = 12) => new Date(2026, 9, day, hour).toISOString();
+    const dayLabel = (day: number) => `${day} de octubre de 2026`;
+    open();
+    await screen.findByText(initial.content);
+    const create = (id: string, createdAt: string, content: string) =>
+      event("dm.created", {
+        eventId: `create-${id}`,
+        type: "dm.created",
+        conversation,
+        message: { ...initial, messageId: id, authorId: B, content, createdAt },
+      });
+    create("591d3c50-bccb-11f1-8de9-0242ac120011", at(9, 10), "del 9 a la mañana");
+    create("591d3c50-bccb-11f1-8de9-0242ac120012", at(9, 18), "del 9 a la tarde");
+    create("591d3c50-bccb-11f1-8de9-0242ac120013", at(10), "del 10");
+    await screen.findByText("del 10");
+
+    expect(screen.getAllByText(dayLabel(9))).toHaveLength(1);
+    expect(screen.getAllByText(dayLabel(10))).toHaveLength(1);
+    // Invertida: en los datos lo más nuevo va primero, pero cada celda se dibuja derecha.
+    // La línea del 9 va en la celda del mensaje más viejo de ese día, arriba de él.
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const morning = screen.getByText("del 9 a la mañana");
+    const afternoon = screen.getByText("del 9 a la tarde");
+    const day9 = screen.getByText(dayLabel(9));
+    expectInvertedColumn(day9);
+    expect(before(day9, morning)).toBe(true);
+    expect(before(afternoon, day9)).toBe(true);
+    expect(before(screen.getByText(dayLabel(10)), screen.getByText("del 10"))).toBe(true);
+    expectInvertedColumn(screen.getByText(dayLabel(10)));
+  });
+  describe("scroll al enviar", () => {
+    // La lista está invertida: el offset 0 es lo más nuevo (abajo de todo).
+    const fromJuan = {
+      ...initial,
+      messageId: "591d3c50-bccb-11f1-8de9-0242ac120009",
+      authorId: B,
+      content: "Mensaje nuevo de Juan",
+      createdAt: "2026-10-08T15:05:00Z",
+    };
+    const sendHola = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.type(screen.getByRole("textbox", { name: "Mensaje para Juan" }), "hola");
+      await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+      await screen.findByText("hola");
+    };
+    const lastScroll = () => listScrolls[listScrolls.length - 1];
+
+    it("abre directamente en offset cero con anclaje nativo, sin scroll estimado", async () => {
+      listScrolls.length = 0;
+      open();
+      await screen.findByText(initial.content);
+      expect(messageListState.props.inverted).toBe(true);
+      expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      expect(listScrolls.every((scroll) => scroll === "offset:0")).toBe(true);
+    });
+
+    it("solo sigue las nuevas alturas de imágenes y emojis estando cerca del final", async () => {
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 4000);
+      expect(listScrolls).toEqual(["offset:0"]);
+      scrollList(800);
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 7000);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("mantiene el destino de un fijado mientras se miden filas de altura variable", async () => {
+      const notice = {
+        ...initial,
+        messageId: "591d3c50-bccb-11f1-8de9-0242ac120099",
+        content: "",
+        system: { type: "pin" as const, pinnedMessageId: initial.messageId },
+      };
+      messages = [initial, fromJuan, notice];
+      setVisibleListKeys([notice.messageId]);
+      open();
+      await screen.findByText("Ver todos los fijados");
+      expectInvertedColumn(screen.getByText('Ver todos los fijados'));
+      listScrolls.length = 0;
+      fireEvent.click(screen.getByRole("link", { name: "un mensaje" }));
+      expect(listScrolls.at(-1)).toBe("index:2");
+      (messageListState.props.onScrollToIndexFailed as (info: unknown) => void)({ index: 2, averageItemLength: 90 });
+      expect(listScrolls.at(-1)).toBe("offset:180");
+      // Un evento intermedio de scroll no debe volver a activar el seguimiento del final.
+      scrollList(0);
+      messageListState.contentSizeChanged?.(390, 5000);
+      expect(listScrolls.at(-1)).toBe("index:2");
+      act(() => setVisibleListKeys([initial.messageId]));
+      listScrolls.length = 0;
+      messageListState.contentSizeChanged?.(390, 8000);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("al enviar y al confirmarse queda abajo, mostrando el mensaje nuevo", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() =>
+        expect(requests.some((request) => request.path === "/direct-messages")).toBe(true),
+      );
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+      expect(listScrolls).not.toContain("estimated");
+    });
+
+    it("leyendo mensajes viejos, enviar baja hasta el mensaje propio", async () => {
+      const user = userEvent.setup();
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      await sendHola(user);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
+
+    it("leyendo mensajes viejos, un mensaje de la otra persona no mueve la lista", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(800);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      expect(listScrolls).toEqual([]);
+    });
+
+    it("abajo de todo, un mensaje de la otra persona se ve sin scrollear", async () => {
+      open();
+      await screen.findByText(initial.content);
+      scrollList(0);
+      listScrolls.length = 0;
+
+      event("dm.created", {
+        eventId: "create-juan",
+        type: "dm.created",
+        conversation,
+        message: fromJuan,
+      });
+      await screen.findByText(fromJuan.content);
+      await waitFor(() => expect(lastScroll()).toBe("offset:0"));
+    });
+  });
   it("receives messages, edits, reaction snapshots and deletion live", async () => {
     open();
     await screen.findByText(initial.content);
@@ -1118,10 +1506,17 @@ describe("Mobile direct messages", () => {
       conversation,
       message: { ...incoming, content: "", deleted: true, reactionsCount: 0 },
     });
-    expect(
-      await screen.findByText("Este mensaje fue eliminado."),
-    ).toBeVisible();
+    const deleted = await screen.findByText("Este mensaje fue eliminado.");
+    expect(deleted).toBeVisible();
     expect(screen.queryByText("Editado desde Web")).not.toBeInTheDocument();
+    // Como en la web: en su burbuja, con la hora, el nombre de quien lo mandó y sin acciones.
+    const bubble = deleted.parentElement!;
+    expect(bubble).toHaveTextContent(
+      new Date(incoming.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    );
+    expect(bubble).not.toHaveTextContent("editado");
+    expect(bubble.parentElement).toHaveTextContent("Juan");
+    expect(deleted.closest("button")).toBeNull();
   });
   it("reconciles the history when returning from the background without polling", async () => {
     open();
@@ -1266,11 +1661,15 @@ describe("Mobile direct messages", () => {
     const user = userEvent.setup();
     open();
     await screen.findByText(initial.content);
+    scrollList(800);
+    listScrolls.length = 0;
     await user.click(
       screen.getByRole("button", { name: "Cargar mensajes anteriores" }),
     );
     expect(await screen.findByText("Mensaje anterior")).toBeVisible();
     expect(screen.getByText(initial.content)).toBeVisible();
+    expect(messageListState.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(listScrolls).toEqual([]);
   });
   it("retries an inbox error and keeps history loading errors from enabling send", async () => {
     inboxError = true;
@@ -1336,4 +1735,38 @@ describe("Mobile direct messages", () => {
     expect(mocks.appListeners.size).toBe(0);
     expect(mocks.backListeners.size).toBe(0);
   });
+});
+
+it.each([false, true])('protects unavailable DM reaction additions while allowing own removal (mine=%s)', async (mine) => {
+  const id = 'aaaaaaaa-0000-4000-8000-aaaaaaaaaaaa';
+  const token = `<a:dance:${id}>`;
+  messages = [{...initial, reactionsCount: 1}];
+  reactions = [{emoji: token, count: 1, userIds: [mine ? A : B]}];
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'departed', name: 'dance', animated: true, available: false, url: 'https://media.test/dance.gif'}]});
+  open();
+  const chip = await screen.findByRole('button', {name: `${mine ? 'Quitar mi reacción' : 'Reaccionar'} :dance:`});
+  expect(await screen.findByRole('img', {name: ':dance:'})).toHaveAttribute('src', 'https://media.test/dance.gif');
+  expect(chip.getAttribute('aria-disabled')).toBe(mine ? null : 'true');
+  fireEvent.click(chip);
+  if (mine) {
+    await waitFor(() => expect(requests.some((request) => request.method === 'DELETE' && request.path.includes('/reactions/'))).toBe(true));
+  }
+  expect(requests.filter((request) => request.method === 'PUT' && request.path.includes('/reactions/'))).toHaveLength(0);
+});
+
+it.each([false, true])('keeps inline emoji metrics in DMs (animated=%s)', async (animated) => {
+  const id = 'cccccccc-0000-4000-8000-cccccccccccc';
+  const token = `<${animated ? 'a' : ''}:dance:${id}>`;
+  const content = `primera 😀\n${token} final`;
+  const url = `https://media.test/dance.${animated ? 'gif' : 'png'}`;
+  vi.spyOn(serversApi, 'resolveEmojis').mockResolvedValue({emojis: [{id, serverId: 'server', name: 'dance', url, animated, available: true}]});
+  messages = [{...initial, content}];
+  open();
+  const image = await screen.findByRole('img', {name: ':dance:'});
+  expect(image).toHaveAttribute('src', url);
+  const paragraph = image.closest('[data-native-style]')!;
+  const style = JSON.parse(paragraph.getAttribute('data-native-style')!);
+  expect(style.lineHeight).toBeUndefined();
+  expect(style.fontSize).toBe(13);
+  expect(style.includeFontPadding).toBe(true);
 });

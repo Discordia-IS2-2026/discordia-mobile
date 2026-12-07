@@ -5,19 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPlatformStatus, getUserErrorMessage, NotificationEventsContext } from '@discordia/core';
 import type { PlatformIncident, PlatformStatusResponse } from '@discordia/core';
 import { colors, radius, spacing } from './theme';
-import { ShieldIcon, XIcon } from './components/icons';
+import { XIcon } from './components/icons';
 
 const labels = { operational: 'Operativo', degraded: 'Degradado', maintenance: 'En mantenimiento' };
 const StatusContext = createContext(() => {});
 
-export function PlatformStatusButton({ disabled = false }: { disabled?: boolean }) {
-  const open = useContext(StatusContext);
-  return <Pressable accessibilityRole="button" accessibilityLabel="Estado de la plataforma"
-    accessibilityHint="Consultar el estado y los incidentes activos"
-    disabled={disabled} accessibilityState={{ disabled }} onPress={open} hitSlop={8}
-    style={styles.statusButton}>
-    <ShieldIcon color={disabled ? colors.textMuted : colors.textSecondary} size={20} />
-  </Pressable>;
+/** Abre la pantalla de Estado de la plataforma (en el perfil, bajo Ayuda, y desde el aviso). */
+export function useOpenPlatformStatus() {
+  return useContext(StatusContext);
 }
 
 function Action({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
@@ -110,6 +105,11 @@ export function PlatformStatusProvider({ children }: PropsWithChildren) {
           <Text style={styles.noticeText}>Siguiente →</Text>
         </Pressable>
       </View>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Ver estado"
+        accessibilityHint="Abrir el estado de la plataforma con todos los incidentes activos"
+        onPress={open} style={styles.button}>
+        <Text style={styles.noticeLink}>Ver estado</Text>
+      </Pressable>
     </ScrollView>}
     <Modal visible={visible} animationType="slide" onRequestClose={() => setVisible(false)}>
       <View style={[styles.screen, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.lg }]}>
@@ -139,7 +139,6 @@ export function PlatformStatusProvider({ children }: PropsWithChildren) {
 }
 
 const styles = StyleSheet.create({
-  statusButton: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.panel, alignItems: 'center', justifyContent: 'center' },
   pageTitle: { color: colors.text, fontSize: 24, fontWeight: '700', flexShrink: 1 },
   sectionTitle: { color: colors.text, fontSize: 18, fontWeight: '600' },
   statusTitle: { color: colors.text, fontSize: 20, fontWeight: '600' },
@@ -152,6 +151,7 @@ const styles = StyleSheet.create({
   noticeHeading: { color: '#fde68a', textTransform: 'uppercase', fontSize: 12, fontWeight: '500', letterSpacing: 0.5, flexShrink: 1 },
   noticeTitle: { color: '#fde68a', fontSize: 14, fontWeight: '600', flexShrink: 1 },
   noticeText: { color: '#fde68a', fontSize: 12, lineHeight: 18 },
+  noticeLink: { color: '#fef3c7', fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
   services: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   service: { color: '#fde68a', backgroundColor: 'rgba(245,158,11,0.1)', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: 6, fontSize: 12, overflow: 'hidden' },
   noticeNavigation: { borderTopWidth: 1, borderTopColor: 'rgba(245,158,11,0.2)', paddingTop: spacing.xs },

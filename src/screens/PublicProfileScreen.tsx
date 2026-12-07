@@ -23,19 +23,13 @@ import { Avatar } from '../components/Avatar';
 import { PremiumBadge } from '../premium/PremiumBadge';
 import { usePublicPremiumBadges } from '../premium/usePublicPremiumBadges';
 import { ArrowLeftIcon } from '../components/icons';
-import { toAvatarStatus } from '../presence/avatarStatus';
+import { presenceLabel, toAvatarStatus } from '../presence/avatarStatus';
+import { FriendActions } from '../friends/FriendActions';
 import { useNav } from '../navigation';
 import type { Route } from '../navigation';
 import { colors, radius, spacing } from '../theme';
 
 const HOME: Route = { name: 'home' };
-
-const PRESENCE_LABEL: Record<UserPresenceStatus, string> = {
-  online: 'En línea',
-  idle: 'Ausente',
-  dnd: 'No molestar',
-  offline: 'Desconectado',
-};
 
 interface PublicProfileScreenProps {
   userId: string;
@@ -118,6 +112,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
         >
           <View style={styles.identity}>
             <Avatar
+              id={profile.id}
               name={profile.name}
               size={104}
               status={toAvatarStatus(status)}
@@ -140,7 +135,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
             ) : null}
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: statusColor(status) }]} />
-              <Text style={styles.statusText}>{PRESENCE_LABEL[status]}</Text>
+              <Text style={styles.statusText}>{presenceLabel(status)}</Text>
             </View>
             {!isSelf && (
               <Pressable
@@ -152,6 +147,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
                 <Text style={styles.dmButtonText}>Mandar MD</Text>
               </Pressable>
             )}
+            <FriendActions isBot={profile.is_bot} userId={userId} userName={profile.name} />
           </View>
 
           <View style={styles.card}>
@@ -180,7 +176,7 @@ export function PublicProfileScreen({ userId, back = HOME }: PublicProfileScreen
             )}
             {servers.map((server) => (
               <View key={server.id} style={styles.serverRow}>
-                <Avatar name={server.name} shape="squircle" size={36} uri={server.iconUrl} />
+                <Avatar id={server.id} initials={2} name={server.name} size={36} uri={server.iconUrl} />
                 <Text numberOfLines={1} style={styles.serverName}>
                   {server.name}
                 </Text>

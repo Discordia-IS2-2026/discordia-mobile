@@ -25,13 +25,15 @@ import { useNav } from "../navigation";
 import { colors, radius, spacing } from "../theme";
 
 function SearchAuthorAvatar({
+  id,
   name,
   url,
 }: {
+  id: string;
   name: string;
   url?: string | null;
 }) {
-  return <Avatar name={name} uri={url} size={32} />;
+  return <Avatar id={id} name={name} uri={url} size={32} />;
 }
 
 export function MessageSearchScreen({ server }: { server: ServerSummary }) {
@@ -53,7 +55,7 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
   ];
   const profiles = useUserProfiles(authorIds);
   const name = (id: string) =>
-    profiles[id]?.name ?? `Usuario ${id.slice(0, 8)}`;
+    profiles[id]?.name?.trim() || 'Usuario desconocido';
   const visibleAuthors = authorIds.filter((id) =>
     name(id)
       .toLocaleLowerCase()
@@ -137,6 +139,7 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
             {authorId ? (
               <SearchAuthorAvatar
                 key={`${authorId}:${profiles[authorId]?.avatar_url}`}
+                id={authorId}
                 name={name(authorId)}
                 url={profiles[authorId]?.avatar_url}
               />
@@ -213,6 +216,7 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
           <View style={styles.result}>
             <View style={styles.resultHead}>
               <Avatar
+                id={item.authorId}
                 name={name(item.authorId)}
                 uri={profiles[item.authorId]?.avatar_url}
                 size={32}
@@ -326,6 +330,7 @@ export function MessageSearchScreen({ server }: { server: ServerSummary }) {
                 >
                   <SearchAuthorAvatar
                     key={`${item}:${profiles[item]?.avatar_url}`}
+                    id={item}
                     name={name(item)}
                     url={profiles[item]?.avatar_url}
                   />

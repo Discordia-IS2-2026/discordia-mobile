@@ -1,3 +1,4 @@
+import { PasswordInput } from '../components/PasswordInput';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -312,15 +313,16 @@ export function LoginScreen() {
         />
 
         <Text style={styles.label}>Contraseña</Text>
-        <TextInput
+        <PasswordInput
           accessibilityLabel="Contraseña"
+          autoComplete="current-password"
+          textContentType="password"
           autoCapitalize="none"
           onChangeText={setPassword}
           onSubmitEditing={handleSubmit}
           placeholder="••••••••"
           placeholderTextColor={colors.textMuted}
           ref={passwordRef}
-          secureTextEntry
           style={styles.input}
           value={password}
         />

@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { settleEffects } from "./settleEffects";
 import {
   ApiError,
   AuthContext,
@@ -812,6 +813,22 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
     expect(sendSwitch).not.toBeChecked();
     expect(sendSwitch).not.toBeDisabled();
 
+    // Entre Fijar mensajes y Gestionar emojis; quien no lo tiene no lo puede conceder.
+    const names = screen
+      .getAllByRole("switch")
+      .map((item) => item.getAttribute("aria-label"));
+    const manage = names.indexOf("Gestionar mensajes");
+    expect([names[manage - 1], names[manage + 1]]).toEqual([
+      "Fijar mensajes",
+      "Gestionar emojis",
+    ]);
+    expect(
+      screen.getByRole("switch", { name: "Gestionar mensajes" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/^Permite eliminar mensajes de cualquier miembro/),
+    ).toHaveTextContent("No podés conceder este permiso.");
+
     fireEvent.click(sendSwitch);
     expect(sendSwitch).toBeChecked();
     expect(screen.getByText("Tenés cambios sin guardar.")).toBeInTheDocument();
@@ -840,12 +857,34 @@ describe("Etapa 1 — Administración de roles en discordia-mobile", () => {
     );
   });
 
+  it("guarda Gestionar mensajes cuando el actor puede concederlo, sin tratarlo como desconocido", async () => {
+    const members = context.roles.find((role) => role.id === "members")!;
+    members.capabilities.selectablePermissions = [
+      ...members.capabilities.selectablePermissions,
+      "MANAGE_MESSAGES",
+    ];
+    renderWithProviders({ name: "roles", server });
+    fireEvent.click(await screen.findByRole("button", { name: /Miembros/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "Gestionar mensajes" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    });
+    expect(serversApi.updateRolePermissions).toHaveBeenCalledWith(
+      server.id,
+      "members",
+      ["MANAGE_MESSAGES", "MANAGE_ROLES", "VIEW_CHANNEL"],
+    );
+    expect(screen.queryByText(/no reconoce/)).toBeNull();
+  });
+
   it("pide confirmación al intentar salir del editor con cambios pendientes (botón Volver y BackHandler)", async () => {
     renderWithProviders({ name: "role-editor", server, roleId: "members" });
 
     const sendSwitch = await screen.findByRole("switch", {
       name: "Enviar mensajes",
     });
+    // El editor sincroniza el borrador en un efecto de montaje: que corra antes del toque.
+    await settleEffects();
     fireEvent.click(sendSwitch);
     expect(screen.getByText("Tenés cambios sin guardar.")).toBeInTheDocument();
 

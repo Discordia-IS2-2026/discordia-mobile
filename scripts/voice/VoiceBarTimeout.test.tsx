@@ -50,6 +50,8 @@ const value = (over: Partial<VoiceContextValue> = {}) =>
     callNotice: null,
     locallyMuted: {},
     toggleLocalMute: vi.fn(),
+    localVolumes: {},
+    setLocalVolume: vi.fn(),
     dismissCallNotice: vi.fn(),
     toggleMute: vi.fn(),
     toggleCamera: vi.fn(),

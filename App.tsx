@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 // Antes que nada: qué hacer con un push que llega con la app abierta.
@@ -6,10 +6,13 @@ import "./src/push/notificationHandler";
 
 import {
   AuthProvider,
+  FriendsProvider,
   NotificationSettingsProvider,
+  OwnershipTransfersProvider,
   configureDiscordia,
   getUserErrorMessage,
   PresenceProvider,
+  SoundPreferencesProvider,
   useAuth,
   usePresenceControls,
 } from "@discordia/core";
@@ -19,6 +22,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CameraGrid } from "./src/components/voice/CameraGrid";
 import { ScreenShareStage } from "./src/components/voice/ScreenShareStage";
 import { IncomingCallBanner } from "./src/components/voice/IncomingCallBanner";
+import { MessageSoundPlayer } from "./src/sounds/MessageSoundPlayer";
+import { SoundsScreen } from "./src/screens/SoundsScreen";
 import { VoiceBar } from "./src/components/voice/VoiceBar";
 import { usePushNavigation } from "./src/push/usePushNavigation";
 import { usePushRegistration } from "./src/push/usePushRegistration";
@@ -28,15 +33,19 @@ import { DirectMessageScreen } from "./src/screens/DirectMessageScreen";
 import { buildConfig } from "./src/config";
 import { NavigationProvider, useNav } from "./src/navigation";
 import { PinGate } from "./src/pin/PinGate";
-import { ServersProvider } from "./src/servers";
+import { ServersProvider, useServers } from "./src/servers";
 import { createMobileStorage } from "./src/storage";
 import { colors, spacing } from "./src/theme";
 import { VoiceProvider } from "./src/voice/VoiceProvider";
 import { BansScreen } from "./src/screens/BansScreen";
 import { ReportsScreen } from "./src/screens/ReportsScreen";
+import { AuditLogScreen } from "./src/screens/AuditLogScreen";
+import { WordFilterScreen } from "./src/screens/WordFilterScreen";
 import { ChannelLinkScreen } from "./src/screens/ChannelLinkScreen";
-import { ChannelScreen } from "./src/screens/ChannelScreen";
+import { ServerWorkspace } from "./src/screens/ServerWorkspace";
 import { MessageSearchScreen } from "./src/screens/MessageSearchScreen";
+import { ServerMediaScreen } from "./src/screens/ServerMediaScreen";
+import { ServerBoostsScreen } from "./src/screens/ServerBoostsScreen";
 import { ChooseUsernameScreen } from "./src/screens/ChooseUsernameScreen";
 import { ForgotPasswordScreen } from "./src/screens/ForgotPasswordScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
@@ -46,16 +55,19 @@ import { NotificationsScreen } from "./src/screens/NotificationsScreen";
 import { OwnershipTransfersScreen } from "./src/screens/OwnershipTransfersScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { PremiumScreen } from "./src/screens/PremiumScreen";
+import { PointsScreen } from "./src/screens/PointsScreen";
 import { PremiumProvider } from "./src/premium/PremiumProvider";
 import { SecurityScreen } from "./src/screens/SecurityScreen";
 import { PublicProfileScreen } from "./src/screens/PublicProfileScreen";
 import { RegisterScreen } from "./src/screens/RegisterScreen";
 import { ServerRolesScreen } from "./src/screens/ServerRolesScreen";
 import { ChannelPermissionsScreen } from "./src/screens/ChannelPermissionsScreen";
-import { ServerScreen } from "./src/screens/ServerScreen";
+import { ServerLinkScreen } from "./src/screens/ServerLinkScreen";
 import { MobileUnreadProvider } from "./src/unread/MobileUnreadProvider";
 import { MembershipRevocationWatcher } from "./src/MembershipRevocationWatcher";
 import { ReportNotificationsWatcher } from "./src/ReportNotificationsWatcher";
+import { FriendRequestWatcher } from "./src/friends/FriendRequestWatcher";
+import { FriendsScreen } from "./src/screens/FriendsScreen";
 import { PlatformStatusProvider } from "./src/platformStatus";
 import {
   ActivityIndicator,
@@ -121,13 +133,35 @@ function Screens() {
       <DirectMessagesProvider key={user.id}>
         <MembershipRevocationWatcher />
         <ReportNotificationsWatcher />
+        <FriendRequestWatcher />
         <PlatformStatusProvider key={user.id}>
           <PremiumProvider>
-            <AuthenticatedContent />
+            <ServerScopedOwnershipTransfers>
+              <AuthenticatedContent />
+            </ServerScopedOwnershipTransfers>
           </PremiumProvider>
         </PlatformStatusProvider>
       </DirectMessagesProvider>
     </ServersProvider>
+  );
+}
+
+/**
+ * Transferencias de propiedad (como AppShell de la web): necesita la lista de
+ * servidores para que las solicitudes de un servidor suspendido no cuenten.
+ * Escucha el socket de notificaciones de MobileUnreadProvider.
+ */
+function ServerScopedOwnershipTransfers({ children }: PropsWithChildren) {
+  const { servers } = useServers();
+  const isServerSuspended = useCallback(
+    (id: string) =>
+      servers.some((server) => server.id === id && server.status === "suspended"),
+    [servers],
+  );
+  return (
+    <OwnershipTransfersProvider isServerSuspended={isServerSuspended}>
+      {children}
+    </OwnershipTransfersProvider>
   );
 }
 
@@ -144,8 +178,12 @@ function AuthenticatedContent() {
       return <ProfileScreen />;
     case "premium":
       return <PremiumScreen back={route.back} />;
+    case "points":
+      return <PointsScreen back={route.back} />;
     case "security":
       return <SecurityScreen back={route.back} />;
+    case "sounds":
+      return <SoundsScreen />;
     case "public-profile":
       return (
         <PublicProfileScreen
@@ -156,6 +194,8 @@ function AuthenticatedContent() {
       );
     case "direct-messages":
       return <DirectMessagesScreen />;
+    case "friends":
+      return <FriendsScreen initialTab={route.tab} />;
     case "direct-message":
       return (
         <DirectMessageScreen
@@ -172,6 +212,20 @@ function AuthenticatedContent() {
       return (
         <ReportsScreen
           key={`reports:${route.server.id}`}
+          server={route.server}
+        />
+      );
+    case "audit-log":
+      return (
+        <AuditLogScreen
+          key={`audit-log:${route.server.id}`}
+          server={route.server}
+        />
+      );
+    case "word-filter":
+      return (
+        <WordFilterScreen
+          key={`word-filter:${route.server.id}`}
           server={route.server}
         />
       );
@@ -198,15 +252,10 @@ function AuthenticatedContent() {
           server={route.server}
         />
       );
+    case "server":
     case "channel":
-      return (
-        <ChannelScreen
-          key={`${route.server.id}:${route.channel.id}:${route.messageId ?? ""}`}
-          channel={route.channel}
-          initialMessageId={route.messageId}
-          server={route.server}
-        />
-      );
+    case "thread":
+      return <ServerWorkspace key={user?.id} route={route} />;
     case "channel-permissions":
       return (
         <ChannelPermissionsScreen
@@ -218,9 +267,18 @@ function AuthenticatedContent() {
     case "channel-link":
       return (
         <ChannelLinkScreen
-          key={`${route.serverId}:${route.channelId}`}
+          key={`${route.serverId}:${route.channelId}:${route.messageId ?? ""}`}
           serverId={route.serverId}
           channelId={route.channelId}
+          messageId={route.messageId}
+          back={route.back}
+        />
+      );
+    case "server-link":
+      return (
+        <ServerLinkScreen
+          key={route.serverId}
+          serverId={route.serverId}
           back={route.back}
         />
       );
@@ -228,13 +286,10 @@ function AuthenticatedContent() {
       return <NotificationsScreen initialTab={route.tab} back={route.back} />;
     case "message-search":
       return <MessageSearchScreen server={route.server} />;
-    case "server":
-      return (
-        <ServerScreen
-          key={`${route.server.id}:${route.key ?? 0}`}
-          server={route.server}
-        />
-      );
+    case "server-media":
+      return <ServerMediaScreen kind={route.kind} server={route.server} />;
+    case "server-boosts":
+      return <ServerBoostsScreen server={route.server} />;
     case "home":
     default:
       return <HomeScreen />;
@@ -272,6 +327,9 @@ function Content() {
   return (
     <PresenceProvider>
       <MobileUnreadProvider>
+        <SoundPreferencesProvider>
+        {/* Amigos: escucha friend.updated del socket de notificaciones. */}
+        <FriendsProvider>
         <NotificationSettingsProvider>
           <VoiceProvider>
             <ActivityRoot>
@@ -285,9 +343,13 @@ function Content() {
               <ScreenShareStage />
               {/* Llamada privada entrante: aviso sobre toda la app, en cualquier pantalla. */}
               <IncomingCallBanner />
+              {/* Sonido de mensaje con la app abierta. */}
+              <MessageSoundPlayer />
             </ActivityRoot>
           </VoiceProvider>
         </NotificationSettingsProvider>
+        </FriendsProvider>
+        </SoundPreferencesProvider>
       </MobileUnreadProvider>
     </PresenceProvider>
   );

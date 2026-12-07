@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   BackHandler,
   FlatList,
@@ -27,6 +26,7 @@ import type { RoleEditorTab } from "../navigation";
 import { permissionSummary } from "../roles/permissionLabels";
 import { useRoleOrder } from "../roles/useRoleOrder";
 import { colors, radius, spacing } from "../theme";
+import { LoadingStatus } from "../components/LoadingStatus";
 import { RoleEditorScreen } from "./RoleEditorScreen";
 
 export interface ServerRolesScreenProps {
@@ -360,9 +360,7 @@ export function ServerRolesScreen({
       </View>
 
       {refreshing && (
-        <View accessibilityLiveRegion="polite" style={styles.statusBanner}>
-          <Text style={styles.statusText}>Actualizando capacidades...</Text>
-        </View>
+        <LoadingStatus label="Actualizando capacidades..." />
       )}
 
       {notice && (
@@ -476,10 +474,7 @@ export function ServerRolesScreen({
         keyExtractor={(role) => role.id}
         ListEmptyComponent={
           isLoading && !context ? (
-            <View style={styles.emptyBox}>
-              <ActivityIndicator color={colors.accent} size="small" />
-              <Text style={styles.empty}>Cargando roles...</Text>
-            </View>
+            <LoadingStatus label="Cargando roles..." />
           ) : !error ? (
             <Text style={styles.empty}>No hay roles en este servidor.</Text>
           ) : null
@@ -833,12 +828,6 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 20,
     fontWeight: "700",
-  },
-  emptyBox: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    marginTop: spacing.xl,
   },
   empty: {
     color: colors.textMuted,

@@ -2,6 +2,9 @@
   "name": "discordia-mobile",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "main": "index.ts",
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
@@ -14,19 +17,21 @@
     "@react-native-async-storage/async-storage": "~2.2.0",
     "@react-native-google-signin/google-signin": "~16.1.5",
     "@stomp/stompjs": "^7.5.0",
-    "expo": "~57.0.31",
+    "expo": "~57.0.33",
+    "expo-audio": "~57.0.5",
     "expo-clipboard": "~57.0.2",
-    "expo-constants": "~57.0.22",
+    "expo-constants": "~57.0.24",
     "expo-crypto": "~57.0.4",
     "expo-device": "~57.0.2",
+    "expo-document-picker": "~57.0.3",
     "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
-    "expo-image-manipulator": "~57.0.21",
-    "expo-image-picker": "~57.0.20",
+    "expo-image-manipulator": "~57.0.22",
+    "expo-image-picker": "~57.0.21",
     "expo-linear-gradient": "~57.0.2",
-    "expo-notifications": "~57.0.24",
+    "expo-notifications": "~57.0.25",
     "expo-secure-store": "~57.0.4",
-    "expo-sharing": "~57.0.25",
+    "expo-sharing": "~57.0.26",
     "expo-status-bar": "~57.0.1",
     "livekit-client": "^2.23.0",
     "lucide-react-native": "^1.61.0",
@@ -38,10 +43,18 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/react": "~19.2.2",
-    "typescript": "~6.0.3"
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.5.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
   },
   "scripts": {
+    "lint": "eslint .",
+    "test": "npm run test:editor && npm run test:node",
+    "test:node": "node --experimental-strip-types --test scripts/*.test.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -50,8 +63,12 @@
     "test:mentions": "node --experimental-strip-types --test scripts/mentionDraft.test.mjs",
     "test:unread": "node --experimental-strip-types --test scripts/unreadReconnect.test.mjs",
     "test:editor": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs",
-    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs",
+    "test:points:hermes": "node scripts/pointFormatting.hermes.mjs",
+    "test:voice": "node --experimental-strip-types --test scripts/voiceLogic.test.mjs scripts/voiceVolume.test.mjs",
     "test:direct-messages": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/directMessages.test.tsx",
     "test:core": "npm --prefix ../discordia-web exec -- vitest run --config ../discordia-mobile/vitest.config.mjs scripts/coreRoles.test.ts scripts/roles.test.tsx"
+  },
+  "overrides": {
+    "expo-asset": "~57.0.21"
   }
 }

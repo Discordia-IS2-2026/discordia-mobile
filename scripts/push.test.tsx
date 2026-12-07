@@ -120,6 +120,10 @@ describe('pushDestination (deep link)', () => {
       serverId: SERVER,
       channelId: CHANNEL,
     });
+    // Con el messageId (timeuuid): si el canal es un hilo, se abre en ese mensaje.
+    expect(
+      pushDestination({ type: 'mention', serverId: SERVER, channelId: CHANNEL, messageId: CONVERSATION }),
+    ).toEqual({ name: 'channel-link', serverId: SERVER, channelId: CHANNEL, messageId: CONVERSATION });
     expect(pushDestination({ type: 'dm', conversationId: CONVERSATION })).toEqual({
       name: 'direct-message',
       conversationId: CONVERSATION,
@@ -131,6 +135,25 @@ describe('pushDestination (deep link)', () => {
       pushDestination({ type: 'call', callId: CHANNEL, conversationId: CONVERSATION, expiresAt: '2026-11-06T12:00:30.000Z' }),
     ).toEqual({ name: 'direct-message', conversationId: CONVERSATION });
     expect(pushDestination({ type: 'call', callId: CHANNEL })).toBeNull();
+  });
+
+  it('an ownership request opens the transfers of its server; a result opens the server', () => {
+    const transferId = CONVERSATION;
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'request', serverId: SERVER, transferId }),
+    ).toEqual({ name: 'transfers', serverId: SERVER });
+    for (const kind of ['accepted', 'rejected']) {
+      expect(
+        pushDestination({ type: 'ownership_transfer', kind, serverId: SERVER, transferId }),
+      ).toEqual({ name: 'server-link', serverId: SERVER });
+    }
+    // Un kind desconocido o un serverId inválido se ignoran, como cualquier otro tipo.
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'cancelled', serverId: SERVER, transferId }),
+    ).toBeNull();
+    expect(
+      pushDestination({ type: 'ownership_transfer', kind: 'request', serverId: 'nope', transferId }),
+    ).toBeNull();
   });
 
   it('ignores invalid data', () => {

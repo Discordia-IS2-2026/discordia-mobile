@@ -3,21 +3,26 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  boostsApi,
   ApiError,
   AuthContext,
   NotificationSettingsProvider,
+  OwnershipTransfersContext,
   UnreadProvider,
   configureDiscordia,
   createMemoryStorage,
+  storeSession,
 } from "@discordia/core";
 import type {
   AuthContextValue,
   Channel,
   NotificationSettingsProviderProps,
   NotificationsSocket,
+  OwnershipTransfersContextValue,
   Server,
   ServerSummary,
   UnreadProviderProps,
+  UserOwnershipTransfer,
 } from "@discordia/core";
 
 import { NavigationProvider } from "../src/navigation";
@@ -50,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   listChannels: vi.fn(),
   listCategories: vi.fn(),
   getDefaultPermissions: vi.fn(),
+  getAuditLogParticipants: vi.fn(),
   update: vi.fn(),
   uploadImage: vi.fn(),
   requestPermission: vi.fn(),
@@ -72,6 +78,7 @@ vi.mock("@discordia/core", async (importOriginal) => {
       listChannels: mocks.listChannels,
       listCategories: mocks.listCategories,
       getDefaultPermissions: mocks.getDefaultPermissions,
+      getAuditLogParticipants: mocks.getAuditLogParticipants,
       update: mocks.update,
     },
     mediaApi: { ...actual.mediaApi, uploadImage: mocks.uploadImage },
@@ -233,6 +240,7 @@ beforeEach(() => {
     canManage: true,
   });
   mocks.update.mockReset();
+  mocks.getAuditLogParticipants.mockReset().mockResolvedValue({ actorIds: [], userIds: [] });
   mocks.uploadImage.mockReset();
   mocks.requestPermission.mockReset().mockResolvedValue({ granted: true });
   mocks.launchImageLibrary.mockReset();
@@ -268,6 +276,43 @@ afterEach(() => {
 });
 
 describe("ServerScreen: información del servidor (SCRUM-53)", () => {
+  it("abre auditoría desde los ajustes y vuelve al mismo panel", async () => {
+    storeSession({ user: auth.user!, access_token: "token", refresh_token: "refresh", expires_in: 3600 });
+    renderApp(<ServerScreen server={alpha} />);
+    const settings = await openSettings();
+    expect(await within(settings).findByLabelText("Apartado de registro de auditoría")).toBeVisible();
+    fireEvent.click(await within(settings).findByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    }));
+    const auditDialog = within(screen.getAllByRole("dialog").at(-1)!);
+    expect(await auditDialog.findByText("Registro de auditoría")).toBeVisible();
+    expect(await auditDialog.findByText("No hay acciones de moderación registradas.")).toBeVisible();
+    fireEvent.click(auditDialog.getByRole("button", { name: "Volver a administrar servidor" }));
+    expect(await screen.findByText("Ajustes del servidor")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Ver registro de auditoría del servidor" })).toBeVisible();
+  });
+
+  it("oculta auditoría si falla la consulta de permisos", async () => {
+    mocks.getDefaultPermissions.mockRejectedValue(new ApiError("unavailable", 503, null));
+    renderApp(<ServerScreen server={alpha} />);
+    const settings = await openSettings();
+    await within(settings).findByRole("alert");
+    expect(within(settings).queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).toBeNull();
+    expect(mocks.getAuditLogParticipants).not.toHaveBeenCalled();
+  });
+
+  it("los permisos para todos los miembros no ofrecen los que solo se conceden con un rol", async () => {
+    renderApp(<ServerScreen server={alpha} />);
+    const dialog = await openSettings();
+    await within(dialog).findByRole("switch", {
+      name: "Permitir que los miembros mencionen roles",
+    });
+    for (const title of ["Gestionar mensajes", "Gestionar emojis"])
+      expect(within(dialog).queryByText(title)).toBeNull();
+  });
+
   it("solo aparece con canManage", async () => {
     mocks.getDefaultPermissions.mockResolvedValue({
       serverId: "s1",
@@ -280,6 +325,9 @@ describe("ServerScreen: información del servidor (SCRUM-53)", () => {
     await waitFor(() => expect(mocks.getDefaultPermissions).toHaveBeenCalled());
     expect(within(dialog).queryByText("Información del servidor")).toBeNull();
     expect(within(dialog).queryByRole("textbox", { name: "Nombre del servidor" })).toBeNull();
+    expect(within(dialog).queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).toBeNull();
   });
 
   it("guarda solo el nombre y lo muestra en la cabecera y el rail sin esperar el socket", async () => {
@@ -566,6 +614,38 @@ describe("ServerScreen: información del servidor (SCRUM-53)", () => {
   });
 });
 
+describe("ServerScreen: nivel de boost (US ver nivel)", () => {
+  it("muestra nivel, boosts acumulados y lo que falta, y abre el detalle", async () => {
+    vi.spyOn(boostsApi, "get").mockResolvedValue({
+      serverId: "s1",
+      boostCount: 7,
+      level: 1,
+      benefits: { emojiCapacity: 100, customBanner: false },
+      nextLevel: {
+        level: 2,
+        requiredBoosts: 15,
+        benefits: { emojiCapacity: 150, customBanner: true },
+        missingBoosts: 8,
+      },
+      levels: [],
+      myBoosts: [],
+    });
+    renderApp(<ServerScreen server={alpha} />);
+    expect(await screen.findByText("Nivel 1 · 7 boosts")).toBeInTheDocument();
+    expect(screen.getByText("Faltan 8 boosts para el nivel 2")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Boosts del servidor: Nivel 1/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("si no se pueden cargar los boosts la pantalla sigue igual", async () => {
+    vi.spyOn(boostsApi, "get").mockRejectedValue(new Error("down"));
+    renderApp(<ServerScreen server={alpha} />);
+    await screen.findByText("# general");
+    expect(screen.queryByRole("button", { name: /^Boosts del servidor:/ })).toBeNull();
+  });
+});
+
 describe("ServerScreen: banner y cambios en vivo (SCRUM-53)", () => {
   const update = (minute: number, overrides: Record<string, unknown> = {}) => ({
     serverId: "s1",
@@ -631,5 +711,87 @@ describe("ServerScreen: banner y cambios en vivo (SCRUM-53)", () => {
       .getAllByRole("presentation")
       .filter((image) => image.getAttribute("src") === `${MEDIA}/server_icon/live.webp`);
     expect(icons.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ServerScreen: transferencias de propiedad pendientes", () => {
+  const transfer = (overrides: Partial<UserOwnershipTransfer>): UserOwnershipTransfer => ({
+    id: "t1",
+    serverId: "s1",
+    serverName: "Alpha",
+    serverIconUrl: null,
+    fromOwnerId: "other",
+    toUserId: "me",
+    status: "PENDING",
+    createdAt: "2026-12-05T10:00:00.000Z",
+    resolvedAt: null,
+    ...overrides,
+  });
+  const renderWith = (value: Partial<OwnershipTransfersContextValue>) =>
+    renderApp(
+      <OwnershipTransfersContext.Provider
+        value={{
+          transfers: [],
+          loading: false,
+          loadError: false,
+          pendingCount: 0,
+          unreadCount: 0,
+          reload: vi.fn(),
+          markRead: vi.fn(async () => undefined),
+          onUpdated: () => () => undefined,
+          ...value,
+        }}
+      >
+        <ServerScreen server={alpha} />
+      </OwnershipTransfersContext.Provider>,
+    );
+
+  it("con solicitudes recibidas en este servidor: punto en la flechita y punto rojo, sin número, en Ajustes", async () => {
+    renderWith({
+      transfers: [
+        transfer({}),
+        transfer({ id: "t4" }),
+        // Recibida, pero de otro servidor: cuenta en el total global, no en este badge.
+        transfer({ id: "t5", serverId: "s9", serverName: "Otro" }),
+        // Enviada por mí: no pide nada.
+        transfer({ id: "t6", fromOwnerId: "me", toUserId: "other" }),
+      ],
+      pendingCount: 3,
+    });
+    await screen.findByText("# general");
+
+    const chevron = screen.getByRole("button", {
+      name: "Menú del servidor, tiene transferencias pendientes",
+    });
+    // El punto se suma al botón: sigue abriendo los ajustes.
+    fireEvent.click(chevron);
+    const settings = await screen.findByRole("dialog");
+    const transfers = within(settings).getByRole("button", {
+      name: "Ver transferencias pendientes, tiene solicitudes pendientes",
+    });
+    expect(
+      within(transfers).getByRole("img", { name: "tiene solicitudes pendientes" }),
+    ).toBeInTheDocument();
+    expect(transfers).not.toHaveTextContent(/\d/);
+  });
+
+  it("sin solicitudes recibidas en este servidor la flechita queda igual y Ajustes no muestra el punto", async () => {
+    renderWith({
+      transfers: [
+        // Enviada por mí: no pide nada.
+        transfer({ id: "t2", fromOwnerId: "me", toUserId: "other" }),
+        // Recibida, pero de otro servidor: el total global no se muestra acá.
+        transfer({ id: "t3", serverId: "s9", serverName: "Otro" }),
+      ],
+      pendingCount: 1,
+    });
+    await screen.findByText("# general");
+
+    fireEvent.click(screen.getByRole("button", { name: "Menú del servidor" }));
+    const settings = await screen.findByRole("dialog");
+    const transfers = within(settings).getByRole("button", {
+      name: "Ver transferencias pendientes",
+    });
+    expect(within(transfers).queryByRole("img")).toBeNull();
   });
 });

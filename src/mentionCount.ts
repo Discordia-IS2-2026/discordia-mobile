@@ -12,6 +12,11 @@ export function mentionCountLabel(count: number): string {
   return count === 1 ? '1 mención' : `${count} menciones`;
 }
 
+/** Texto accesible de solicitudes de amistad recibidas (US Amigos). */
+export function friendRequestsLabel(count: number): string {
+  return count === 1 ? '1 solicitud de amistad' : `${count} solicitudes de amistad`;
+}
+
 /** Texto accesible de DMs sin leer: "1 mensaje sin leer", "3 mensajes sin leer". */
 export function unreadMessagesLabel(count: number): string {
   return count === 1 ? '1 mensaje sin leer' : `${count} mensajes sin leer`;

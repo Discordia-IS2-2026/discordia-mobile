@@ -12,12 +12,6 @@ export interface PickedAvatar {
   fileSize?: number | null;
 }
 
-const EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
-
 /** Motivo por el que la foto no sirve (para avisar al elegirla), o null si sirve. */
 export function avatarProblem(picked: PickedAvatar): string | null {
   if (!AVATAR_TYPES.includes(normalizedType(picked))) return 'Elegí una imagen JPG, PNG o WebP.';
@@ -43,7 +37,9 @@ export async function uploadAvatar(picked: PickedAvatar): Promise<string> {
   // y tiene que coincidir con el que se firmó, o el almacenamiento responde SignatureDoesNotMatch.
   const file = await (await fetch(picked.uri)).blob();
   const blob = new Blob([file], { type: contentType });
-  const sizeBytes = picked.fileSize ?? blob.size;
+  // media firma el tamaño declarado (ContentLength): tiene que ser el del body
+  // que se sube, no el fileSize que informó el picker (puede no coincidir).
+  const sizeBytes = blob.size;
   if (sizeBytes > AVATAR_MAX_BYTES) throw new Error('La imagen supera los 5 MB.');
 
   const presign = await mediaApi.presignAvatar({ contentType, sizeBytes });

@@ -14,6 +14,7 @@ import {
   configureDiscordia,
   createMemoryStorage,
   messagesApi,
+  notifyChannelAccessChanged,
   serversApi,
   storeSession,
 } from "@discordia/core";
@@ -23,6 +24,10 @@ import type {
   ServerSummary,
   VisibleChannel,
 } from "@discordia/core";
+import { useEffect } from "react";
+import type { Route } from "../src/navigation";
+import { ServersProvider } from "../src/servers";
+import { ServerWorkspace } from "../src/screens/ServerWorkspace";
 import { NavigationProvider, useNav } from "../src/navigation";
 import { ChannelScreen } from "../src/screens/ChannelScreen";
 import { useVisibleChannels } from "../src/useVisibleChannels";
@@ -50,12 +55,15 @@ vi.mock("@discordia/core", async (original) => {
       ...core.useChannelConversation(id, options),
       isConnected: true,
       connectionError: null,
+      typingUserIds: [],
+      notifyTyping: () => {},
     }),
     useUnread: () => ({
       markChannelRead: vi.fn(),
       setActiveChannel: vi.fn(),
       isChannelUnread: () => false,
       channelMentionCount: () => 0,
+      serverMentionCount: () => 0,
       unreadServerIds: new Set(),
       totalMentionCount: 0,
       totalDirectUnreadCount: 0,
@@ -236,6 +244,14 @@ describe("Mobile effective channel access", () => {
     const pending = deferred<VisibleChannel[]>();
     vi.mocked(serversApi.listChannels).mockReturnValueOnce(pending.promise);
     open();
+    expect(
+      screen.getByRole("progressbar", { name: "Cargando canal" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cargando canal...")).toBeInTheDocument();
+    expect(screen.queryByText(/Comprobando acceso al canal/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent(
+      "Volver",
+    );
     expect(messagesApi.getHistory).not.toHaveBeenCalled();
     await act(async () => pending.resolve([channel]));
     await screen.findByText(history.content);
@@ -254,6 +270,44 @@ describe("Mobile effective channel access", () => {
     await screen.findByRole("textbox", { name: "Mensaje para #anuncios" });
   });
 
+  it("allows going back from the transient loading state and recovers from an initial access check error", async () => {
+    const pending = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(pending.promise);
+    const loadingView = open();
+    fireEvent.click(screen.getByRole("button", { name: "Volver" }));
+    await screen.findByText("Inicio del servidor");
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    loadingView.unmount();
+
+    vi.mocked(serversApi.listChannels).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    open();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos comprobar el acceso a los canales. Intentá nuevamente.",
+    );
+    expect(screen.queryByText("Cargando canal...")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("button", { name: "Volver" })).toHaveTextContent(
+      "Volver",
+    );
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+
+    const retryPending = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(
+      retryPending.promise,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reintentar comprobación" }),
+    );
+    expect(
+      screen.getByRole("progressbar", { name: "Cargando canal" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Cargando canal...")).toBeInTheDocument();
+    await act(async () => retryPending.resolve([channel]));
+    await screen.findByText(history.content);
+  });
+
   it("keeps history but locks the integrated composer without SEND_MESSAGES", async () => {
     vi.mocked(serversApi.listChannels).mockResolvedValue([
       { ...channel, effectivePermissions: ["VIEW_CHANNEL"] },
@@ -265,12 +319,15 @@ describe("Mobile effective channel access", () => {
       "placeholder",
       "No podés enviar mensajes en #general",
     );
-    expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+    // Como en la web: sin nada escrito no hay Enviar, y Emojis se ve deshabilitado.
+    expect(screen.queryByRole("button", { name: "Enviar" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Emojis y GIFs" }),
+    ).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("⊘")).toBeInTheDocument();
     expect(
       screen.queryByText("No tenés permiso para enviar mensajes en este canal"),
     ).toBeNull();
-    fireEvent.click(sendButton());
     expect(messagesApi.send).not.toHaveBeenCalled();
   });
 
@@ -394,7 +451,7 @@ describe("Mobile effective channel access", () => {
     expect(screen.queryByText("forbidden")).toBeNull();
   });
 
-  it("fails closed if effectivePermissions is missing, without affecting VOICE composer semantics", async () => {
+  it("fails closed if effectivePermissions is missing, and the voice chat also requires SEND_MESSAGES", async () => {
     vi.mocked(serversApi.listChannels).mockResolvedValue([
       { ...channel, effectivePermissions: undefined! },
     ]);
@@ -405,9 +462,24 @@ describe("Mobile effective channel access", () => {
     vi.mocked(serversApi.listChannels).mockResolvedValue([
       { ...channel, type: "VOICE", effectivePermissions: ["VIEW_CHANNEL"] },
     ]);
+    const voiceOnly = open();
+    await screen.findByText(history.content);
+    expect(input()).toBeDisabled();
+    voiceOnly.unmount();
+    vi.mocked(serversApi.listChannels).mockResolvedValue([
+      {
+        ...channel,
+        type: "VOICE",
+        effectivePermissions: [
+          "VIEW_CHANNEL",
+          "CONNECT_VOICE",
+          "SEND_MESSAGES",
+        ],
+      },
+    ]);
     open();
     await screen.findByText(history.content);
-    expect(input()).toBeEnabled();
+    await waitFor(() => expect(input()).toBeEnabled());
   });
 });
 
@@ -527,5 +599,334 @@ describe("Mobile channel snapshot races", () => {
     expect(result.current.channels).toEqual([]);
     expect(result.current.error).not.toBeNull();
     expect(result.current.isReady()).toBe(false);
+  });
+});
+
+// Exercise the actual workspace, query owner and both screens across route changes.
+const otherServer = { ...server, id: "other-server", name: "Otro servidor" };
+let workspaceNav: ReturnType<typeof useNav>;
+function WorkspaceRoutes({ start }: { start: Route }) {
+  const nav = useNav();
+  const { go } = nav;
+  workspaceNav = nav;
+  useEffect(() => {
+    go(start);
+  }, [go, start]);
+  const route = nav.route;
+  return (
+    <>
+      <output data-testid="workspace-route">
+        {route.name}
+        {"server" in route ? `:${route.server.id}` : ""}
+      </output>
+      {route.name === "server" ||
+      route.name === "channel" ||
+      route.name === "thread" ? (
+        <ServerWorkspace route={route} />
+      ) : (
+        <span>Fuera del servidor</span>
+      )}
+    </>
+  );
+}
+const entryRoute = (target = server): Route => ({
+  name: "server",
+  server: target,
+  openDefaultChannel: true,
+});
+function openWorkspace(start = entryRoute(), session = auth) {
+  return render(
+    <AuthContext.Provider value={session}>
+      <NavigationProvider>
+        <ServersProvider>
+          <WorkspaceRoutes start={start} />
+        </ServersProvider>
+      </NavigationProvider>
+    </AuthContext.Provider>,
+  );
+}
+
+describe("Server workspace entry", () => {
+  it("keeps the same rail and shares one access request through entry, history and back", async () => {
+    const access = deferred<VisibleChannel[]>();
+    const historyPage = deferred<{ items: Message[]; nextCursor: null }>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(access.promise);
+    vi.mocked(messagesApi.getHistory).mockReturnValueOnce(historyPage.promise);
+    openWorkspace();
+    await screen.findByText("Abriendo servidor…");
+    const rail = screen.getByRole("tab", { name: "Inicio" });
+    expect(screen.queryByText("# general")).toBeNull();
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    expect(serversApi.listCategories).not.toHaveBeenCalled();
+    await act(async () => access.resolve([channel]));
+    await screen.findByText("Cargando mensajes...");
+    expect(screen.queryByText("Cargando canal...")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Inicio" })).toBe(rail);
+    // The provider's initial server list is the only /servers/me call.
+    expect(serversApi.list).toHaveBeenCalledTimes(1);
+    expect(serversApi.listCategories).not.toHaveBeenCalled();
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      historyPage.resolve({ items: [history], nextCursor: null }),
+    );
+    await screen.findByText(history.content);
+    expect(messagesApi.getHistory).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Canales del servidor" }),
+    );
+    await screen.findByText("# general");
+    expect(workspaceNav.route.name).toBe("server");
+    expect(screen.getByRole("tab", { name: "Inicio" })).toBe(rail);
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not wait for an auxiliary server-list request to open general", async () => {
+    vi.mocked(serversApi.list).mockReturnValueOnce(new Promise(() => {}));
+    openWorkspace();
+    await screen.findByText(history.content);
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+    expect(serversApi.listCategories).not.toHaveBeenCalled();
+  });
+
+  it("uses category order for the fallback and can retry category errors", async () => {
+    const later = {
+      ...channel,
+      id: "later",
+      name: "anuncios",
+      categoryId: "b",
+      position: 0,
+    };
+    const first = {
+      ...channel,
+      id: "first",
+      name: "charla",
+      categoryId: "a",
+      position: 0,
+    };
+    vi.mocked(serversApi.listChannels).mockResolvedValue([later, first]);
+    vi.mocked(serversApi.listCategories)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue([
+        {
+          id: "a",
+          serverId: server.id,
+          name: "Primera",
+          position: 0,
+          createdAt: "",
+        },
+        {
+          id: "b",
+          serverId: server.id,
+          name: "Segunda",
+          position: 1,
+          createdAt: "",
+        },
+      ]);
+    openWorkspace();
+    await screen.findByRole("alert");
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByText(history.content);
+    expect(workspaceNav.route).toMatchObject({
+      name: "channel",
+      channel: { id: "first" },
+    });
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+    expect(serversApi.listCategories).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries access errors without consuming the automatic entry", async () => {
+    vi.mocked(serversApi.listChannels).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    openWorkspace();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await screen.findByText(history.content);
+    expect(workspaceNav.route.name).toBe("channel");
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { channels: [] },
+    {
+      channels: [
+        { ...channel, id: "voice", type: "VOICE" as const, name: "charla" },
+      ],
+    },
+  ])(
+    "opens the channel list when there is no text destination (%j)",
+    async ({ channels }) => {
+      vi.mocked(serversApi.listChannels).mockResolvedValue(channels);
+      openWorkspace();
+      await waitFor(() =>
+        expect(workspaceNav.route).toEqual({ name: "server", server }),
+      );
+      expect(messagesApi.getHistory).not.toHaveBeenCalled();
+      expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+      if (!channels.length)
+        await screen.findByText("No hay canales visibles en este servidor.");
+      else await screen.findByText("🔊 charla");
+    },
+  );
+
+  it("ignores a late access response from the previous server, even if it ignores abort", async () => {
+    const old = deferred<VisibleChannel[]>();
+    const next = { ...channel, id: "next-channel", serverId: otherServer.id };
+    vi.mocked(serversApi.listChannels)
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue([next]);
+    openWorkspace();
+    await screen.findByText("Abriendo servidor…");
+    const rail = screen.getByRole("tab", { name: "Inicio" });
+    act(() => workspaceNav.go(entryRoute(otherServer)));
+    await screen.findByText(history.content);
+    await act(async () => old.resolve([channel]));
+    expect(workspaceNav.route).toMatchObject({
+      name: "channel",
+      server: { id: otherServer.id },
+    });
+    expect(screen.getByRole("tab", { name: "Inicio" })).toBe(rail);
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(2);
+    expect(messagesApi.getHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a late category result after switching servers", async () => {
+    const old = deferred<import("@discordia/core").Category[]>();
+    vi.mocked(serversApi.listChannels)
+      .mockResolvedValueOnce([{ ...channel, name: "charla" }])
+      .mockResolvedValue([{ ...channel, serverId: otherServer.id }]);
+    vi.mocked(serversApi.listCategories).mockReturnValueOnce(old.promise);
+    openWorkspace();
+    await waitFor(() =>
+      expect(serversApi.listCategories).toHaveBeenCalledOnce(),
+    );
+    act(() => workspaceNav.go(entryRoute(otherServer)));
+    await screen.findByText(history.content);
+    await act(async () => old.resolve([]));
+    expect(workspaceNav.route).toMatchObject({
+      name: "channel",
+      server: { id: otherServer.id },
+    });
+    expect(messagesApi.getHistory).toHaveBeenCalledOnce();
+  });
+
+  it("keeps repeated entry requests deduplicated and active-server taps open the list", async () => {
+    const access = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(access.promise);
+    openWorkspace();
+    await screen.findByRole("tab", { name: server.name });
+    const initial = workspaceNav.route;
+    act(() => {
+      workspaceNav.go(entryRoute());
+      workspaceNav.go(entryRoute());
+    });
+    expect(workspaceNav.route).toBe(initial);
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("tab", { name: server.name }));
+    await act(async () => access.resolve([channel]));
+    await screen.findByText("# general");
+    expect(workspaceNav.route).toMatchObject({
+      name: "server",
+      openDefaultChannel: false,
+    });
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+  });
+
+  it("does not let an obsolete redirect overwrite a queued user navigation", async () => {
+    openWorkspace({ name: "server", server });
+    await screen.findByText("# general");
+    const previous = workspaceNav.route;
+    act(() => {
+      workspaceNav.go({ name: "home" });
+      workspaceNav.go({ name: "channel", channel, server }, previous);
+    });
+    expect(workspaceNav.route.name).toBe("home");
+    expect(screen.queryByText(history.content)).toBeNull();
+  });
+
+  it("keeps foreground revalidation and access revocation in the shared owner", async () => {
+    openWorkspace();
+    await screen.findByText(history.content);
+    vi.mocked(serversApi.listChannels).mockResolvedValue([]);
+    foreground();
+    await screen.findByText("No hay canales visibles en este servidor.");
+    expect(workspaceNav.route.name).toBe("server");
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(history.content)).toBeNull();
+  });
+
+  it("keeps history and draft through shared access errors and a notification revalidation", async () => {
+    openWorkspace();
+    await screen.findByText(history.content);
+    fireEvent.change(input(), { target: { value: "Conservar borrador" } });
+    vi.mocked(serversApi.listChannels).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    act(() => notifyChannelAccessChanged(server.id));
+    await screen.findByText(
+      "No pudimos comprobar los permisos. Tu borrador está conservado.",
+    );
+    expect(input()).toHaveValue("Conservar borrador");
+    expect(screen.getByText(history.content)).toBeInTheDocument();
+    act(() => notifyChannelAccessChanged(server.id));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "No pudimos comprobar los permisos. Tu borrador está conservado.",
+        ),
+      ).toBeNull(),
+    );
+    expect(input()).toHaveValue("Conservar borrador");
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(3);
+    expect(messagesApi.getHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not accept a late snapshot belonging to the previous session", async () => {
+    const old = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels)
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue([]);
+    const start = entryRoute();
+    const { rerender } = openWorkspace(start);
+    await screen.findByText("Abriendo servidor…");
+    rerender(
+      <AuthContext.Provider value={actor("different-user")}>
+        <NavigationProvider>
+          <ServersProvider>
+            <WorkspaceRoutes start={start} />
+          </ServersProvider>
+        </NavigationProvider>
+      </AuthContext.Provider>,
+    );
+    await screen.findByText("No hay canales visibles en este servidor.");
+    await act(async () => old.resolve([channel]));
+    expect(workspaceNav.route.name).toBe("server");
+    expect(messagesApi.getHistory).not.toHaveBeenCalled();
+    expect(serversApi.listChannels).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not reuse another user's access when the session changes", async () => {
+    const start = entryRoute();
+    const { rerender } = openWorkspace(start);
+    await screen.findByText(history.content);
+    const next = deferred<VisibleChannel[]>();
+    vi.mocked(serversApi.listChannels).mockReturnValueOnce(next.promise);
+    rerender(
+      <AuthContext.Provider value={actor("different-user")}>
+        <NavigationProvider>
+          <ServersProvider>
+            <WorkspaceRoutes start={start} />
+          </ServersProvider>
+        </NavigationProvider>
+      </AuthContext.Provider>,
+    );
+    await waitFor(() =>
+      expect(serversApi.listChannels).toHaveBeenCalledTimes(2),
+    );
+    expect(screen.queryByText(history.content)).toBeNull();
+    await act(async () => next.resolve([]));
+    await screen.findByText("No hay canales visibles en este servidor.");
+    expect(messagesApi.getHistory).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,4 @@
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +10,7 @@ import { useMemberRoles } from "@discordia/core";
 import type { MemberRoleUnavailableReason } from "@discordia/core";
 
 import { colors, radius, spacing } from "../../theme";
+import { LoadingStatus } from "../LoadingStatus";
 
 export const MEMBER_ROLE_UNAVAILABLE_LABELS: Record<
   MemberRoleUnavailableReason,
@@ -56,10 +56,7 @@ export function MemberRolesPanel({
       <Text style={styles.sectionTitle}>Roles del miembro</Text>
 
       {loading && (
-        <View accessibilityLiveRegion="polite" style={styles.statusRow}>
-          <ActivityIndicator color={colors.accent} size="small" />
-          <Text style={styles.feedbackText}>Cargando roles...</Text>
-        </View>
+        <LoadingStatus label="Cargando roles..." />
       )}
 
       {error && (
@@ -204,11 +201,7 @@ export function MemberRolesPanel({
         </Text>
       )}
 
-      {busy && (
-        <Text accessibilityLiveRegion="polite" style={styles.feedbackText}>
-          Actualizando roles...
-        </Text>
-      )}
+      {busy && <LoadingStatus label="Actualizando roles..." />}
     </View>
   );
 }
@@ -227,11 +220,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     textTransform: "uppercase",
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
   },
   feedbackText: {
     color: colors.textMuted,

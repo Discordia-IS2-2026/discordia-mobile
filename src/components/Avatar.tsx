@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { avatarPalette, colors } from '../theme';
 
@@ -14,14 +15,62 @@ const STATUS_COLOR: Record<AvatarStatus, string> = {
   dnd: colors.statusDnd,
 };
 
-/** Radios exactos del sistema de diseño. */
+/**
+ * Radios de la web (Avatar: rounded-xl en 36 y 40, 20 en 64, 28 en 96): un cuadrado
+ * redondeado con la misma proporción en cada tamaño.
+ */
 const RADIUS: Record<AvatarSize, number> = {
-  32: 10,
+  32: 11,
   36: 12,
-  40: 13,
+  40: 12,
   64: 20,
-  104: 34,
+  104: 30,
 };
+
+/**
+ * Degradados de la web (tokens.css, `tone-1` … `tone-8`, de arriba a la izquierda a
+ * abajo a la derecha), en sRGB. `self` es el del usuario actual (`tone-self`).
+ */
+export const AVATAR_TONES = [
+  ['#8e51ff', '#4f39f6'],
+  ['#f6339a', '#ff8904'],
+  ['#00bc7d', '#00b8db'],
+  ['#2b7fff', '#8e51ff'],
+  ['#e12afb', '#7f22fe'],
+  ['#ffb900', '#f54900'],
+  ['#00d3f2', '#155dfc'],
+  ['#00d492', '#009689'],
+] as const;
+export const SELF_TONE = ['#7c86ff', '#7008e7'] as const;
+export type AvatarGradient = readonly [string, string];
+
+/**
+ * Como `toneFor` de la web: el tono sale de un hash del id, así la misma persona
+ * tiene el mismo color en toda la app (y en la web).
+ */
+export function avatarTone(id: string): AvatarGradient {
+  let hash = 0;
+  for (let index = 0; index < id.length; index += 1) {
+    hash = (hash * 31 + id.charCodeAt(index)) | 0;
+  }
+  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+}
+
+/**
+ * Como `initialsOf` de la web: una letra, o hasta `max` si hay varias palabras (los
+ * servidores usan 2). Un nombre que arranca con un símbolo o emoji usa ese símbolo.
+ */
+export function avatarInitials(name: string, max = 1): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  const first = [...words[0]][0];
+  if (!/[\p{L}\p{N}]/u.test(first)) return first;
+  const letters =
+    max > 1 && words.length > 1
+      ? words.slice(0, max).map((word) => [...word][0])
+      : [first];
+  return letters.join('').toUpperCase();
+}
 
 const STATUS_SIZE: Record<AvatarSize, number> = {
   32: 10,
@@ -40,7 +89,7 @@ export function avatarColor(seed: string): string {
   return avatarPalette[hash % avatarPalette.length];
 }
 
-/** Iniciales para avatares sin imagen: una letra o dos si hay varias palabras. */
+/** Iniciales de los íconos de servidor del rail: una letra o dos si hay varias palabras. */
 export function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
@@ -50,31 +99,41 @@ export function initialsOf(name: string): string {
 
 interface AvatarProps {
   name: string;
+  /** Id estable del usuario o servidor: define el tono del degradado (como en la web). */
+  id?: string;
   uri?: string | null;
   size?: AvatarSize;
   status?: AvatarStatus | null;
-  /** Color explícito; si se omite se deriva del nombre. */
+  /** `self`: el usuario actual. Si se omite, sale del id (o del nombre). */
+  tone?: 'self' | AvatarGradient;
+  /** Fondo liso en vez del degradado (p. ej. "sin registrar" en la auditoría). */
   color?: string;
+  /** Cantidad máxima de iniciales (los servidores usan 2). */
+  initials?: number;
   /** Color del borde del punto de estado (debe coincidir con el fondo). */
   statusBorderColor?: string;
-  shape?: 'squircle' | 'circle';
   style?: StyleProp<ViewStyle>;
 }
 
+/** Avatar con foto o iniciales sobre un degradado estable por id, como el de la web. */
 export function Avatar({
   name,
+  id,
   uri,
   size = 40,
   status = null,
+  tone,
   color,
+  initials = 1,
   statusBorderColor = colors.panel,
-  shape = 'squircle',
   style,
 }: AvatarProps) {
-  const corner = shape === 'circle' ? size / 2 : RADIUS[size];
+  const corner = RADIUS[size];
   const dot = STATUS_SIZE[size];
-  const [failed, setFailed] = useState(false);
-  const showImage = Boolean(uri) && !failed;
+  // Una foto que no carga vuelve a las iniciales (como la web).
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showImage = Boolean(uri) && uri !== failedUri;
+  const gradient = tone === 'self' ? SELF_TONE : (tone ?? avatarTone(id ?? name));
 
   return (
     <View style={[{ width: size, height: size }, style]}>
@@ -85,14 +144,22 @@ export function Avatar({
             width: size,
             height: size,
             borderRadius: corner,
-            backgroundColor: color ?? avatarColor(name),
           },
+          color ? { backgroundColor: color } : null,
         ]}
       >
+        {!showImage && !color ? (
+          <LinearGradient
+            colors={gradient}
+            end={{ x: 1, y: 1 }}
+            start={{ x: 0, y: 0 }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         {showImage ? (
           <Image
             accessibilityIgnoresInvertColors
-            onError={() => setFailed(true)}
+            onError={() => setFailedUri(uri ?? null)}
             source={{ uri: uri ?? undefined }}
             style={{ width: size, height: size, borderRadius: corner }}
           />
@@ -105,7 +172,7 @@ export function Avatar({
               size === 104 && styles.initialsLarge,
             ]}
           >
-            {initialsOf(name)}
+            {avatarInitials(name, initials)}
           </Text>
         )}
       </View>
@@ -135,7 +202,7 @@ const styles = StyleSheet.create({
   },
   initials: {
     color: colors.textStrong,
-    fontWeight: '600',
+    fontWeight: '700',
     includeFontPadding: false,
   },
   initialsLarge: {

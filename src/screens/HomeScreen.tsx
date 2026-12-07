@@ -3,38 +3,39 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
 import {
-  ApiError,
-  invitesApi,
   getUserErrorMessage,
   useAuth,
   useMembershipEvents,
   useNotificationSettings,
+  useFriends,
   useUnread,
   useUserProfiles,
 } from '@discordia/core';
-import type { InvitePreview, ServerSummary } from '@discordia/core';
+import type { ServerSummary } from '@discordia/core';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '../components/Avatar';
 import { CreateServerModal } from '../components/CreateServerModal';
-import { getJoinErrorMessage } from '../bans';
+import { JoinServerModal } from '../components/JoinServerModal';
 import { MentionBadge } from '../components/MentionBadge';
 import { MutedIcon } from '../components/MutedIcon';
 import { ServerRail } from '../components/ServerRail';
 import { MessageSquareIcon, PlusIcon } from '../components/icons';
 import { NotificationBell } from '../components/NotificationBell';
 import { RecoveryCodeNotice } from '../components/RecoveryCodeNotice';
-import { mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
+import {
+  ServerNotificationsSheet,
+  serverOptionsPressProps,
+} from '../components/ServerNotificationSettings';
+import { friendRequestsLabel, mentionCountLabel, unreadMessagesLabel } from '../mentionCount';
 import { useNav } from '../navigation';
 import { useServers } from '../servers';
 import { colors, radius, spacing } from '../theme';
@@ -51,114 +52,6 @@ function ServerAvatar({ server, size = 48 }: { server: ServerSummary; size?: num
   );
 }
 
-function JoinServerModal({ onClose }: { onClose: () => void }) {
-  const { go } = useNav();
-  const [code, setCode] = useState('');
-  const [preview, setPreview] = useState<InvitePreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isJoining, setIsJoining] = useState(false);
-
-  async function handlePreview() {
-    if (!code.trim() || isLoading) return;
-    setError(null);
-    setIsLoading(true);
-    setPreview(null);
-    try {
-      setPreview(await invitesApi.preview(code.trim()));
-    } catch (caught) {
-      setError(getUserErrorMessage(caught, 'Ese código de invitación no es válido.'));
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function handleJoin() {
-    if (!code.trim() || isJoining) return;
-    setError(null);
-    setIsJoining(true);
-    try {
-      const result = await invitesApi.join(code.trim());
-      onClose();
-      go({
-        name: 'server',
-        server: { id: result.serverId, name: preview?.serverName ?? 'Servidor', iconUrl: preview?.serverIconUrl ?? null, ownerId: '' },
-        key: Date.now(),
-      });
-    } catch (caught) {
-      setError(getJoinErrorMessage(caught));
-    } finally {
-      setIsJoining(false);
-    }
-  }
-
-  return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
-      <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <Text style={styles.modalTitle}>Unirse a un servidor</Text>
-          <Text style={styles.modalHint}>
-            Ingresa el código de invitación que te compartió el dueño del servidor.
-          </Text>
-          <Text style={styles.label}>Código de invitación</Text>
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={(value) => {
-              setCode(value);
-              setPreview(null);
-            }}
-            onSubmitEditing={handlePreview}
-            placeholder="abcd-efgh"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={code}
-          />
-
-          {preview && (
-            <View style={styles.preview}>
-              <ServerAvatar server={{ id: preview.serverId, name: preview.serverName, iconUrl: preview.serverIconUrl, ownerId: '' }} size={40} />
-              <View style={styles.previewInfo}>
-                <Text style={styles.previewName}>{preview.serverName}</Text>
-                <Text style={styles.previewMeta}>Vas a ver sus canales y unirte a la conversación.</Text>
-              </View>
-            </View>
-          )}
-
-          {error && (
-            <Text accessibilityRole="alert" style={styles.error}>
-              {error}
-            </Text>
-          )}
-
-          <View style={styles.modalActions}>
-            <Pressable onPress={onClose} style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>Cancelar</Text>
-            </Pressable>
-            {preview ? (
-              <Pressable
-                disabled={isJoining}
-                onPress={handleJoin}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.primaryButtonText}>{isJoining ? 'Uniendo...' : 'Unirme'}</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                disabled={isLoading || !code.trim()}
-                onPress={handlePreview}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.primaryButtonText}>{isLoading ? 'Buscando...' : 'Ver código'}</Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
 export function HomeScreen() {
   const { user } = useAuth();
   const selfProfile = useUserProfiles(user ? [user.id] : [])[user?.id ?? ''];
@@ -167,20 +60,26 @@ export function HomeScreen() {
   const { servers, loading: isLoading, error, reload, removeServer } = useServers();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isJoinOpen, setIsJoinOpen] = useState(false);
+  // Mantener apretado un servidor: silenciar y notificaciones (como un canal).
+  const [optionsServer, setOptionsServer] = useState<ServerSummary | null>(null);
   const {
     unreadServerIds,
     serverMentionCount,
-    totalMentionCount,
     totalDirectUnreadCount,
     markAllRead,
   } = useUnread();
   const { serverSetting } = useNotificationSettings();
   // "Marcar todo" limpia canales y DMs (el ack-all es uno solo): con cualquiera de los dos.
   const hasUnread = unreadServerIds.size > 0 || totalDirectUnreadCount > 0;
-  const directsLabel =
-    totalDirectUnreadCount > 0
-      ? `Mensajes directos, ${unreadMessagesLabel(totalDirectUnreadCount)}`
-      : 'Mensajes directos';
+  // Amigos: las solicitudes recibidas también suman en Mensajes directos (como Discord).
+  const { pendingCount } = useFriends();
+  const directsLabel = [
+    'Mensajes directos',
+    totalDirectUnreadCount > 0 && unreadMessagesLabel(totalDirectUnreadCount),
+    pendingCount > 0 && friendRequestsLabel(pendingCount),
+  ]
+    .filter(Boolean)
+    .join(', ');
   const [isMarkingAll, setIsMarkingAll] = useState(false);
 
   const load = useCallback(() => {
@@ -227,9 +126,10 @@ export function HomeScreen() {
             onPress={() => go({ name: 'profile' })}
           >
             <Avatar
+              id={user?.id}
               name={user?.name ?? '?'}
               size={32}
-              shape="circle"
+              tone="self"
               uri={selfProfile?.avatar_url}
             />
           </Pressable>
@@ -268,7 +168,10 @@ export function HomeScreen() {
             <Text style={styles.serverName}>Mensajes directos</Text>
             <Text style={styles.serverMeta}>Conversaciones privadas</Text>
           </View>
-          <MentionBadge count={totalDirectUnreadCount} label={unreadMessagesLabel} />
+          <MentionBadge
+            count={totalDirectUnreadCount + pendingCount}
+            label={pendingCount > 0 ? (count) => `${count} avisos sin ver` : unreadMessagesLabel}
+          />
         </Pressable>
 
         {hasUnread && (
@@ -329,7 +232,10 @@ export function HomeScreen() {
             return (
               <Pressable
                 accessibilityLabel={unread || muted || mentions > 0 ? label : undefined}
-                onPress={() => go({ name: 'server', server: item, key: Date.now() })}
+                onPress={() =>
+                  go({ name: 'server', server: item, openDefaultChannel: true })
+                }
+                {...serverOptionsPressProps(() => setOptionsServer(item))}
                 style={({ pressed }) => [styles.serverCard, pressed && styles.pressed]}
               >
                 <View style={styles.avatarWrap}>
@@ -355,6 +261,22 @@ export function HomeScreen() {
 
       {isCreateOpen && <CreateServerModal onClose={() => setIsCreateOpen(false)} />}
       {isJoinOpen && <JoinServerModal onClose={() => setIsJoinOpen(false)} />}
+      {optionsServer && (
+        <ServerNotificationsSheet
+          onClose={() => setOptionsServer(null)}
+          // Como la flechita: Ajustes del servidor; al cerrarlos vuelve al inicio.
+          onOpenSettings={() =>
+            go({
+              name: 'server',
+              server: optionsServer,
+              key: Date.now(),
+              openSettings: true,
+              settingsBack: { name: 'home' },
+            })
+          }
+          server={optionsServer}
+        />
+      )}
       </View>
     </View>
   );
@@ -620,110 +542,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     marginTop: spacing.xl,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.lg,
-    padding: spacing.xl,
-    backgroundColor: colors.panel,
-  },
-  modalTitle: {
-    color: colors.textStrong,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  modalHint: {
-    color: colors.textMuted,
-    fontSize: 13,
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  label: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    color: colors.text,
-    backgroundColor: colors.input,
-  },
-  error: {
-    color: '#f08d91',
-    fontSize: 13,
-    marginTop: spacing.sm,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-    marginTop: spacing.xl,
-  },
-  primaryButton: {
-    minWidth: 96,
-    minHeight: 44,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-    paddingHorizontal: spacing.md,
-  },
-  primaryButtonText: {
-    color: '#fff',
-    fontWeight: '800',
-  },
-  secondaryButton: {
-    minWidth: 96,
-    minHeight: 44,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    paddingHorizontal: spacing.md,
-  },
-  secondaryButtonText: {
-    color: colors.textMuted,
-    fontWeight: '700',
-  },
-  preview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    marginTop: spacing.md,
-    backgroundColor: colors.panelElevated,
-  },
-  previewInfo: {
-    flex: 1,
-  },
-  previewName: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  previewMeta: {
-    color: colors.textMuted,
-    fontSize: 12,
-    marginTop: 2,
   },
 });

@@ -9,10 +9,14 @@ import type { MentionCandidate, RoleMentionCandidate } from '@discordia/core';
  * de alambre (`<@userId>` / `<@&roleId>`), que es lo que valida el backend.
  */
 
-/** Tramo `@Nombre` del texto visible asociado a un usuario o rol. */
+/**
+ * Tramo del texto visible asociado a un usuario o rol (`@Nombre`) o a un emoji
+ * personalizado (`:nombre:`, que se envía como `<:nombre:id>`).
+ */
 export type DraftMention =
   | { kind: 'user'; start: number; end: number; userId: string }
-  | { kind: 'role'; start: number; end: number; roleId: string };
+  | { kind: 'role'; start: number; end: number; roleId: string }
+  | { kind: 'emoji'; start: number; end: number; token: string };
 
 export interface MentionDraft {
   text: string;
@@ -118,6 +122,22 @@ export const insertMentionIntoDraft = (
   return { draft: { text, mentions: sortMentions(mentions) }, caret };
 };
 
+/**
+ * Agrega un emoji personalizado al final: se ve `:nombre:` y se envía el token
+ * `<:nombre:id>` (o `<a:...>`), que valida messaging.
+ */
+export const appendEmojiToDraft = (draft: MentionDraft, token: string, name: string): MentionDraft => {
+  const label = `:${name}:`;
+  const start = draft.text.length;
+  return {
+    text: `${draft.text}${label}`,
+    mentions: sortMentions([
+      ...draft.mentions,
+      { kind: 'emoji', start, end: start + label.length, token },
+    ]),
+  };
+};
+
 /** Convierte el borrador visible a la representación de alambre que espera el backend. */
 export const serializeMentionDraft = (draft: MentionDraft): string => {
   let output = '';
@@ -125,9 +145,51 @@ export const serializeMentionDraft = (draft: MentionDraft): string => {
   for (const mention of sortMentions(draft.mentions)) {
     if (mention.start < lastIndex || mention.end > draft.text.length) continue;
     output += draft.text.slice(lastIndex, mention.start);
-    output += mention.kind === 'user' ? `<@${mention.userId}>` : `<@&${mention.roleId}>`;
+    output +=
+      mention.kind === 'user'
+        ? `<@${mention.userId}>`
+        : mention.kind === 'role'
+          ? `<@&${mention.roleId}>`
+          : mention.token;
     lastIndex = mention.end;
   }
   output += draft.text.slice(lastIndex);
   return output;
+};
+
+const UUID_SOURCE = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+/** `<@userId>`, `<@&roleId>` y `<:nombre:id>` / `<a:nombre:id>`. */
+const wireTokenPattern = (): RegExp =>
+  new RegExp(`<@(&)?(${UUID_SOURCE})>|<a?:([A-Za-z0-9_]{2,32}):${UUID_SOURCE}>`, 'g');
+
+/**
+ * Inversa de `serializeMentionDraft`, para editar un mensaje ya enviado: el usuario ve
+ * `@Ana` y `:nombre:` en lugar de los tokens. Sin tocar el texto, serializarlo devuelve
+ * el mismo contenido.
+ */
+export const mentionDraftFromContent = (
+  content: string,
+  labels: { user: (userId: string) => string; role: (roleId: string) => string },
+): MentionDraft => {
+  const mentions: DraftMention[] = [];
+  let text = '';
+  let lastIndex = 0;
+  for (const match of content.matchAll(wireTokenPattern())) {
+    const [token, roleMark, id, emojiName] = match;
+    text += content.slice(lastIndex, match.index);
+    const start = text.length;
+    if (id === undefined) {
+      text += `:${emojiName}:`;
+      mentions.push({ kind: 'emoji', start, end: text.length, token });
+    } else if (roleMark) {
+      text += `@${labels.role(id.toLowerCase())}`;
+      mentions.push({ kind: 'role', start, end: text.length, roleId: id });
+    } else {
+      text += `@${labels.user(id.toLowerCase())}`;
+      mentions.push({ kind: 'user', start, end: text.length, userId: id });
+    }
+    lastIndex = match.index + token.length;
+  }
+  return { text: text + content.slice(lastIndex), mentions };
 };

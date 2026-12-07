@@ -248,6 +248,11 @@ describe("Reportar a un miembro", () => {
     expect(await screen.findByText(/Enviamos tu reporte/)).toBeVisible();
     // Un miembro común no ve la entrada a los reportes.
     expect(
+      screen.queryByRole("button", {
+        name: "Ver registro de auditoría del servidor",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.queryByRole("button", { name: "Ver reportes del servidor" }),
     ).not.toBeInTheDocument();
   });
@@ -303,8 +308,11 @@ describe("Pantalla de reportes", () => {
       .mockResolvedValue(report("r1", { status: "RESOLVED" }));
     renderApp({ name: "reports", server });
 
+    // El aviso nombra al vetado: esperar a que carguen los perfiles (si no, dice
+    // "Vetaste a 22222222", el respaldo mientras no llega el nombre).
+    expect(await screen.findByText("Usuario Mario")).toBeVisible();
     fireEvent.click(
-      await screen.findByRole("button", { name: /^Vetar y resolver/ }),
+      screen.getByRole("button", { name: /^Vetar y resolver/ }),
     );
     expect(screen.getByLabelText("Motivo del veto")).toHaveValue("spam");
     fireEvent.click(screen.getByRole("button", { name: "Vetar" }));
@@ -315,6 +323,49 @@ describe("Pantalla de reportes", () => {
     expect(banMember).toHaveBeenCalledWith(server.id, MEMBER, "spam");
     expect(
       await screen.findByText("Vetaste a Mario. El reporte quedó resuelto."),
+    ).toBeVisible();
+  });
+
+  it("muestra los adjuntos de un mensaje reportado sin texto", async () => {
+    vi.spyOn(serversApi, "listReports").mockResolvedValue({
+      data: [
+        report("r1", {
+          targetType: "MESSAGE",
+          messageId: "m1",
+          channelId: "c1",
+          targetUserId: MEMBER,
+          messageContent: "",
+          messageAttachments: [
+            {
+              url: "https://media.test/attachment/foto.png",
+              name: "foto.png",
+              contentType: "image/png",
+              sizeBytes: 2048,
+            },
+          ],
+        }),
+      ],
+      nextCursor: null,
+    });
+    renderApp({ name: "reports", server });
+    expect(await screen.findByLabelText("Abrir foto.png")).toBeVisible();
+  });
+
+  it("un reporte viejo de un mensaje sin texto avisa que el adjunto no está", async () => {
+    vi.spyOn(serversApi, "listReports").mockResolvedValue({
+      data: [
+        report("r1", {
+          targetType: "MESSAGE",
+          messageId: "m1",
+          targetUserId: MEMBER,
+          messageContent: "",
+        }),
+      ],
+      nextCursor: null,
+    });
+    renderApp({ name: "reports", server });
+    expect(
+      await screen.findByText("Mensaje sin texto (adjunto no disponible)."),
     ).toBeVisible();
   });
 
@@ -339,6 +390,10 @@ describe("Pantalla de reportes", () => {
       .spyOn(serversApi, "resolveReport")
       .mockResolvedValue(report("r1", { status: "RESOLVED" }));
     renderApp({ name: "members", server });
+
+    expect(screen.queryByRole("button", {
+      name: "Ver registro de auditoría del servidor",
+    })).not.toBeInTheDocument();
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Ver reportes del servidor" }),

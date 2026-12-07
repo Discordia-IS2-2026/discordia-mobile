@@ -2,29 +2,39 @@ import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { resolveCallRingtone, useSoundPreferences } from '@discordia/core';
+
+import { playRingtone } from '../../sounds/soundPlayer';
 import { Avatar } from '../Avatar';
 import { PhoneIcon, PhoneOffIcon } from '../icons';
 import { colors, radius, spacing } from '../../theme';
 import { useVoice } from '../../voice/useVoice';
 
-// Vibra 0,6 s y pausa 1,2 s, en bucle, mientras suena (no hay audio de tono: no se agrega una
-// dependencia nativa para eso).
+// Vibra 0,6 s y pausa 1,2 s, en bucle, mientras suena el tono elegido.
 const RING_PATTERN = [0, 600, 1200];
 
 /**
  * Aviso de llamada privada entrante, sobre toda la app (CA1): quien llama, y Atender / Rechazar.
- * Vibra mientras esta abierto. Se cierra al atender, rechazar, o cuando el servidor avisa que la
+ * Suena el tono elegido en Sonidos (desde el segundo elegido) y vibra mientras esta abierto. Se cierra al atender, rechazar, o cuando el servidor avisa que la
  * llamada termino (la cortaron, no atendi a tiempo, o la atendi desde otro dispositivo).
  */
 export function IncomingCallBanner() {
   const { incomingCall, acceptCall, rejectCall } = useVoice();
   const insets = useSafeAreaInsets();
   const callId = incomingCall?.id;
+  const { preferences } = useSoundPreferences();
+  const { sound, startSeconds } = resolveCallRingtone(preferences);
 
   useEffect(() => {
     if (!callId) return;
     Vibration.vibrate(RING_PATTERN, true);
-    return () => Vibration.cancel();
+    const stopRingtone = playRingtone(sound, startSeconds);
+    return () => {
+      Vibration.cancel();
+      stopRingtone();
+    };
+    // Cambiar el tono en medio de una llamada no la vuelve a hacer sonar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [callId]);
 
   if (!incomingCall) return null;
@@ -36,7 +46,7 @@ export function IncomingCallBanner() {
       accessibilityLiveRegion="assertive"
       style={[styles.banner, { top: insets.top + spacing.sm }]}
     >
-      <Avatar name={caller.name} size={40} uri={caller.avatarUrl} />
+      <Avatar id={caller.id} name={caller.name} size={40} uri={caller.avatarUrl} />
       <View style={styles.text}>
         <Text numberOfLines={1} style={styles.name}>
           {caller.name}

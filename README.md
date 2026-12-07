@@ -7,7 +7,27 @@ App móvil de Discordia (Expo / React Native), que reutiliza el SDK compartido
 
 ---
 
+## Tienda de puntos
+
+Disponible desde **Mi perfil → Puntos**, como la sección Puntos de Ajustes de la
+cuenta en la web. Consulta catálogo, saldo y ledger en Billing por Gateway; abre el checkout
+en el navegador y recupera compras de Web/u otros dispositivos con el listado propio.
+Permite varias compras pendientes, reintentos con la misma clave, descartes visuales
+persistentes y consultas al volver al primer plano. El retorno nunca acredita puntos.
+No requiere credenciales de Mercado Pago en la app ni nuevas dependencias.
+
+Contrato, persistencia, límites del historial y pruebas:
+[docs/points-store.md](docs/points-store.md).
+
 ## Kick y Premium
+
+Para contratar Premium con cuentas de prueba de Mercado Pago, podés definir
+`EXPO_PUBLIC_PREMIUM_TEST_PAYER_EMAIL` en `.env` (ver `.env.example`). Reemplaza
+únicamente el correo del pagador enviado al checkout, no el usuario autenticado.
+Sin valor se utiliza el correo de la cuenta de Discordia. Expo incorpora esta
+variable al bundle: reiniciá Metro o reconstruí la APK después de cambiarla.
+No configurar el reemplazo para pagos reales. La tienda de puntos todavía no
+está implementada en Mobile.
 
 - En **Miembros**, abrí las opciones de otro miembro y elegí **Expulsar del
   servidor**. Solo owner/ADMINISTRATOR ven esta acción; Servers valida la jerarquía
@@ -43,10 +63,10 @@ npm run test:editor -- scripts/premium.test.tsx scripts/bans.test.tsx
 
 ### Incidencias de la plataforma
 
-El escudo de la barra lateral de servidores permite consultar el estado actual
+**Mi perfil → Ayuda → Estado de la plataforma** permite consultar el estado actual
 (operativo, degradado o en mantenimiento) y los incidentes activos con descripción,
 servicios afectados y fecha. Los avisos aparecen arriba a la derecha, de uno en uno,
-con botones para navegar y cerrar. Cerrar un aviso no elimina el incidente: sigue
+con botones para navegar y cerrar, y **Ver estado** abre esa misma pantalla. Cerrar un aviso no elimina el incidente: sigue
 disponible en la consulta durante la sesión.
 
 La consulta usa `GET /platform/status`. Los cambios se reciben por el WebSocket
@@ -263,6 +283,9 @@ scripts/
 | `npm run android`              | `expo run:android` (build nativo + device)                          |
 | `npm run ios`                  | `expo run:ios`                                                      |
 | `npm run typecheck`            | `tsc --noEmit`                                                      |
+| `npm run lint`                 | ESLint para TypeScript, React Hooks, adaptadores y scripts           |
+| `npm test`                     | Todas las pruebas Vitest y Node, sin watch                         |
+| `npm run test:node`             | Todas las suites `scripts/*.test.mjs`, incluida la validación sintética del backend del APK |
 | `npm run test:reordering`      | Pruebas del orden, permisos, conflictos y persistencia (Node 24)    |
 | `npm run test:mentions`        | Pruebas del borrador de menciones del composer (texto visible vs. token de alambre) |
 | `npm run test:editor`          | Pruebas de edición, voz, canales, búsqueda y mensajes directos; usa Vitest del workspace Web |
@@ -270,6 +293,17 @@ scripts/
 | `npm run test:unread`          | Reconexión de no leídos al volver a primer plano                     |
 | `npm run test:direct-messages` | Pruebas de pantallas, permisos, navegación, REST y eventos privados |
 | `./scripts/build-apk.sh`       | APK release universal                                               |
+
+## Integración continua
+
+El workflow [CI](.github/workflows/ci.yml) valida cada push y pull request con
+Node 24 (`.nvmrc`, `.node-version` y `engines`), `npm ci`, ESLint, TypeScript y
+todas las suites de tests. No compila aplicaciones ni genera bundles de Metro.
+
+Core y las herramientas de tests requieren `discordia-web` como directorio
+hermano. El workflow fija una revisión compatible y puede requerir un token
+de **solo lectura del repositorio Web**, no secretos de producción.
+Ver [validaciones locales, acceso a Core y branch protection](docs/ci.md).
 
 ## Búsqueda y menciones
 
@@ -347,6 +381,49 @@ Bloqueos de usuarios y estados de lectura requieren sus propias funcionalidades.
 Las pruebas de UI usan adaptadores de componentes nativos en jsdom, con la
 navegación y los hooks reales. Los gestos, teclado y diseño se verifican en un
 dispositivo o emulador.
+
+## Amigos
+
+Misma funcionalidad que la web (US Amigos), con el `FriendsProvider` de
+`@discordia/core`, montado en `App.tsx` adentro de `MobileUnreadProvider`.
+
+- **Pantalla** `src/screens/FriendsScreen.tsx` (ruta `{ name: "friends", tab? }`), desde
+  la fila *Amigos* de Mensajes directos:
+  - *Amigos*: primero los conectados; tocar abre el MD y mantener presionado ofrece
+    eliminarlo.
+  - *Pendientes*: aceptar o rechazar las recibidas y cancelar las enviadas.
+  - *Agregar*: por nombre de usuario exacto.
+- **Acciones por usuario** (`src/friends/FriendActions.tsx`): en el perfil público y en
+  las acciones de un miembro (`MembersScreen`). Los errores van en un `Alert` con el
+  texto de `friendErrorMessage`.
+- **Aviso en vivo** (`src/friends/FriendRequestWatcher.tsx`): un `Alert` "X te envió una
+  solicitud de amistad" con *Ver*, igual que el de reportes. No se muestra si ya estás en
+  la pantalla de Amigos. Con la app cerrada no hay push (pendiente).
+- **Contadores:** las solicitudes recibidas suman en *Mensajes directos* del inicio y en
+  la fila *Amigos*.
+- **Bloquear corta la amistad:** `DirectBlockControl` borra la amistad (o la solicitud)
+  después de bloquear.
+
+Tests: `scripts/friends.test.tsx` (`npm run test:editor`).
+
+### Link de invitación
+
+En *Amigos → Agregar*, debajo del formulario por nombre
+(`src/friends/FriendInviteSection.tsx`):
+
+- **Compartir mi link:** pide el link (`friendInvitesApi.mine()`, el mismo mientras
+  siga vigente) y abre el menú de compartir del sistema con
+  `{EXPO_PUBLIC_WEB_URL}/friend-invite/{código}`.
+  - Es un link de la **web**: quien lo recibe lo abre en el navegador, con o sin la app.
+  - `EXPO_PUBLIC_WEB_URL` (en `src/config.ts`) tiene que ser la URL pública de
+    discordia-web en el build de producción. El default, `http://localhost:5173`,
+    solo sirve en desarrollo.
+- **Revocar:** invalida el link para todos, con confirmación.
+- **Tengo un link:** se pega el link entero o solo el código; `friendInviteCodeFrom`
+  saca el código. Muestra quién invita y *Agregar*: quedan amigos al instante.
+
+La app todavía no abre estos links sola (no hay deep links). Por eso el link se pega.
+Tests: `scripts/friendInvites.test.tsx`.
 
 ## Reordenar canales y categorías
 
